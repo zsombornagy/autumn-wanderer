@@ -184,7 +184,7 @@ export class Renderer {
     const o = I.n++ * 12, s = i * 12, d = I.data; for (let k = 0; k < 11; k++) d[o + k] = src[s + k]; d[o + 11] = fade;
   }
   #cull(V) {
-    const { world, inst } = this, cp = V.cam.pos, P = V.planes, out = { wood: [], leaf: [], imp: [], mesh: [], shWood: [[], [], [], []], shLeaf: [[], [], [], []], shMesh: [[], [], [], []] }, zoom = V.ty / Math.tan(25 * Math.PI / 180);
+    const { world, inst } = this, cp = V.cam.pos, P = V.planes, out = { wood: [], leaf: [], imp: [], mesh: [], shWood: [[], [], [], []], shLeaf: [[], [], [], []], shMesh: [[], [], [], []] }, zoom = V.ty / Math.tan(25 * Math.PI / 180) * (this.gpu.light ? 1.6 : 1);       // light: simpler trees start closer
     inst.n = 0;
     const visible = (x, y, z, r) => { for (let k = 0; k < 5; k++) { const p = P[k]; if (p[0] * x + p[1] * y + p[2] * z + p[3] < -r) return false; } return true; };
     const due = [0, 1, 2, 3].map(q => this.#due(q));
@@ -295,10 +295,13 @@ export class Renderer {
     this.onMark?.('ssao');
     G.pass('lighting', this.lit, { ...gb, ...sky, AO: this.ao, SM: this.shadow, SH: T.sunHeight, noise: T.noise2D });
     this.onMark?.('lighting');
-    const slices = (x, z) => OUTS.map(i => [x, z + i]);
-    for (let z = 0; z < FROXEL[2]; z += GROUP) G.pass('froxel_inject', slices(this.fx[f & 1], z), { hist: this.fx[~f & 1], SM: this.shadow, SH: T.sunHeight, noise: T.noise2D, N3: T.noise3D, sh });
-    this.onMark?.('fog inject');
-    for (let z = 0; z < FROXEL[2]; z += GROUP) G.pass('integrate', slices(this.fxI, z), { s: this.fx[f & 1] });
+    // light mode renews the fog every other frame
+    const slices = (x, z) => OUTS.map(i => [x, z + i]), ff = G.light ? f >> 1 : f;
+    if (!G.light || f < 2 || !(f & 1)) {
+      for (let z = 0; z < FROXEL[2]; z += GROUP) G.pass('froxel_inject', slices(this.fx[ff & 1], z), { hist: this.fx[~ff & 1], SM: this.shadow, SH: T.sunHeight, noise: T.noise2D, N3: T.noise3D, sh });
+      this.onMark?.('fog inject');
+      for (let z = 0; z < FROXEL[2]; z += GROUP) G.pass('integrate', slices(this.fxI, z), { s: this.fx[ff & 1] });
+    }
 
     this.onMark?.('fog integrate');
     // water reads a copy of the lit scene

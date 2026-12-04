@@ -10,18 +10,27 @@ export const placeOnce = src => {
 };
 /** Fades with distance and buries blades in snow. Plants without height leave at once */
 export const drawTile = src => {
-  const out = src.replace(/(layout\(location = 1\) )?in vec4 a1;/, (_, l) => `${l ?? ''}in vec4 a1_; vec4 a1; uniform vec4 U_range;`).replace('void main() {', `void main() {
+  const out = src.replace(/(layout\(location = 1\) )?in vec4 a1;/, (_, l) => `${l ?? ''}in vec4 a1_; vec4 a1; uniform vec4 U_range; uniform float U_wide;`).replace('void main() {', `void main() {
 a1 = a1_; { float kind_ = floor(a1.w), snow_ = u.weather.z, d_ = distance(a0.xz, u.camPos.xz), f_ = 1.0 - smoothstep(U_range.y - U_range.w, U_range.y, d_);
 if (U_range.x > 0.0) f_ *= smoothstep(U_range.x, U_range.x + U_range.z, d_);
 if (kind_ < 0.5) f_ *= (a1.w / 0.499 > 1.0 - 0.82 * snow_) ? 0.0 : 1.0 - 0.42 * snow_; else if (kind_ > 1.5) f_ *= 1.0 - 0.8 * snow_;
-a1.x *= f_; a1.w = kind_; if (a1.x < 0.02) { gl_Position = vec4(0.0, 0.0, -2.0, 1.0); return; } }`);
+a1.x *= f_; a1.y *= U_wide; a1.w = kind_; if (a1.x < 0.02) { gl_Position = vec4(0.0, 0.0, -2.0, 1.0); return; } }`);
   if (!out.includes('a1_;') || !out.includes('U_range.y')) throw new Error('grass_vs changed: update the patch');
   return out;
 };
 
+/** Shuffles the plants of a tile, so that the first part of the buffer is a thinner version of the whole tile */
+function mixed(f) {
+  const n = f.length / 8, out = new Float32Array(f.length), order = new Uint32Array(n); let seed = 1;
+  for (let i = 0; i < n; i++) { seed = (seed * 16807) % 2147483647; const k = seed % (i + 1); order[i] = order[k]; order[k] = i; }
+  for (let i = 0; i < n; i++) for (let a = 0, o = order[i] * 8; a < 8; a++) out[i * 8 + a] = f[o + a];
+  return out;
+}
+
 export class Grass {
   /** rings: see renderer.js. Each gets tiles of about r.tile metres */
   constructor(gpu, world, rings) {
+    this.density = gpu.light ? 0.68 : 1;        // share of the grass blades that is drawn; the rest get wider
     this.gpu = gpu; this.world = world; this.job = null; this.blades = 0; this.tf = gpu.g.createTransformFeedback(); this.out = gpu.g.createBuffer(); this.cap = 0;
     this.rings = rings.map((r, id) => { const cells = Math.round(r.tile / r.s); return { ...r, id, cells, size: cells * r.s, tiles: new Map() }; });
   }
@@ -62,7 +71,7 @@ export class Grass {
       const end = at + r.cells ** 2 * 8, start = at; let m = start, lo = 1e9, hi = -1e9;
       for (; at < end; at += 8) if (f[at + 4] > 0) { if (m !== at) f.copyWithin(m, at, at + 8); const y = f[m + 1]; if (y < lo) lo = y; if (y > hi) hi = y; m += 8; }
       const t = { n: (m - start) / 8, x: (i + 0.5) * r.size, z: (j + 0.5) * r.size, y: (lo + hi) / 2, rad: 0, vao: null, b: null };
-      if (t.n) { t.rad = Math.hypot(r.size * 0.7072, (hi - lo) / 2) + 2; t.vao = g.createVertexArray(); g.bindVertexArray(t.vao); t.b = G.buffer('ARRAY_BUFFER', f.subarray(start, m)); G.attributes(t.b, 32, [[0, 4], [1, 4]], 1); g.bindVertexArray(null); }
+      if (t.n) { t.rad = Math.hypot(r.size * 0.7072, (hi - lo) / 2) + 2; t.vao = g.createVertexArray(); g.bindVertexArray(t.vao); t.b = G.buffer('ARRAY_BUFFER', this.density < 1 ? mixed(f.subarray(start, m)) : f.subarray(start, m)); G.attributes(t.b, 32, [[0, 4], [1, 4]], 1); g.bindVertexArray(null); }
       r.tiles.set(key, t);
     }
   }
@@ -78,11 +87,12 @@ export class Grass {
   draw(V) {
     const G = this.gpu, g = G.g, T = this.world.tex, [cx, , cz] = V.cam.pos; this.blades = 0;
     for (const r of this.rings) {
-      G.use(r.kind ? 'plume' : 'grass', { noise: T.noise2D, Nt: T.normal }, { seg: ['4ui', [r.seg, 0, 0, 0]], range: ['4f', [r.r0, r.r1, r.f0, r.f1]] });
+      const part = r.kind ? 1 : this.density;
+      G.use(r.kind ? 'plume' : 'grass', { noise: T.noise2D, Nt: T.normal }, { seg: ['4ui', [r.seg, 0, 0, 0]], range: ['4f', [r.r0, r.r1, r.f0, r.f1]], wide: ['1f', part < 1 ? 1.3 : 1] });
       for (const t of r.tiles.values()) {
         if (!t.n || !this.#sees(V, t.x, t.y, t.z, t.rad)) continue;
         const d = Math.sqrt((t.x - cx) ** 2 + (t.z - cz) ** 2), half = r.size * 0.7072; if (d - half > r.r1 || d + half < r.r0) continue;
-        g.bindVertexArray(t.vao); g.drawArraysInstanced(g.TRIANGLE_STRIP, 0, r.seg * 2 + (r.kind ? 2 : 1), t.n); this.blades += t.n;
+        g.bindVertexArray(t.vao); g.drawArraysInstanced(g.TRIANGLE_STRIP, 0, r.seg * 2 + (r.kind ? 2 : 1), Math.ceil(t.n * part)); this.blades += Math.ceil(t.n * part);
       }
     }
   }

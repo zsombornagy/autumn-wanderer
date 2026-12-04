@@ -1,6 +1,6 @@
 <!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Autumn Wanderer speed test</title>
 <style>body { margin: 0; padding: 1rem; background: #0d0b0a; color: #f4ece0; font: 15px/1.45 system-ui, sans-serif; } h1 { font-size: 1.2rem; margin: 0 0 .5rem; } button { font: inherit; min-height: 44px; padding: 0 1.4rem; border: 0; border-radius: 3px; background: #c8402a; color: #fff; } pre { font: 12px/1.4 ui-monospace, Menlo, monospace; white-space: pre-wrap; } canvas { display: block; width: 90px; margin-top: .5rem; }</style>
-<h1>Speed test</h1><p id="p">Takes about a minute. Keep this page open and the phone still.</p><button id="go">Start</button> <button id="copy" hidden>Copy result</button><pre id="out"></pre><canvas id="c"></canvas>
+<h1>Speed test</h1><p id="p">Takes about two and a half minutes. Put the phone down, and touch it only when this line asks for it.</p><button id="go">Start</button> <button id="copy" hidden>Copy result</button><pre id="out"></pre><canvas id="c"></canvas>
 <script type="module">
 // Measures what each part of the picture costs on this device: the frame is drawn with and without it, next to a normal frame for comparison
 import { createGame } from './js/game.js';
@@ -10,22 +10,31 @@ async function test() {
   $('go').hidden = true; const t0 = performance.now(), game = await createGame($('c'), t => { $('p').textContent = t; }, { light: true }), r = game.renderer, G = r.gpu, g = G.g, px = new Uint8Array(4);
   let skip = new Set(), cur = ''; const use = G.use.bind(G); G.use = (k, ...a) => { cur = k; return use(k, ...a); };
   for (const k of ['drawArrays', 'drawElements', 'drawArraysInstanced', 'drawElementsInstanced']) { const o = g[k].bind(g); g[k] = (...a) => { if (!skip.has(cur) && !skip.has('*')) o(...a); }; }
-  const k = 1440 / Math.max(innerWidth, innerHeight), w = Math.round(innerWidth * k), h = Math.round(innerHeight * k); $('c').width = w; $('c').height = h;
+  const k = 1200 / Math.max(innerWidth, innerHeight), w = Math.round(innerWidth * k), h = Math.round(innerHeight * k); $('c').width = w; $('c').height = h;
   const info = g.getExtension('WEBGL_debug_renderer_info'); say(`code ${performance.getEntriesByType('resource').map(e => e.name.match(/\/v\/(\w+)\//)?.[1]).find(Boolean) ?? 'dev'}, ${info ? g.getParameter(info.UNMASKED_RENDERER_WEBGL) : '?'}, ${w}x${h}, load ${((performance.now() - t0) / 1000).toFixed(1)} s`);
   say(`float filter ${G.linear}, draw buffers ${G.targets}, clip control ${!!G.clip}`);
-  let scale = 0.5, js = 0; const start = performance.now();
-  /** Median time of a finished frame, GPU included */
+  let scale = 0.6, js = 0; const start = performance.now();
+  const mid = a => a.sort((x, y) => x - y)[a.length >> 1], sleep = ms => new Promise(r => setTimeout(r, ms));
+  /** A fixed piece of arithmetic: shows whether the processor itself runs slower */
+  const cpu = () => { const a = performance.now(); let x = 1; for (let i = 0; i < 6e5; i++) x = (x * 16807) % 2147483647; return performance.now() - a + (x === 0 ? 1 : 0); };
+  /** Median time of a finished frame, GPU included. Paced at 30 fps like the demo */
   const run = async (ms, off = '') => {
-    skip = new Set(off.split(' ')); const t = [], j = [], end = performance.now() + ms; let n = 0;
-    while (performance.now() < end || t.length < 5) { await next(); const a = performance.now(); r.resize(w, h, scale); game.update(1 / 30); r.render(game.camera, 1 / 30); const b = performance.now(); g.readPixels(0, 0, 1, 1, g.RGBA, g.UNSIGNED_BYTE, px); if (n++ > 3) { t.push(performance.now() - a); j.push(b - a); } }
-    const mid = a => a.sort((x, y) => x - y)[a.length >> 1]; js = mid(j); return mid(t);
+    skip = new Set(off.split(' ')); const t = [], j = [], end = performance.now() + ms; let n = 0, last = 0;
+    while (performance.now() < end || t.length < 5) { await next(); const a = performance.now(); if (a - last < 28) continue; last = a; r.resize(w, h, scale); game.update(1 / 30); r.render(game.camera, 1 / 30); const b = performance.now(); g.readPixels(0, 0, 1, 1, g.RGBA, g.UNSIGNED_BYTE, px); if (n++ > 3) { t.push(performance.now() - a); j.push(b - a); } }
+    js = mid(j); return mid(t);
   };
-  const at = () => `${((performance.now() - start) / 1000).toFixed(0)} s`.padStart(5), f = x => x.toFixed(1).padStart(6);
-  $('p').textContent = 'Standing still'; say('\nNormal frame over time (ms)'); for (let i = 0; i < 5; i++) { const m = await run(3000); say(`${at()} ${f(m)}  js ${js.toFixed(1)}`); }
-  say('\nWhat each part costs (ms, normal - without)'); let before = await run(1000);
-  for (const [name, off] of Object.entries(PARTS)) { $('p').textContent = `Measuring ${name}`; const m = await run(1000, off), after = await run(1000); say(`${name.padEnd(16)} ${f((before + after) / 2 - m)}   normal ${f(after)}`); before = after; }
-  say(`${'draw nothing'.padEnd(16)} ${f(await run(1000, '*'))}   (total)`);
-  say('\nResolution (ms)'); for (const s of [0.5, 0.34, 0.6, 0.5]) { scale = s; $('p').textContent = `Resolution ${s}`; say(`${at()} scale ${s}: ${f(await run(1500))}`); }
+  const at = () => `${((performance.now() - start) / 1000).toFixed(0)} s`.padStart(5), f = x => x.toFixed(1).padStart(6), line = (m, note = '') => say(`${at()} ${f(m)}  js ${f(js)}  cpu ${f(cpu())} ${note}`);
+  let lock; try { lock = await navigator.wakeLock?.request('screen'); } catch { /* optional */ } say(`screen kept on: ${!!lock}`);
+  cpu(); cpu(); $('p').textContent = 'Part 1 of 4: standing still. Do not touch.'; say('\nNormal frame over time (ms)'); let first = await run(3000), slow = false; line(first);
+  /** Runs until the frame time jumps, or until the time is up */
+  const untilSlow = async (n, label) => { slow = false; for (let i = 0; i < n && !slow; i++) { const m = await run(3000); slow = m > first * 1.6; line(m, slow ? label : ''); } if (slow) line(await run(3000), 'still'); };
+  await untilSlow(15, '<- slow');
+  $('p').textContent = 'Part 2 of 4: resting'; await sleep(2000); line(await run(2000), 'after 2 s rest'); await untilSlow(9, '<- slow again');
+  $('p').textContent = 'Part 3 of 4: PLEASE TAP THE SCREEN NOW'; $('p').style.cssText = 'font-size:1.6rem;color:#ffb39f'; const tapped = await Promise.race([new Promise(r => addEventListener('pointerdown', () => r(true), { once: true })), (async () => { const e = performance.now() + (location.hash ? 500 : 12000); while (performance.now() < e) await run(300); return false; })()]); $('p').style.cssText = '';
+  line(await run(2000), tapped ? 'after a tap' : 'nobody tapped');
+  say('\nWhat each part costs (ms, normal - without)'); let before = await run(800);
+  for (const [name, off] of Object.entries(PARTS)) { $('p').textContent = `Part 4 of 4: ${name}`; const m = await run(800, off), after = await run(800); say(`${name.padEnd(16)} ${f((before + after) / 2 - m)}   normal ${f(before)} ${f(after)}  js ${f(js)}`); before = after; }
+  say(`${'draw nothing'.padEnd(16)} ${f(await run(800, '*'))}   (total)`);
   say(`\ngl error ${g.getError()}`); $('p').textContent = 'Done. Please send a screenshot or the copied text.'; $('copy').hidden = false; $('copy').onclick = () => navigator.clipboard.writeText(lines.join('\n')).then(() => { $('copy').textContent = 'Copied'; }, () => { $('copy').textContent = 'Use a screenshot'; }); window.webkit?.messageHandlers?.log?.postMessage('DONE');
 }
 $('go').onclick = () => test().catch(e => say('FAILED ' + e.message)); if (location.hash === '#auto') $('go').click();

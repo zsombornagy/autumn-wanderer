@@ -15,11 +15,14 @@ function fail(message) { $('loading').textContent = message; canvas.classList.re
 function toast(text) { if (!showText) return; const t = $('toast'); t.textContent = text; t.classList.add('on'); clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('on'), 1500); }
 
 function setMenu(on) {
-  menu = on; $('intro').classList.toggle('off', !on); $('hud').hidden = on || !showText; $('pad').hidden = on; game.keys.clear(); letGo();
+  menu = on; $('intro').classList.toggle('off', !on); $('hud').hidden = on || !showText; $('pad').hidden = on; game.keys.clear(); letGo(); if (on) { awake?.release?.(); awake = null; } else stayAwake();
   if (on && document.pointerLockElement) document.exitPointerLock();
 }
 /** Without a mouse lock (some browsers refuse it) dragging still turns the camera */
 function lock() { if (touch) return; try { canvas.requestPointerLock()?.catch?.(() => {}); } catch { /* dragging works */ } }
+/** Keeps the screen on while someone watches or walks */
+let awake = null;
+async function stayAwake() { if (phone && !menu && document.visibilityState === 'visible' && (!awake || awake.released)) try { awake = await navigator.wakeLock?.request('screen'); } catch { /* not allowed: the screen dims as usual */ } }
 function walk() { game.tour(false); setMenu(false); lock(); }
 function tour() { if (!game.touring) game.tour(true); setMenu(false); }
 
@@ -30,6 +33,7 @@ function zoom(d) { game.rig.dist = Math.max(1.6, Math.min(12, game.rig.dist + d)
 function framed(cam, aspect) { const t = Math.tan(cam.fov / 2), wide = Math.max(t, Math.min(0.36 / aspect, 0.8)); return wide > t ? { ...cam, fov: 2 * Math.atan(wide) } : cam; }
 
 function listen() {
+  document.addEventListener('visibilitychange', stayAwake);
   addEventListener('pointerdown', e => useTouch(e.pointerType === 'touch'), true);
   letGo = touchControls(canvas, $('stick'), { active: () => !menu && !game.touring, stick: v => { game.stick = v; }, look: (x, y) => game.rig.look(x * 1.7, y * 1.7), zoom: d => zoom(d * 0.02) });
   for (const b of document.querySelectorAll('#pad [data-key]')) b.onclick = () => game.press(b.dataset.key);
@@ -54,7 +58,7 @@ function listen() {
  *  Computers aim for 60 fps. If two steps down change nothing, something else sets the pace: it goes back up and accepts that.
  *  Phones aim for a steady 30 fps, which keeps them cooler, and only ever step down, but not so far that the picture turns to mush */
 const governor = {
-  i: phone ? 2 : 3, ceiling: phone ? 2 : 5, side: phone ? 1440 : 2560, slow: 0, slowMs: 0, fast: 0, avg: 16, limit: phone ? 39 : 20, before: null,
+  i: 3, ceiling: phone ? 3 : 5, side: phone ? 1200 : 2560, slow: 0, slowMs: 0, fast: 0, avg: 16, limit: phone ? 39 : 20, before: null,
   update(ms, gpuMs) {
     this.avg += (Math.min(ms, 100) - this.avg) * 0.06; if (this.avg > this.limit) { this.slow++; this.slowMs += Math.min(ms, 100); } else this.slow = this.slowMs = 0;
     this.fast = (gpuMs > 0 ? gpuMs < 8 : this.avg < (phone ? 34.5 : 17.5)) ? this.fast + 1 : 0;
