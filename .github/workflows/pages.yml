@@ -19,7 +19,7 @@ jobs:
       name: github-pages
       url: ${{ steps.deploy.outputs.page_url }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       # code goes to a folder named after the commit: browsers then never mix files of two versions
       - run: |
           v="v/${GITHUB_SHA::7}"
@@ -27,9 +27,9 @@ jobs:
           mv web/js web/shaders.js web/style.css "web/$v/"
           sed -i -e "s#\(src\|href\)=\"\(js/main.js\|style.css\)\"#\1=\"$v/\2\"#" -e "s#'\./js/#'./$v/js/#g" web/index.html web/test.html web/bench.html
           grep -q "$v/js/main.js" web/index.html && grep -q "$v/style.css" web/index.html && grep -q "$v/js/game.js" web/bench.html
-      - uses: actions/configure-pages@v5
-      - uses: actions/upload-pages-artifact@v3
+      - uses: actions/configure-pages@v6
+      - uses: actions/upload-pages-artifact@v5
         with:
           path: web
       - id: deploy
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@v5
