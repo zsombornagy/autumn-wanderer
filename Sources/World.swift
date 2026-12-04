@@ -24,7 +24,8 @@ final class World {
     let toriiPos = V3(13, 0, 44)
     private var colGrid: [Int: [V3]] = [:]
     private var camGrid: [Int: [V4]] = [:]    // camera obstacles. Spheres: xyz, radius. Cylinders: x, top, z, -radius
-    private func obstacle(_ o: V4) { let r = abs(o.w) + 0.5; for x in Int(floor((o.x - r) / 8))...Int(floor((o.x + r) / 8)) { for z in Int(floor((o.z - r) / 8))...Int(floor((o.z + r) / 8)) { camGrid[x * 100003 + z, default: []].append(o) } } }
+    private(set) var obstacles: [V4] = []
+    private func obstacle(_ o: V4) { obstacles.append(o); let r = abs(o.w) + 0.5; for x in Int(floor((o.x - r) / 8))...Int(floor((o.x + r) / 8)) { for z in Int(floor((o.z - r) / 8))...Int(floor((o.z + r) / 8)) { camGrid[x * 100003 + z, default: []].append(o) } } }
 
     init(_ g: GPU, sunDir: V3) {
         self.g = g

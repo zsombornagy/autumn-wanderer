@@ -37,6 +37,10 @@ Needs an Apple silicon Mac, macOS 15 or later and the Xcode Command Line Tools (
 | 1 to 6, 0 | fixed render scale, automatic |
 | F, H | fullscreen, hide the HUD |
 
+### In a browser
+
+The demo also runs in the browser with WebGL 2, with the same shaders and no libraries: `python3 web/tools/serve.py`, then open http://localhost:8765. See [web/README.md](web/README.md).
+
 Offline rendering:
 
 ```sh
@@ -87,6 +91,9 @@ The app lowers its internal resolution automatically on slower GPUs.
 ```
 Shaders/   10 world generation · 20 sky and clouds · 25 weather · 30 geometry · 40 lighting and fog · 50 water · 60 post
 Sources/   World · Mesh (procedural models) · Environment (clock, weather) · Character · Animation · CameraRig · Renderer · Game (controls, tour) · App · Headless
+web/       browser version: WebGL 2, shaders translated from Shaders/
 ```
+
+Two small published shader functions are credited in [web/CREDITS.md](web/CREDITS.md).
 
 Built with [Claude Code](https://claude.com/claude-code).

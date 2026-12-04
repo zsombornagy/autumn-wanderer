@@ -1,0 +1,24 @@
+<!doctype html><meta charset=utf-8><style>html,body{margin:0;background:#000}canvas{display:block;width:1280px;height:720px}</style><canvas id=c width=1280 height=720></canvas><script type=module>
+const log = s => window.webkit?.messageHandlers?.log ? window.webkit.messageHandlers.log.postMessage(String(s)) : console.log(s);
+try {
+  const q = new URLSearchParams(location.search), { createGame, WEATHER } = await import('./js/game.js'), { VIEWS } = await import('./js/renderer.js'), { breathe } = await import('./js/math.js'), rad = Math.PI / 180;
+  const game = await createGame(document.getElementById('c'), () => {}), { env, hero, world, renderer: r, rig } = game, g = r.gpu.g;
+  if (q.get('time')) env.setHour(+q.get('time')); if (q.get('weather')) env.setWeather(WEATHER.findIndex(w => w.name.toLowerCase().startsWith(q.get('weather')))); if (q.get('view')) r.debugView = VIEWS.indexOf(q.get('view'));
+  if (q.get('pos')) { const p = q.get('pos').split(',').map(Number); hero.teleport(p[0], p[1], Math.PI); rig.reset(hero.pos); } if (q.get('follow')) { const f = q.get('follow').split(',').map(Number); rig.yaw = f[0] * rad; rig.pitch = f[1] * rad; rig.dist = f[2]; rig.reset(hero.pos); }
+  game.autoWalk = +(q.get('walk') ?? 0); if (q.get('tour')) { game.tour(true); game.tourT = +q.get('tour'); }
+  const v = q.get('cam')?.split(',').map(Number), N = +(q.get('frames') ?? 60), sz = (q.get('size') ?? '1280x720').split('x').map(Number); document.getElementById('c').width = sz[0]; document.getElementById('c').height = sz[1]; r.resize(...sz, +(q.get('scale') ?? 0.667)); let up = 0, dr = 0, wall = 0;
+  const prof = {}; let pt = 0, px = new Uint8Array(4), tiny = g.createFramebuffer(), tt = g.createTexture();
+  g.bindTexture(g.TEXTURE_2D, tt); g.texStorage2D(g.TEXTURE_2D, 1, g.RGBA8, 1, 1); g.bindFramebuffer(g.FRAMEBUFFER, tiny); g.framebufferTexture2D(g.FRAMEBUFFER, g.COLOR_ATTACHMENT0, g.TEXTURE_2D, tt, 0); let tick = 0;
+  const sync = () => { const f = g.getParameter(g.FRAMEBUFFER_BINDING); g.bindFramebuffer(g.FRAMEBUFFER, tiny); g.clearColor((tick++ % 255) / 255, 0, 0, 1); g.clear(g.COLOR_BUFFER_BIT); g.readPixels(0, 0, 1, 1, g.RGBA, g.UNSIGNED_BYTE, px); g.bindFramebuffer(g.FRAMEBUFFER, f); };
+  if (q.has('profile')) r.onMark = n => { sync(); const t = performance.now(); prof[n] = (prof[n] ?? 0) + t - pt; pt = t; };
+  for (let i = 0; i < N; i++) {
+    const a = performance.now(); game.update(1 / 60); if (v) { const cp = Math.cos(v[4] * rad); game.camera = { pos: [v[0], v[1] + Math.max(0, world.ground(v[0], v[2])), v[2]], fwd: [Math.sin(v[3] * rad) * cp, Math.sin(v[4] * rad), -Math.cos(v[3] * rad) * cp], fov: (v[5] ?? 50) * rad, focus: 12, dof: 0 }; }
+    if (q.get('bolt') && i === N - +q.get('bolt')) game.press('l');
+    const b = performance.now(); pt = b; r.render(game.camera, 1 / 60); const c = performance.now(); g.readPixels(0, 0, 1, 1, g.RGBA, g.UNSIGNED_BYTE, new Uint8Array(4)); if (i >= N / 2) { up += b - a; dr += c - b; wall += performance.now() - b; } if (i % 10 === 9) await breathe();
+  }
+  const n = N - N / 2, e = g.getError(); log(`${location.search}  update ${(up / n).toFixed(1)} ms, draw calls ${(dr / n).toFixed(1)} ms, frame incl. GPU ${(wall / n).toFixed(1)} ms, timer ${r.gpuMs.toFixed(1)}, blades ${r.stats.blades}${e ? ', GL ERROR ' + e : ''}`);
+  if (q.has('profile')) for (const [k, t] of Object.entries(prof).sort((a, b) => b[1] - a[1])) log(`  ${k.padEnd(18)} ${(t / N).toFixed(2)} ms`);
+  r.onMark = null; r.render(game.camera, 1 / 60); const b = document.createElement('canvas'); b.width = 1280; b.height = 720; b.getContext('2d').drawImage(document.getElementById('c'), 0, 0, 1280, 720); document.body.replaceChildren(b); await new Promise(f => setTimeout(f, 300));
+} catch (e) { log('FAILED ' + e.name + ': ' + e.message + '\n' + (e.stack ?? '').split('\n').slice(0, 6).join('\n')); }
+log('DONE');
+</script>
