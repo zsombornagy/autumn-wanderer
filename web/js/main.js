@@ -50,7 +50,7 @@ function listen() {
 
 /** Lowers the internal resolution after 30 slow frames. Raises it only with time to spare, and never back to a step that failed.
  *  Computers aim for 60 fps. If two steps down change nothing, something else sets the pace: it goes back up and accepts that.
- *  Phones aim for a steady 30 fps, which keeps them cooler, and only ever step down under load: first the internal, then the output resolution */
+ *  Phones aim for a steady 30 fps, which keeps them cooler, and only ever step down under load, but not so far that the picture turns to mush */
 const governor = {
   i: phone ? 2 : 3, ceiling: phone ? 3 : 5, side: phone ? 1440 : 2560, slow: 0, slowMs: 0, fast: 0, avg: 16, limit: phone ? 39 : 20, before: null,
   update(ms, gpuMs) {
@@ -58,7 +58,7 @@ const governor = {
     this.fast = (gpuMs > 0 ? gpuMs < 8 : this.avg < (phone ? 34.5 : 17.5)) ? this.fast + 1 : 0;
     if (this.slow > 30) {
       const mean = this.slowMs / this.slow; if (!this.before || mean < this.before.mean * 0.85) this.before = { i: this.i, mean };
-      if (phone) { if (this.i > 0) this.ceiling = --this.i; else this.side = 1080; }
+      if (phone) { if (this.i > 1) this.ceiling = --this.i; }
       else if (this.before.i - this.i >= 2 || this.i === 0) { if (this.before.i > this.i) this.i = this.before.i; this.limit = mean * 1.25; this.before = null; this.ceiling = this.i; } else this.ceiling = --this.i;
       this.slow = this.slowMs = this.fast = 0; this.avg = 16;
     }

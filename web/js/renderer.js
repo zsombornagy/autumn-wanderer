@@ -1,13 +1,15 @@
 // One frame, in the same order as the Metal version: sky, grass, shadows, g-buffer, lighting, fog, water, composite, post
+import { Grass, drawTile, placeOnce } from './grass.js';
+import { simplify } from './simplify.js';
 import { Block, GPU, INSTANCE, MESH, SKIN } from './gl.js';
 import { UP, cross, dot, identity, len, lerp, mad, matInverse, matMul, mul, norm, ortho, perspective, viewMatrix, vnoise } from './math.js';
 
 const MAX_LIGHTS = 16, MAX_STEPS = 48, NEAR = 0.1, SPLITS = [9, 34, 110, 330], MAX_INSTANCES = 60000;
-// spacing, inner and outer radius, fade widths, segments, kind (0 grass, 1 pampas, 2 spider lily)
+// spacing, inner and outer radius, fade widths, segments, kind (0 grass, 1 pampas, 2 spider lily), tile size
 const RINGS = [
-  { s: 0.085, r0: 0, r1: 15, f0: 0, f1: 4, seg: 6, kind: 0 }, { s: 0.14, r0: 11, r1: 38, f0: 4, f1: 8, seg: 4, kind: 0 },
-  { s: 0.30, r0: 30, r1: 95, f0: 8, f1: 18, seg: 3, kind: 0 }, { s: 0.72, r0: 77, r1: 235, f0: 18, f1: 55, seg: 2, kind: 0 },
-  { s: 0.42, r0: 0, r1: 120, f0: 0, f1: 30, seg: 8, kind: 1 }, { s: 0.30, r0: 0, r1: 55, f0: 0, f1: 15, seg: 8, kind: 2 },
+  { s: 0.085, r0: 0, r1: 15, f0: 0, f1: 4, seg: 6, kind: 0, tile: 5 }, { s: 0.14, r0: 11, r1: 38, f0: 4, f1: 8, seg: 4, kind: 0, tile: 10 },
+  { s: 0.30, r0: 30, r1: 95, f0: 8, f1: 18, seg: 3, kind: 0, tile: 21 }, { s: 0.72, r0: 77, r1: 235, f0: 18, f1: 55, seg: 2, kind: 0, tile: 48 },
+  { s: 0.42, r0: 0, r1: 120, f0: 0, f1: 30, seg: 8, kind: 1, tile: 24 }, { s: 0.30, r0: 0, r1: 55, f0: 0, f1: 15, seg: 8, kind: 2, tile: 14 },
 ];
 export const VIEWS = ['final', 'albedo', 'normals', 'material', 'depth', 'motion', 'occlusion', 'lighting', 'fog', 'cascades', 'clouds', 'shadowmap', 'sky'];
 const halton = (i, b) => { let f = 1, r = 0; for (; i > 0; i = Math.floor(i / b)) { f /= b; r += f * (i % b); } return r; };
@@ -54,7 +56,6 @@ export class Renderer {
   constructor(gpu, world, env) {
     this.gpu = gpu; this.world = world; this.env = env; this.hero = null; this.shadowedDir = [0, 0, 0]; this.queries = [];
     SHADOW = gpu.light ? 1024 : 2048; FROXEL = gpu.light ? [80, 64, 64] : [160, 96, 64]; GROUP = gpu.targets >= 8 ? 8 : 4; OUTS = Array.from({ length: GROUP }, (_, i) => i);
-    if (gpu.light) for (const ring of RINGS) if (!ring.kind) ring.s *= 1.5;       // less than half the blades, each one wider
     const G = gpu, k = n => G.program(n, { fs: n }), r = (n, vs, fs, more) => G.program(n, { vs, fs, ...more });
     for (const n of ['atm_transmittance', 'atm_multiscatter', 'atm_skyview', 'sky_sh', 'ssao', 'lighting', 'taa', 'dof', 'bloom_down', 'bloom_up', 'auto_exposure']) k(n);
     k('render_clouds'); G.program('scatter', { raw: { fs: SCATTER, textures: [{ name: 's', kind: 'texture2d', samplers: [] }] } });
@@ -68,9 +69,7 @@ export class Renderer {
     // the canvas is the only target whose first row is at the bottom
     const upright = s => s.replace('gl_Position.y = -gl_Position.y;', '');
     r('final', 'fs_vs', 'final_fs', { patch: upright }); r('debug', 'fs_vs', 'debug_fs', { patch: upright });
-    // transform feedback cannot drop candidates, so culled blades have no height and leave the vertex shader at once
-    const early = s => s.replace('void main() {', 'void main() {\nif (a1.x <= 0.0) { gl_Position = vec4(0.0, 0.0, -2.0, 1.0); return; }');
-    r('grass', 'grass_vs', 'grass_fs', { patch: early }); r('plume', 'grass_vs', 'plume_fs', { patch: early }); r('grassCull', 'grass_cull', undefined, { feedback: ['tfA', 'tfB'] });
+    r('grass', 'grass_vs', 'grass_fs', { patch: drawTile }); r('plume', 'grass_vs', 'plume_fs', { patch: drawTile }); r('grassPlace', 'grass_cull', undefined, { patch: placeOnce, feedback: ['tfA', 'tfB'] });
   }
 
   /** Call after the shaders are compiled and the world is generated */
@@ -90,14 +89,14 @@ export class Renderer {
     g.bindVertexArray(this.grid.vao); G.attributes(this.grid.nodes, 16, [[0, 4]], 1); G.buffer('ELEMENT_ARRAY_BUFFER', new Uint16Array(ix));
     this.inst = { data: new Float32Array(MAX_INSTANCES * 12), n: 0, b: g.createBuffer() };
     this.impVAO = g.createVertexArray(); this.boltVAO = g.createVertexArray(); this.boltB = g.createBuffer();
-    for (const ring of RINGS) {
-      ring.cells = 2 * (Math.ceil(ring.r1 / ring.s) * 2 + 2) ** 2 >> 1; ring.vao = g.createVertexArray(); ring.b = g.createBuffer(); ring.tf = g.createTransformFeedback(); ring.cap = 0; ring.n = 0;
-    }
+    // light: less than half the blades, each one wider and with fewer segments
+    this.grass = new Grass(G, this.world, RINGS.map(x => !G.light ? x : x.kind ? { ...x, seg: 6 } : { ...x, s: x.s * 1.5, seg: Math.max(2, x.seg - (x.seg > 5 ? 2 : 1)) }));
     g.bindVertexArray(null); this.#bakeImpostors();
   }
   setHero(hero) {
-    const G = this.gpu, g = G.g, h = this.hero = hero; h.vao = g.createVertexArray(); g.bindVertexArray(h.vao);
-    G.attributes(G.buffer('ARRAY_BUFFER', h.mesh.vertices), 48, SKIN); G.buffer('ELEMENT_ARRAY_BUFFER', h.mesh.indices);
+    const G = this.gpu, g = G.g, h = this.hero = hero, vb = G.buffer('ARRAY_BUFFER', h.mesh.vertices);
+    const part = ix => { const vao = g.createVertexArray(); g.bindVertexArray(vao); G.attributes(vb, 48, SKIN); G.buffer('ELEMENT_ARRAY_BUFFER', ix); return { vao, count: ix.length }; }, less = (cell, strict) => part(simplify(h.mesh.vertices, 12, h.mesh.indices, cell, strict));
+    h.body = G.light ? less(0.013, true) : part(h.mesh.indices); h.shadow = less(G.light ? 0.02 : 0.01, false);
     h.capeVAO = g.createVertexArray(); g.bindVertexArray(h.capeVAO); h.capeB = G.buffer('ARRAY_BUFFER', h.cape.vertices.byteLength, 'DYNAMIC_DRAW'); h.prevB = G.buffer('ARRAY_BUFFER', h.cape.previous.byteLength, 'DYNAMIC_DRAW');
     G.attributes(h.capeB, 40, MESH); G.attributes(h.prevB, 16, [[4, 4]]); G.buffer('ELEMENT_ARRAY_BUFFER', h.cape.indices); g.bindVertexArray(null);
   }
@@ -211,7 +210,7 @@ export class Renderer {
       const l1 = run(a, seen, i => D[i] > r0 - b0 && D[i] < r1 ? (D[i] < r0 ? -(r0 - D[i]) / b0 : D[i] > r1 - b1 ? (r1 - D[i]) / b1 : 0) : null);
       const l2 = run(a, seen, i => D[i] > r1 - b1 ? (D[i] < r1 ? -(r1 - D[i]) / b1 : 0) : null);
       [l0, l1].forEach((r, q) => { emit(out.wood, m.wood[q], r); emit(out.leaf, m.leaf[q], r); }); if (l2.n) out.imp.push({ k, ...l2 });
-      sh.forEach((s, q) => { const r = run(a, s, () => 0), lod = q < 3 ? 1 : 2; emit(out.shWood[q], m.wood[lod], r); emit(out.shLeaf[q], m.leaf[lod], r); });
+      sh.forEach((s, q) => { const r = run(a, s, () => 0), lod = q < (this.gpu.light ? 1 : 3) ? 1 : 2; emit(out.shWood[q], m.wood[lod], r); emit(out.shLeaf[q], m.leaf[lod], r); });
     });
     for (const { hi, lo, at } of world.rocks) {
       const near = [], far = [], sh = [[], [], [], []];
@@ -223,13 +222,13 @@ export class Renderer {
       emit(out.mesh, hi, run(at.inst, near, () => 0)); emit(out.mesh, lo, run(at.inst, far, () => 0)); sh.forEach((s, q) => emit(out.shMesh[q], lo, run(at.inst, s, () => 0)));
     }
     for (const { mesh, at } of world.props) {
-      const see = [], sh = [[], [], [], []];
+      const see = [], far = [], sh = [[], [], [], []], low = mesh.low ?? mesh, R0 = this.gpu.light ? 6 : 40;
       for (let i = 0; i < at.n; i++) {
-        const a = at.inst, x = a[i * 12], y = a[i * 12 + 1], z = a[i * 12 + 2], R = mesh.radius * a[i * 12 + 3]; if (Math.sqrt((x - cp[0]) ** 2 + (y - cp[1]) ** 2 + (z - cp[2]) ** 2) > R * 260) continue;
-        if (visible(x, y, z, R)) see.push(i);
+        const a = at.inst, x = a[i * 12], y = a[i * 12 + 1], z = a[i * 12 + 2], R = mesh.radius * a[i * 12 + 3], d = Math.sqrt((x - cp[0]) ** 2 + (y - cp[1]) ** 2 + (z - cp[2]) ** 2); if (d > R * 260) continue;
+        if (visible(x, y, z, R)) (d < R * R0 ? see : far).push(i);
         for (let q = 0; q < 4; q++) if (R > V.cas[q].tex * 4 && inCascade(q, x, y, z, R)) sh[q].push(i);
       }
-      emit(out.mesh, mesh, run(at.inst, see, () => 0)); sh.forEach((s, q) => emit(out.shMesh[q], mesh, run(at.inst, s, () => 0)));
+      emit(out.mesh, mesh, run(at.inst, see, () => 0)); emit(out.mesh, low, run(at.inst, far, () => 0)); sh.forEach((s, q) => emit(out.shMesh[q], mesh.shadow ?? mesh, run(at.inst, s, () => 0)));
     }
     const g = this.gpu.g; g.bindBuffer(g.ARRAY_BUFFER, inst.b); g.bufferData(g.ARRAY_BUFFER, inst.data.subarray(0, Math.max(12, inst.n * 12)), g.STREAM_DRAW);
 
@@ -249,35 +248,12 @@ export class Renderer {
   }
 
   // ---------------------------------------------------------------- grass
-  #grass(V) {
-    const G = this.gpu, g = G.g, T = this.world.tex, p = V.cam.pos, { fwd, right, up, ty, asp } = V;
-    G.use('grassCull', { H: T.height, Nt: T.normal, noise: T.noise2D, ctrlT: T.ctrl, treeT: T.treeMap }); G.uniforms({ 'fr.planes[0]': ['4f', new Float32Array([...V.planes.flat(), 0, 0, 0, 0])] });
-    g.enable(g.RASTERIZER_DISCARD); g.bindVertexArray(G.emptyVAO);
-    RINGS.forEach((r, id) => {
-      const n = Math.ceil(r.r1 / r.s) * 2 + 2, ox = Math.floor(p[0] / r.s) - n / 2, oz = Math.floor(p[2] / r.s) - n / 2;
-      // bounding rectangle of the visible wedge
-      let lo = [p[0], p[2]], hi = [p[0], p[2]];
-      for (const sx of [-1, 0, 1]) for (const sy of [-1, 1]) {
-        const d = [0, 1, 2].map(k => fwd[k] + right[k] * sx * ty * asp + up[k] * sy * ty), L = Math.hypot(d[0], d[2]); if (L < 1e-3) continue;
-        const q = [p[0] + d[0] / L * r.r1 * 1.18, p[2] + d[2] / L * r.r1 * 1.18]; lo = lo.map((v, k) => Math.min(v, q[k])); hi = hi.map((v, k) => Math.max(v, q[k]));
-      }
-      if (Math.abs(fwd[1]) > 0.55) { lo = [p[0] - r.r1, p[2] - r.r1]; hi = [p[0] + r.r1, p[2] + r.r1]; }
-      const x0 = Math.max(ox, Math.floor(lo[0] / r.s) - 8), z0 = Math.max(oz, Math.floor(lo[1] / r.s) - 8), w = Math.min(ox + n, Math.ceil(hi[0] / r.s) + 8) - x0, h = Math.min(oz + n, Math.ceil(hi[1] / r.s) + 8) - z0;
-      r.n = w > 0 && h > 0 ? w * h : 0; if (!r.n) return;
-      if (r.n > r.cap) {
-        r.cap = Math.ceil(r.n * 1.15); g.bindBuffer(g.ARRAY_BUFFER, r.b); g.bufferData(g.ARRAY_BUFFER, r.cap * 32, g.DYNAMIC_COPY); g.bindVertexArray(r.vao); G.attributes(r.b, 32, [[0, 4], [1, 4]], 1); g.bindVertexArray(G.emptyVAO); g.bindBuffer(g.ARRAY_BUFFER, null);
-      }
-      G.uniforms({ outSize: ['3i', [w, h, 1]], 'r.grid': ['4f', [x0, z0, r.s, r.kind]], 'r.range': ['4f', [r.r0, r.r1, r.f0, r.f1]], 'r.ids': ['4ui', [id, 0x7fffffff, 0, 0]] });
-      g.bindTransformFeedback(g.TRANSFORM_FEEDBACK, r.tf); g.bindBufferBase(g.TRANSFORM_FEEDBACK_BUFFER, 0, r.b); g.beginTransformFeedback(g.POINTS); g.drawArrays(g.POINTS, 0, r.n); g.endTransformFeedback(); g.bindBufferBase(g.TRANSFORM_FEEDBACK_BUFFER, 0, null);
-    });
-    g.bindTransformFeedback(g.TRANSFORM_FEEDBACK, null); g.disable(g.RASTERIZER_DISCARD);
-  }
 
   // ---------------------------------------------------------------- the frame
   render(cam, dt) {
     const G = this.gpu, g = G.g, { world, env, hero } = this, T = world.tex, wx = env.now, f = this.frame; this.time += dt; this.#beginTimer();
     const V = this.#constants(cam, dt), D = this.#cull(V), quad = n => { g.bindVertexArray(G.emptyVAO); g.drawArraysInstanced(g.TRIANGLES, 0, 6, n); };
-    g.disable(g.BLEND); g.disable(g.CULL_FACE);
+    const cutNow = this.fullSky; g.disable(g.BLEND); g.disable(g.CULL_FACE);
     if (hero) { this.skin.f.set(hero.skin); this.skin.upload(); g.bindBuffer(g.ARRAY_BUFFER, hero.capeB); g.bufferSubData(g.ARRAY_BUFFER, 0, hero.cape.vertices); g.bindBuffer(g.ARRAY_BUFFER, hero.prevB); g.bufferSubData(g.ARRAY_BUFFER, 0, hero.cape.previous); }
 
     this.onMark?.('cull + upload');
@@ -286,7 +262,7 @@ export class Renderer {
     if (!G.light || this.fullSky || f & 1) { G.pass('atm_skyview', this.skyV, { T: this.trans, MS: this.multi }); this.#clouds(f); }
     const sh = this.sh[f & 1], clouds = this.cloudMap; G.pass('sky_sh', sh, { sh: this.sh[~f & 1], S: this.skyV, C: clouds });
     this.onMark?.('sky + clouds');
-    this.#grass(V);
+    this.grass.update(V, cutNow);
 
     this.onMark?.('grass cull');
     // shadows
@@ -294,7 +270,7 @@ export class Renderer {
       if (!this.#due(c)) continue;
       G.target([], [this.shadow, c]); g.viewport(0, 0, SHADOW, SHADOW); this.#depth(true, g.GREATER); g.clearDepth(0); g.clear(g.DEPTH_BUFFER_BIT); g.enable(g.POLYGON_OFFSET_FILL); g.polygonOffset(-1.6, -0.5); const vp = { vp: ['m4', V.cas[c].vp] };
       G.use('shMesh', {}, vp); this.#draw(D.shMesh[c]); G.use('shTree', { noise: T.noise2D }, vp); this.#draw(D.shWood[c]); G.use('shLeaf', { noise: T.noise2D, F0: T.fol0 }, vp); this.#draw(D.shLeaf[c]);
-      if (hero && c < 3) { G.use('shHero', {}, vp); g.bindVertexArray(hero.vao); g.drawElements(g.TRIANGLES, hero.mesh.indices.length, g.UNSIGNED_INT, 0); G.use('shCape', {}, vp); g.bindVertexArray(hero.capeVAO); g.drawElements(g.TRIANGLES, hero.cape.indices.length, g.UNSIGNED_INT, 0); }
+      if (hero && c < 3) { G.use('shHero', {}, vp); g.bindVertexArray(hero.shadow.vao); g.drawElements(g.TRIANGLES, hero.shadow.count, g.UNSIGNED_INT, 0); G.use('shCape', {}, vp); g.bindVertexArray(hero.capeVAO); g.drawElements(g.TRIANGLES, hero.cape.indices.length, g.UNSIGNED_INT, 0); }
       g.disable(g.POLYGON_OFFSET_FILL);
     }
 
@@ -302,13 +278,10 @@ export class Renderer {
     // g-buffer
     G.target([this.g0, this.g1, this.g2, this.motion], this.depth); g.viewport(0, 0, this.rw, this.rh); this.#depth(true, g.GEQUAL); g.clearColor(0, 0, 0, 0); g.clearDepth(0); g.clear(g.COLOR_BUFFER_BIT | g.DEPTH_BUFFER_BIT);
     const mat = { C: T.matColor, Nn: T.matNormal, noise: T.noise2D };
-    if (hero) { G.use('hero', mat); g.bindVertexArray(hero.vao); g.drawElements(g.TRIANGLES, hero.mesh.indices.length, g.UNSIGNED_INT, 0); G.use('cape', mat); g.bindVertexArray(hero.capeVAO); g.drawElements(g.TRIANGLES, hero.cape.indices.length, g.UNSIGNED_INT, 0); }
+    if (hero) { G.use('hero', mat); g.bindVertexArray(hero.body.vao); g.drawElements(g.TRIANGLES, hero.body.count, g.UNSIGNED_INT, 0); G.use('cape', mat); g.bindVertexArray(hero.capeVAO); g.drawElements(g.TRIANGLES, hero.cape.indices.length, g.UNSIGNED_INT, 0); }
     G.use('mesh', mat); this.#draw(D.mesh); G.use('tree', mat); this.#draw(D.wood); G.use('leaf', { noise: T.noise2D, F0: T.fol0, F1: T.fol1 }); this.#draw(D.leaf);
     this.onMark?.('g-buffer meshes');
-    for (const r of RINGS) {
-      if (!r.n) continue;
-      G.use(r.kind ? 'plume' : 'grass', { noise: T.noise2D, Nt: T.normal }, { seg: ['4ui', [r.seg, 0, 0, 0]] }); g.bindVertexArray(r.vao); g.drawArraysInstanced(g.TRIANGLE_STRIP, 0, r.seg * 2 + (r.kind ? 2 : 1), r.n);
-    }
+    this.grass.draw(V);
     this.onMark?.('g-buffer grass');
     G.use('terrain', { ...mat, H: T.height, Nt: T.normal, ctrlT: T.ctrl, treeT: T.treeMap }); g.bindVertexArray(this.grid.vao); if (D.nodes) g.drawElementsInstanced(g.TRIANGLES, this.grid.count, g.UNSIGNED_SHORT, 0, D.nodes);
     G.use('impostor', { A: this.impA, B: this.impB, noise: T.noise2D }, { rows: ['1f', world.models.length] });
@@ -351,7 +324,7 @@ export class Renderer {
     g.bindFramebuffer(g.FRAMEBUFFER, null); g.viewport(0, 0, this.outW, this.outH); g.disable(g.DEPTH_TEST); g.bindVertexArray(G.emptyVAO);
     if (this.debugView) G.use('debug', { ...gb, Mo: this.motion, AO: this.ao, Lit: this.lit, Fx: this.fxI, Cl: clouds, SM: this.shadow, Sky: this.skyV, ex }, { mode: ['1ui', this.debugView] });
     else G.use('final', { s: src, bl: bu[0], wx: falling ? this.precip : this.noPrecip, ex });
-    g.drawArrays(g.TRIANGLES, 0, 3); this.onMark?.('final'); this.frame++; this.#endTimer(); this.stats = { instances: this.inst.n, nodes: D.nodes, blades: RINGS.reduce((a, r) => a + r.n, 0) };
+    g.drawArrays(g.TRIANGLES, 0, 3); this.onMark?.('final'); this.frame++; this.#endTimer(); this.stats = { instances: this.inst.n, nodes: D.nodes, blades: this.grass.blades };
   }
   // impostors read only the instance buffer, so their attributes start at location 0
   #impAttribs = [[0, 4], [1, 4], [2, 4]];

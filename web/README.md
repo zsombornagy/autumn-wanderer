@@ -10,7 +10,7 @@ python3 tools/serve.py      # then open http://localhost:8765
 
 ## How it relates to the Mac app
 
-- **Shaders** are written once, in `../Shaders/*.metal`. `tools/msl2glsl.py` translates them to GLSL. Compute kernels become full-screen passes, and grass placement becomes transform feedback.
+- **Shaders** are written once, in `../Shaders/*.metal`. `tools/msl2glsl.py` translates them to GLSL. Compute kernels become full-screen passes, and grass placement becomes transform feedback, run once per tile of ground.
 - **The world** (terrain, models, placements, character mesh) is exported by the Mac app to `world.bin.gz`. Textures, clouds, sky and tree impostors are generated in the browser.
 - **The game code** (animation, cloth, camera, clock, weather, tour) is ported by hand from `../Sources` to `js/`. A change on one side has to be repeated on the other.
 
@@ -45,6 +45,8 @@ js/game.js         controls, camera rig, tour, loading order
 js/hero.js cape.js animation and cloth
 js/environment.js  clock, weather, lightning
 js/world.js        ground, collision, generated textures
+js/grass.js        plants, placed once per tile of ground
+js/simplify.js     cheaper meshes for shadows and distance
 js/renderer.js     every rendering pass
 js/gl.js data.js math.js
 ```

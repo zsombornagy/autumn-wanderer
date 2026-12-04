@@ -1,4 +1,5 @@
 // The valley: exported terrain, models and placement, plus materials that are generated on the GPU at start-up
+import { simplify } from './simplify.js';
 import { MESH } from './gl.js';
 import { breathe, clamp } from './math.js';
 
@@ -15,12 +16,18 @@ export class World {
   }
 
   // ---------------------------------------------------------------- GPU resources
-  #mesh(name) {
+  /** low: also build simplified versions for distance and for shadows */
+  #mesh(name, low = false) {
     const g = this.gpu.g, m = this.data.mesh(name), vao = g.createVertexArray();
     g.bindVertexArray(vao);
-    this.gpu.attributes(this.gpu.buffer('ARRAY_BUFFER', m.vertices), 40, MESH);
-    this.gpu.buffer('ELEMENT_ARRAY_BUFFER', m.indices); g.bindVertexArray(null);
-    return { name, vao, count: m.indices.length, radius: m.radius };
+    const vb = this.gpu.buffer('ARRAY_BUFFER', m.vertices); this.gpu.attributes(vb, 40, MESH);
+    this.gpu.buffer('ELEMENT_ARRAY_BUFFER', m.indices); const out = { name, vao, count: m.indices.length, radius: m.radius };
+    if (low) for (const [k, cell, strict] of [['low', this.gpu.light ? 60 : 90, true], ['shadow', this.gpu.light ? 50 : 100, false]]) {
+      const ix = simplify(m.vertices, 10, m.indices, m.radius / cell, strict), x = out[k] = { name: `${name}.${k}`, vao: g.createVertexArray(), count: ix.length, radius: m.radius };
+      g.bindVertexArray(x.vao); this.gpu.attributes(vb, 40, MESH); this.gpu.buffer('ELEMENT_ARRAY_BUFFER', ix);
+    }
+   
+    g.bindVertexArray(null); return out;
   }
   /** Instances are kept ready to copy: position + scale, quaternion, tint + fade */
   #placed(name, comps) {
@@ -35,7 +42,7 @@ export class World {
     const lod = (k, part) => [0, 1, 2].map(l => this.#mesh(`${part}${k}.${l}`));
     this.models = this.data.meta.models.map((m, k) => ({ ...m, wood: lod(k, 'wood'), leaf: lod(k, 'leaf'), trees: this.#placed(`trees${k}`, 13) }));
     this.rocks = [0, 1, 2, 3, 4, 5].map(k => ({ hi: this.#mesh(`rockHi${k}`), lo: this.#mesh(`rockLo${k}`), at: this.#placed(`rocks${k}`, 12) }));
-    this.props = this.data.meta.props.map((_, k) => ({ mesh: this.#mesh(`prop${k}`), at: this.#placed(`props${k}`, 11) }));
+    this.props = this.data.meta.props.map((_, k) => ({ mesh: this.#mesh(`prop${k}`, true), at: this.#placed(`props${k}`, 11) }));
   }
   /** Call after the shaders are compiled */
   async generate(onProgress) {
