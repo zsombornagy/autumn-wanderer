@@ -15,11 +15,12 @@ fragment WatFrag water_fs(WatOut in [[stage_in]], constant Frame& u [[buffer(0)]
     float2 g = W.sample(sLinRep, (P.xz + wd * 0.9f * t) / 23.0f).xy * 0.50f + W.sample(sLinRep, (float2(P.z, -P.x) + wd * 0.5f * t) / 9.1f).xy * 0.42f + W.sample(sLinRep, (P.xz * float2(.8f, 1) - wd.yx * 0.35f * t) / 3.3f).xy * 0.34f * smoothstep(70, 5, dist);
     g *= (0.11f + 0.22f * gust) * u.wind.z;
     float2 dp = P.xz - u.player.xz; float pr = length(dp); if (pr < 5 && u.player.y < WATER_LEVEL + 0.1f) g += dp / max(pr, .1f) * sin(pr * 9 - t * 9) * 0.10f * exp(-pr * 0.9f);
+    if (u.weather.x > 0.01f) g += rainRipple(P.xz, t, u.weather.x) * 1.3f * smoothstep(45, 8, dist);
     float3 N = normalize(float3(-g.x, 1, -g.y)); float grz = saturate(dot(V, float3(0, 1, 0)));
     float3 Nr = normalize(mix(N, float3(0, 1, 0), smoothstep(0.12f, 0.0f, grz) * 0.55f));
     // refraction
     float zS = linDepth(D.sample(sNear, uv, level(0)), u), zW = in.pos.w; zW = linDepth(in.pos.z, u); float thick = max(zS - zW, 0.0f); float2 ruv = uv + N.xz * float2(1, -1) * 0.06f * saturate(thick) / (1 + zW * 0.06f); float zR = linDepth(D.sample(sNear, ruv, level(0)), u); if (zR < zW) { ruv = uv; zR = zS; }
-    float3 bed = worldFromDepth(ruv, D.sample(sNear, ruv, level(0)), u); float depthV = max(WATER_LEVEL - bed.y, 0.0f), path = min(distance(bed, P), 60.0f) + depthV; float3 ab = exp(-path * float3(.50f, .20f, .17f)); float sun = terrainSun(P, SH) * cloudShadow(P, u, noise); sun *= shadowSoft(P, float3(0, 1, 0), ign(in.pos.xy, u.params.x), u, SM);
+    float3 bed = worldFromDepth(ruv, D.sample(sNear, ruv, level(0)), u); float depthV = max(WATER_LEVEL - bed.y, 0.0f), path = min(distance(bed, P), 60.0f) + depthV; float3 ab = exp(-path * float3(.50f, .20f, .17f)); float sun = terrainSun(P, u, SH) * cloudShadow(P, u, noise); sun *= shadowSoft(P, float3(0, 1, 0), ign(in.pos.xy, u.params.x), u, SM);
     float ca = 1; if (depthV < 2.5f) { float2 cq = bed.xz; float c1 = W.sample(sLinRep, (cq + wd * t * .6f) / 5.0f).z, c2 = W.sample(sLinRep, (cq.yx - wd * t * .5f) / 4.1f + .4f).z; ca = 1 + 1.6f * pow(saturate(1 - abs(c1 + c2) * 14), 3.0f) * exp(-depthV * .8f) * sun; }
     float3 scat = (shIrradiance(sh, float3(0, 1, 0)) * 0.30f + u.sunColor.rgb * sun * u.sunDir.y * 0.4f) * float3(.018f, .050f, .046f); float3 refr = Scene.sample(sLin, ruv, level(0)).rgb * ab * ca + scat * (1 - ab);
     // reflection: screen-space march, sky as fallback
@@ -32,6 +33,7 @@ fragment WatFrag water_fs(WatOut in [[stage_in]], constant Frame& u [[buffer(0)]
     if (hit > 0) { float hd = D.sample(sNear, huv, level(0)); float3 hp = worldFromDepth(huv, hd, u); float3 rc = min(Scene.sample(sLin, huv, level(0)).rgb, 30.0f); refl = mix(refl, applyFar(rc, hp, u, Sky, sh), hit); }
     float F = 0.02f + 0.98f * pow(1 - saturate(dot(V, Nr)), 5); float3 Hh = normalize(V + u.sunDir.xyz); float a = 0.0075f + 0.02f * saturate(dist / 120); float nl = saturate(dot(N, u.sunDir.xyz));
     float3 spec = u.sunColor.rgb * sun * nl * min(D_GGX(saturate(dot(N, Hh)), a * 2.2f) * V_Smith(saturate(dot(N, V)) + .01f, nl, a) * (0.02f + 0.98f * pow(1 - saturate(dot(V, Hh)), 5)), 14.0f);
+    if (u.counts.z == 0) spec *= 1 - 0.93f * smoothstep(.25f, .85f, u.weather2.x);          // no glitter path under a closed deck
     float3 c = mix(refr, refl, F) + spec;
     // foam lapping at the shore, fading into the bed
     float fn = noise.sample(sLinRep, P.xz / 2.3f + t * .02f).z * .6f + noise.sample(sLinRep, P.xz / 6.0f - t * .015f).y * .5f; float lap = 0.06f + 0.05f * sin(t * 0.9f + noise.sample(sLinRep, P.xz / 30.0f).x * 14); float foam = smoothstep(lap + .07f, lap, depthV) * smoothstep(.42f, .68f, fn) * 0.55f;

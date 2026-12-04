@@ -1,0 +1,326 @@
+# How Autumn Wanderer works
+
+This document follows one frame from an empty GPU to the finished picture. It also explains how the world, the character and the weather are made.
+There is no engine, no third-party library and no asset file: about 3,000 (often long) lines of Swift and Metal shader code produce everything.
+
+![Final frame](img/pass-final.jpg)
+
+**Contents**
+
+1. [The big picture](#1-the-big-picture)
+2. [Building the world at launch](#2-building-the-world-at-launch)
+3. [One frame, step by step](#3-one-frame-step-by-step)
+4. [Time of day and night](#4-time-of-day-and-night)
+5. [Weather and lightning](#5-weather-and-lightning)
+6. [The character](#6-the-character)
+7. [The camera](#7-the-camera)
+8. [Performance](#8-performance)
+9. [Reproducing the images](#9-reproducing-the-images)
+10. [Where to find things](#10-where-to-find-things)
+
+Every intermediate image below comes from the renderer itself. In the app, press **V** to step through them live.
+
+---
+
+## 1. The big picture
+
+```mermaid
+flowchart LR
+  subgraph Launch["Once, at launch"]
+    N[Noise textures] --> T[Terrain + erosion] --> P[Path, normals] --> W[Placement of trees, rocks, buildings]
+    M[Procedural materials] --> I[Impostor baking]
+    R[Trees, rocks, pagoda, hero meshes] --> I
+  end
+  subgraph Frame["Every frame"]
+    G[Game: input, clock, weather, animation, cloth, camera] --> C[Culling + LOD on the CPU]
+    C --> S[Sky, clouds, ambient light]
+    S --> GR[Grass generation on the GPU]
+    GR --> SH[4 shadow cascades]
+    SH --> GB[G-buffer]
+    GB --> L[Occlusion, lighting, fog]
+    L --> WA[Water] --> CO[Composite + lightning]
+    CO --> TA[Temporal upscaling] --> PO[Depth of field, bloom, exposure] --> F[Rain/snow, tone mapping, grading]
+  end
+  Launch --> Frame
+```
+
+Some decisions shape everything else:
+
+| Decision | Reason |
+|---|---|
+| **Deferred shading** | Grass, leaves and cloth produce huge overdraw. Lighting runs once per visible pixel |
+| **Reverse-Z with an infinite far plane** | One depth range covers a hat 1 m away and mountains kilometres away without flicker |
+| **Render small, reconstruct large** | The scene is rendered at roughly 60 % of the output size per axis, and temporal accumulation restores the detail |
+| **Stateless effects** | Grass, rain, snow, splashes and drifting leaves are functions of position and time. There is nothing to simulate or store |
+| **One shared header** | `Shaders/ShaderTypes.h` is included by Swift and prepended to the shaders, so both sides always agree on memory layout |
+
+Shaders are compiled from source when the app starts, which is why the project builds without Xcode.
+
+---
+
+## 2. Building the world at launch
+
+World generation takes about a third of a second on an M2 Max, plus the time to compile the shaders.
+
+**Terrain** (`10_worldgen.metal`). A compute shader writes a 2048² heightfield covering 4 × 4 km: ridged noise for the mountains, a carved basin for the lake, and gullies that follow the slope to imitate erosion. The heights are read back once. Swift then lays a spline path from the meadow to the pagoda and a second pass flattens the ground around it. Physics, camera and shaders all evaluate the same cubic B-spline over this grid, so feet and ground agree.
+
+**Materials.** Twelve PBR materials (soil, path, rock, bark, roof tile, cloth, straw and others) are drawn by compute shaders into texture arrays: colour and height in one, normal, roughness and occlusion in the other. Height lets materials interlock, so pebbles stick out of the soil instead of fading into it.
+
+**Vegetation.** Trees are grown by a recursive branching function and covered with leaf cards from a generated atlas. Each of the ten plant models has three levels of detail. The renderer also photographs each one from eight directions into an *impostor* atlas of colour, normal and occlusion. A distant tree is then two triangles that still react to light, wetness and snow.
+
+**Buildings and placement.** Pagoda, torii gates, lanterns, steps and pier are assembled from bevelled boxes, lathes and tubes. About 22,000 trees and 4,300 rocks are placed by rules: conifers high up, ginkgo and maple groves low down, nothing on the path, and a clear opening view.
+
+---
+
+## 3. One frame, step by step
+
+### 3.1 Sky, clouds and ambient light
+
+| Sky-view table | Cloud panorama |
+|---|---|
+| ![Sky LUT](img/pass-sky.jpg) | ![Clouds](img/pass-clouds.jpg) |
+
+The sky is physically based, in the style of Hillaire (2020). Transmittance and multiple scattering are precomputed, then each frame integrates Rayleigh, Mie and ozone along view rays into a small table. Sunsets turn red because blue light is scattered away, not because someone picked a gradient.
+
+Clouds are ray-marched through 3D noise with a light march towards the sun at every sample. That is expensive, so the result lives in a 3072 × 768 panorama and only **one sixteenth of its texels** are updated per frame.
+
+The finished sky is projected onto nine spherical-harmonic coefficients. They light everything that is not in direct sun, so shadows are blue at noon and orange at dusk.
+
+### 3.2 Grass
+
+![Grass](img/grass.jpg)
+
+A compute shader visits a grid of cells around the camera. Each cell decides from noise, slope, path and tree maps whether a blade grows there, tests it against the view frustum and appends it to a buffer. Four rings of decreasing density reach 235 m, two more hold pampas grass and spider lilies. The CPU never sees a blade: the GPU writes its own draw arguments.
+
+In the vertex shader every blade is a Bézier curve bent by the wind field. Trees read the same field, so a gust visibly travels across the meadow and into the canopy. Blades also bend away from the wanderer's feet.
+
+### 3.3 Shadows
+
+| The four cascades in the shadow map | Where each cascade is used |
+|---|---|
+| ![Shadow maps](img/pass-shadowmap.jpg) | ![Cascades](img/pass-cascades.jpg) |
+
+The light is rendered four times at 2048², for ranges up to 9 m (red), 34 m (green), 110 m (blue) and 330 m (yellow). Texel snapping keeps edges still while the camera moves. Lighting first searches for blockers, then widens the filter with their distance: shadows are sharp at the contact point and soften further away.
+
+Two more techniques cover the extremes. Screen-space **contact shadows** handle grass blades, and a **terrain shadow map** stores how high the mountains' shadow reaches over each point of the valley.
+
+### 3.4 G-buffer
+
+All opaque geometry writes surface properties instead of colours.
+
+| | |
+|---|---|
+| **Albedo**: colour without light ![Albedo](img/pass-albedo.jpg) | **Normals**: surface direction ![Normals](img/pass-normals.jpg) |
+| **Material**: red roughness, green translucency, blue metal or glow ![Material](img/pass-material.jpg) | **Depth**: distance, logarithmic for display ![Depth](img/pass-depth.jpg) |
+| **Motion**: where each pixel was last frame ![Motion](img/pass-motion.jpg) | **Ambient occlusion**, computed from depth and normals ![Occlusion](img/pass-occlusion.jpg) |
+
+| Target | Format | Content |
+|---|---|---|
+| 0 | RGBA8 | square root of albedo, baked occlusion |
+| 1 | RG16 snorm | octahedral normal |
+| 2 | RGBA8 | roughness, translucency, metal or emission, specular scale |
+| 3 | RG16 float | motion vector |
+| depth | 32-bit float | reverse-Z |
+
+Terrain is a quadtree of 32 × 32 grids (CDLOD) whose vertices morph into the next coarser grid, so detail changes never pop. Tree LODs cross-fade with a dither pattern that the temporal filter later smooths out.
+
+The motion target matters more than it looks. Wind, skinning and cloth all write their true movement, and that keeps thin moving things sharp in step 3.8.
+
+### 3.5 Lighting
+
+![Lighting](img/pass-lighting.jpg)
+
+One compute shader turns the G-buffer into light. For each pixel it adds:
+
+- the key light (sun, moon or lightning) with a GGX specular model and the shadows from 3.3
+- **transmission**: leaves, grass and cloth glow when the light is behind them
+- ambient light from the sky harmonics, darkened by occlusion with a multi-bounce tint
+- sky reflections for smooth surfaces
+- up to sixteen nearby lanterns
+
+(The image also contains the water from 3.7, which is drawn into the same target.)
+
+### 3.6 Volumetric fog
+
+![Fog](img/pass-fog.jpg)
+
+The view frustum is divided into 160 × 96 × 64 cells, spaced exponentially up to 420 m. Each cell stores fog density and the light scattered towards the camera, including shadows, which is where the light shafts come from. Cells are jittered and blended with the previous frame, then accumulated front to back. Beyond the volume an analytic haze takes over with the colour of the sky.
+
+### 3.7 Water
+
+![Water](img/water.jpg)
+
+The lake is a flat plane with a detailed shader. Three scrolling layers of a generated wave spectrum give the normal. Reflections are marched through the depth buffer and fall back to the sky where the screen has no answer. Refraction looks up the scene below, absorbs red light first with depth, and adds caustics and shore foam.
+
+### 3.8 Temporal anti-aliasing and upscaling
+
+Each frame is shifted by a different fraction of a pixel. The upscaler moves the previous full-resolution result along the motion vectors, rejects history that no longer fits the local colour range, and blends in the new samples where they land. Over several frames the image collects more detail than any single frame contains. This step also cleans up the deliberate noise of shadows, fog, occlusion and LOD fades.
+
+### 3.9 Post-processing
+
+1. **Depth of field**: a light gather blur, focused on the wanderer
+2. **Bloom**: seven downsampled levels, added back with a small weight
+3. **Automatic exposure**: adapts over time like an eye, with separate targets for day, twilight, night and snow
+4. **Rain and snow** are composited here, after the temporal filter, so fast drops do not smear
+5. **AgX tone mapping**, grading, sharpening, slight vignette and dither
+
+![Final frame](img/pass-final.jpg)
+
+---
+
+## 4. Time of day and night
+
+| Dawn 06:45 | Midday 12:00 | Golden hour 16:23 |
+|---|---|---|
+| ![Dawn](img/time-dawn.jpg) | ![Midday](img/time-midday.jpg) | ![Golden hour](img/time-golden.jpg) |
+| **Dusk 17:43** | **Night 04:36** | |
+| ![Dusk](img/time-dusk.jpg) | ![Night](img/time-night.jpg) | |
+
+`Environment.swift` turns a clock time into a sun direction, using the real formula for 38° north in early October. The horizon is rotated so that the evening sun stands over the lake.
+
+Night needs very little extra machinery because of one fact: **a full moon stands exactly opposite the sun**. When the sun sets, the moon rises, and the moon direction is simply the negated sun direction. The sky table can therefore integrate both lights at once, and the same shadows, fog shafts, water glitter and cloud lighting work by moonlight.
+
+The moon is much brighter than the real one, or the screen would be black. Stars come from a hash on the faces of a cube, with a noise-based Milky Way, and clouds hide them correctly. Colours lose saturation in the dark, as they do for human eyes.
+
+---
+
+## 5. Weather and lightning
+
+| Windy | Rain | Thunderstorm |
+|---|---|---|
+| ![Windy](img/weather-windy.jpg) | ![Rain](img/weather-rain.jpg) | ![Thunderstorm](img/weather-thunder.jpg) |
+| **Snow** | **Blizzard** | **Lightning** |
+| ![Snow](img/weather-snow.jpg) | ![Blizzard](img/weather-blizzard.jpg) | ![Lightning](img/lightning.jpg) |
+
+A weather preset is six numbers: overcast, rain, snow, wind, fog and storm. Changing the weather blends those numbers, so any state can fade into any other. Wetness and snow cover are separate and slower: the ground stays wet after the rain, and snow builds up and melts.
+
+**Falling drops and flakes.** Up to 30,000 instances live in two boxes that wrap around the camera. Their movement is *integrated* over time rather than computed as speed × time. Otherwise a change in wind would make every particle jump.
+
+**Surfaces.** One shared function, `weatherSurface`, modifies the G-buffer of terrain, buildings, trees, impostors and the wanderer. Water darkens porous materials and makes them glossier. Snow settles on whatever faces up, broken up by noise.
+
+| Puddles with ripples | Footprints in the snow |
+|---|---|
+| ![Puddles](img/puddles.jpg) | ![Footprints](img/footprints.jpg) |
+
+Puddles form where the ground is flat and worn, and expanding rings disturb their reflection. Footprints are the last 48 places where the animation planted a foot.
+
+**Wind** drives grass, trees, leaves, precipitation, the cape and the wanderer's posture from the same values.
+
+**Lightning.** A strike is a line from the clouds to the ground, repeatedly split at displaced midpoints and given branches. It is revealed downwards in 50 ms, then flashes. During the flash the bolt *becomes the key light*, so the whole valley gets real shadows from it. The clouds light up around it as well. Each strike has only two pulses, because rapid strobing is unpleasant and can be dangerous for photosensitive people.
+
+---
+
+## 6. The character
+
+| Front | Back | In a storm | Normals |
+|---|---|---|---|
+| ![Front](img/hero-front.jpg) | ![Back](img/hero-back.jpg) | ![Storm](img/hero-storm.jpg) | ![Normals](img/hero-normals.jpg) |
+
+### Body
+The wanderer is modelled with **signed distance fields**: ellipsoids and cones that melt into each other. *Surface nets* convert each garment into triangles, about 129,000 vertices in total. Skinning weights follow from the distance to each bone. Hat and swords are conventional meshes attached to one bone.
+
+### Garments
+The mesh carries shapes only. Lapels, woven crosses, sash pattern, stitching, stubble and eyes are drawn by `hero_fs` per pixel, in the coordinates of the resting pose. Edges stay sharp at any distance and patterns stick to the cloth. The same shader adds wrinkles as a height field that tilts the normal.
+
+### Animation
+There are no keyframes. `Animation.swift` computes the pose from speed, turning, acceleration and weather:
+
+- **Feet first.** A gait function gives each foot a path. While it is on the ground it moves back at exactly walking speed, so it does not slide. It follows the slope, rolls over the toe and swings through
+- **Legs** are solved with two-bone inverse kinematics. The hip is lowered if a planted leg could not reach
+- **Pelvis and spine** vault over the standing leg when walking, sink when running, and twist against each other
+- **Arms** swing against the legs with a lagging forearm. The left hand rests on the sword
+- **Head** stays level and looks where the camera looks
+- **Reactions**: leaning into acceleration, turns and wind, bowing in rain, and holding the hat in a storm
+
+### Cape
+The cape is a 27 × 26 grid of points simulated with Verlet integration at 240 steps per second. It collides with capsules around body, legs, arms and swords, and wind pushes it according to its angle. A bicubic refinement to 79 × 76 vertices smooths the silhouette, and the shader adds the finest folds.
+
+---
+
+## 7. The camera
+
+The camera sits on a boom behind the right shoulder (`CameraRig.swift`). It must never enter anything solid:
+
+1. The boom is walked outwards in 10 cm steps and tested against terrain, pier, terrace, water, rocks and buildings
+2. A small obstruction **lifts** the camera. Looking up from below therefore slides it along the ground
+3. A large one **shortens** the boom immediately. It grows back slowly
+4. The final position is checked again, including tree trunks and lanterns
+
+`--test-camera` checks this automatically. It walks, runs, looks and zooms at random all over the map. In 60,000 frames nothing touched the near plane. The test uses simplified shapes (spheres for rocks, cylinders for trunks), and it ignores grass, leaves and thin gate posts.
+
+---
+
+## 8. Performance
+
+Measured on an M2 Max inside a macOS virtual machine, 1728 × 972 internal resolution upscaled to 2880 × 1620:
+
+| Weather | GPU time per frame |
+|---|---|
+| Clear | 9.2 ms |
+| Thunderstorm | 9.0 ms |
+| Blizzard | 9.1 ms |
+
+In the window this holds 60 fps. Other Macs have not been tested. On slower GPUs the app reduces the internal resolution by itself when a frame takes longer than about 15 ms.
+
+Time per pass in clear weather, from `--profile`. Each pass is submitted alone for this measurement, so the sum is larger than a real frame, where passes overlap:
+
+| Pass | ms | Pass | ms |
+|---|---|---|---|
+| Shadows (4 cascades) | 3.9 | Water | 1.1 |
+| G-buffer | 3.3 | Bloom and exposure | 0.8 |
+| Depth of field | 2.1 | Fog | 0.7 |
+| Temporal upscaling | 1.4 | Ambient occlusion | 0.7 |
+| Clouds | 1.4 | Composite | 0.5 |
+| Sky | 1.3 | Ambient harmonics | 0.5 |
+| Lighting | 1.3 | Grass generation | 0.5 |
+
+Rain adds about 0.9 ms.
+
+---
+
+## 9. Reproducing the images
+
+```sh
+APP=build/AutumnWanderer.app/Contents/MacOS/AutumnWanderer
+
+# any intermediate result: albedo normals material depth motion occlusion lighting fog cascades clouds shadowmap sky
+$APP --shot normals.png --size 1280x720 --scale 1 --view normals
+
+# time of day (a name or an hour) and weather
+$APP --shot storm.png --time dusk --weather thunderstorm
+$APP --shot snow.png  --time 9.5  --weather snow --walk 1.75
+
+# camera: --follow yaw,pitch,distance  or  --cam x,y,z,yaw,pitch,fov (add --rel for height above ground)
+# lightning: --bolt x,y,z,frames-before-the-end
+
+$APP --shot frame.png --profile          # GPU time per pass
+$APP --test-camera --frames 60000        # camera collision test
+$APP --record tour.mp4 --mbps 7          # the cinematic tour
+```
+
+---
+
+## 10. Where to find things
+
+| File | Content |
+|---|---|
+| `Sources/World.swift`, `Mesh.swift` | generation, placement, collision; procedural models |
+| `Sources/Environment.swift` | clock, weather, lightning, key light |
+| `Sources/Character.swift`, `Animation.swift` | body, cape; movement and posing |
+| `Sources/CameraRig.swift`, `Game.swift` | camera; controls and cinematic tour |
+| `Sources/Renderer.swift`, `GPU.swift` | frame graph, culling, resources; Metal wrapper |
+| `Sources/App.swift`, `Headless.swift` | window, input, HUD; stills, video, tests |
+| `Shaders/10_worldgen.metal` | terrain, materials, foliage |
+| `Shaders/20_atmosphere.metal` | sky, clouds, stars, moon, ambient light |
+| `Shaders/25_weather.metal` | wet and snowy surfaces, rain, snow, lightning |
+| `Shaders/30_geometry.metal` | terrain, grass, meshes, hero, trees, impostors |
+| `Shaders/40_lighting.metal` | shadows, occlusion, lighting, fog, composite |
+| `Shaders/50_water.metal`, `60_post.metal` | lake; upscaling, post-processing, debug views |
+
+### Further reading
+
+- S. Hillaire, *A Scalable and Production Ready Sky and Atmosphere Rendering Technique* (2020)
+- F. Strugar, *Continuous Distance-Dependent Level of Detail for Rendering Heightmaps* (2009)
+- B. Wronski, *Volumetric Fog* (SIGGRAPH 2014)
+- B. Karis, *High Quality Temporal Supersampling* (SIGGRAPH 2014)
+- S. Gibson, *Constrained Elastic Surface Nets* (1998)

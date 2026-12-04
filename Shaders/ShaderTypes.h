@@ -19,6 +19,7 @@
 #define WATER_LEVEL 0.0f
 #define MAX_LIGHTS 16
 #define MAX_BONES 24
+#define MAX_STEPS 48
 #define FROXEL_W 160
 #define FROXEL_H 96
 #define FROXEL_D 64
@@ -50,7 +51,17 @@ typedef struct {
     F4 post;              // x focus distance, y dof strength, z fog density, w debug view
     F4 lightPos[MAX_LIGHTS];   // w radius
     F4 lightCol[MAX_LIGHTS];
-    U4 counts;            // x lights
+    U4 counts;            // x lights, y footprints, z lightning is the key light
+    F4 skySun;            // the real sun direction (sunDir is the key light: sun, moon or lightning). w night 0..1
+    F4 moon;              // moon radiance above the atmosphere, w emissive scale
+    F4 weather;           // x rain, y snowfall, z snow on the ground, w wetness
+    F4 weather2;          // x overcast, y leaf drift scale
+    F4 rainOff;           // integrated drop movement, so changing the wind never makes particles jump
+    F4 snowOff;
+    F4 leafOff;           // xy now, zw previous frame
+    F4 flash;             // lightning: direction to the bolt, w brightness
+    F4 flashCol;
+    F4 steps[MAX_STEPS];  // footprints: xyz, w heading (negative scale marks the left foot)
 } Frame;
 
 typedef struct { float px,py,pz, nx,ny,nz, u,v; unsigned color; unsigned mat; } MeshVertex;
@@ -59,6 +70,7 @@ typedef struct { F4 posScale; F4 quat; F4 tint; } Instance;      // tint.w: phas
 typedef struct { F4 origin; } TerrainNode;                        // xy min corner, z size, w lod range
 typedef struct { F4 a; F4 b; } GrassBlade;                        // a: xyz root, w packed facing/height; b: see grass.metal
 typedef struct { F4 grid; F4 range; U4 ids; } GrassRing;
+typedef struct { F4 a; F4 b; } BoltSeg;                          // xyz + width, xyz + brightness
 typedef struct { F4 planes[6]; } Frustum;
 typedef struct { M4 bones[MAX_BONES]; M4 prevBones[MAX_BONES]; } Skin;
 

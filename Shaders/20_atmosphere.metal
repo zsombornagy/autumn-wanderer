@@ -59,21 +59,24 @@ inline float hg(float c, float g) { return (1 - g * g) / (4 * PI * pow(max(1 + g
 kernel void atm_skyview(texture2d<float, access::write> o [[texture(0)]], texture2d<float> T [[texture(1)]], texture2d<float> MS [[texture(2)]], constant Frame& u [[buffer(0)]], uint2 id [[thread_position_in_grid]]) {
     float2 uv = (float2(id) + 0.5f) / float2(o.get_width(), o.get_height());
     float az = uv.x * uv.x * PI, e = uv.y * 2 - 1; float el = sign(e) * e * e * PI * 0.5f;
-    float3 sd0 = u.sunDir.xyz; float3 sd = float3(length(sd0.xz), sd0.y, 0);
+    float3 sd0 = u.skySun.xyz; float3 sd = float3(length(sd0.xz), sd0.y, 0), md = -sd; bool moonlit = u.moon.y > 0.001f;      // sun and full moon share one vertical plane, so the table stays symmetric
     float3 d = float3(cos(el) * cos(az), sin(el), cos(el) * sin(az));
     float3 p = float3(0, RG + 0.12f, 0);
     float tg = raySphere(p, d, RG), t = tg > 0 ? tg : raySphere(p, d, RT);
-    float c = dot(d, sd), pr = 3 / (16 * PI) * (1 + c * c), pm = mix(hg(c, 0.8f), hg(c, 0.3f), 0.35f);
+    float c = dot(d, sd), pr = 3 / (16 * PI) * (1 + c * c), pm = mix(hg(c, 0.8f), hg(c, 0.3f), 0.35f), pmM = mix(hg(-c, 0.8f), hg(-c, 0.3f), 0.35f);
     float3 L = 0, tr = 1; float prev = 0; const int N = 40;
     for (int i = 0; i < N; i++) {
         float x = (i + 1.0f) / N, tt = t * x * x, dt = tt - prev; float3 q = p + d * (prev + dt * 0.5f); prev = tt;
         float r = length(q), h = max(0.0f, r - RG); Medium m = mediumAt(h);
         float3 st = exp(-m.ext * dt); float mu = dot(q / r, sd);
         float3 ms = MS.sample(sLin, float2(mu * 0.5f + 0.5f, h / (RT - RG)), level(0)).rgb;
-        float3 S = sunTrans(T, q, sd) * (m.rayS * pr + m.mieS * pm) + ms * (m.rayS + m.mieS);
+        float3 S = (sunTrans(T, q, sd) * (m.rayS * pr + m.mieS * pm) + ms * (m.rayS + m.mieS)) * SUN_E;
+        if (moonlit) { float3 mm = MS.sample(sLin, float2(-mu * 0.5f + 0.5f, h / (RT - RG)), level(0)).rgb; S += (sunTrans(T, q, md) * (m.rayS * pr + m.mieS * pmM) + mm * (m.rayS + m.mieS)) * u.moon.rgb; }
         L += tr * S * (1 - st) / max(m.ext, 1e-7f); tr *= st;
     }
-    o.write(float4(L * SUN_E, 1), id);
+    L += float3(.0011f, .0019f, .0034f) * u.skySun.w * smoothstep(-0.2f, 0.1f, d.y);                  // airglow
+    float ov = u.weather2.x; L = mix(L, luma(L) * float3(.86f, .95f, 1.04f) * mix(0.75f, 0.50f, u.weather.x), smoothstep(0.2f, 0.95f, ov) * 0.94f);      // light below a closed cloud deck is grey
+    o.write(float4(L, 1), id);
 }
 inline float3 skyLUT(texture2d<float> S, float3 d, float3 sd) { return S.sample(sLin, skyUV(d, sd), level(0)).rgb; }
 
@@ -102,12 +105,12 @@ kernel void gen_cloud_noise(texture3d<float, access::write> o [[texture(0)]], ui
     float pw = remap01(pf, 1 - w1 * 1.15f, 1.0f);      // perlin-worley
     o.write(float4(pw, w1, w2, pf), id);
 }
-inline float cloudDensity(float3 p, float t, texture3d<float> N, texture2d<float> N2, bool detail) {
+inline float cloudDensity(float3 p, float t, float ov, texture3d<float> N, texture2d<float> N2, bool detail) {
     float h = (p.y - CLOUD_B) / (CLOUD_T - CLOUD_B); if (h < 0 || h > 1) return 0;
     float2 w = p.xz + float2(9, 3) * t;
     float cov = N2.sample(sLinRep, w / 21000.0f + float2(.13f, .41f), level(3)).x;
     float cov2 = N2.sample(sLinRep, w / 8200.0f, level(5)).w;
-    float c = smoothstep(0.50f, 0.72f, cov * 0.55f + cov2 * 0.45f); if (c <= 0) return 0;
+    float c = smoothstep(mix(0.50f, 0.02f, ov), mix(0.72f, 0.44f, ov), cov * 0.55f + cov2 * 0.45f); if (c <= 0) return 0;
     // flat base, height grows with coverage; noise only ever carves, so no stray puffs
     float top = 0.12f + 0.85f * sqrt(c); float prof = smoothstep(0.0f, 0.05f, h) * sqrt(saturate(1 - h / top)); float shape = prof * (0.42f + 0.75f * c);
     float4 n = N.sample(sLinRep, float3(w.x, p.y * 1.2f, w.y) / 3900.0f, level(0)); float4 n2 = N.sample(sLinRep, float3(w.y, p.y * 1.1f, -w.x) / 1650.0f, level(0));
@@ -123,15 +126,15 @@ kernel void render_clouds(texture2d<float, access::write> o [[texture(0)]], text
                           constant Frame& u [[buffer(0)]], uint2 gid [[thread_position_in_grid]]) {
     uint k = BAYER4[uint(u.params.x) & 15]; uint2 id = gid * 4 + uint2(k & 3, k >> 2);
     float2 uv = (float2(id) + 0.5f) / float2(o.get_width(), o.get_height());
-    float3 d = cloudDirFromUV(uv), sd = u.sunDir.xyz; float t = u.camPos.w;
+    float3 d = cloudDirFromUV(uv), sr = u.skySun.xyz; bool day = sr.y > -0.026f; float3 sd = day ? sr : -sr; float t = u.camPos.w, ov = u.weather2.x;
     // curved shell: treat the planet as a sphere below us
     float3 o3 = float3(0, RG * 1000 + 60, 0);
     float t0 = raySphere(o3, d, RG * 1000 + CLOUD_B), t1 = raySphere(o3, d, RG * 1000 + CLOUD_T);
     float3 L = 0; float tr = 1;
     float c = dot(d, sd);
-    float3 sunT = sunTrans(T, float3(0, RG + 2.0f, 0), sd) * SUN_E;
-    float3 amb = (skyLUT(S, normalize(float3(-sd.x, 1.1f, -sd.z)), sd) * 0.6f + skyLUT(S, float3(0, 1, 0), sd) * 0.4f) * 3.6f;
-    float3 skyH = skyLUT(S, normalize(float3(d.x, max(d.y, 0.015f), d.z)), sd);
+    float3 sunT = sunTrans(T, float3(0, RG + 2.0f, 0), sd) * (day ? float3(SUN_E) : u.moon.rgb);
+    float3 amb = (skyLUT(S, normalize(float3(-sr.x, 1.1f, -sr.z)), sr) * 0.6f + skyLUT(S, float3(0, 1, 0), sr) * 0.4f) * 3.6f * mix(1.0f, 0.62f, ov * u.weather.x);
+    float3 skyH = skyLUT(S, normalize(float3(d.x, max(d.y, 0.015f), d.z)), sr);
     float far = 62000;
     if (t0 > 0 && t0 < far) {
         int steps = int(mix(88.0f, 46.0f, saturate(d.y * 2)));
@@ -140,9 +143,9 @@ kernel void render_clouds(texture2d<float, access::write> o [[texture(0)]], text
         float wD = 0, wS = 0;
         for (int i = 0; i < steps && tr > 0.01f; i++, tt += dt) {
             float3 q = o3 + d * tt; float3 p = float3(q.x, length(q) - RG * 1000, q.z);
-            float den = cloudDensity(p, t, N, N2, true); if (den <= 0) continue;
+            float den = cloudDensity(p, t, ov, N, N2, true); if (den <= 0) continue;
             float od = 0, ls = 45; float3 lp = p;
-            for (int j = 0; j < 6; j++) { lp += sd * ls; od += cloudDensity(lp, t, N, N2, j < 2) * ls; ls *= 1.75f; }
+            for (int j = 0; j < 6; j++) { lp += sd * ls; od += cloudDensity(lp, t, ov, N, N2, j < 2) * ls; ls *= 1.75f; }
             float lit = 0, ga = 1, ea = 1, ba = 1;                       // multiple-scattering octaves
             for (int m = 0; m < 3; m++) { float ph = mix(hg(c, 0.82f * ga), hg(c, -0.22f * ga), 0.35f) ; lit += ba * ph * exp(-od * ea); ba *= 0.55f; ea *= 0.32f; ga *= 0.5f; }
             float h = (p.y - CLOUD_B) / (CLOUD_T - CLOUD_B);
@@ -163,15 +166,36 @@ kernel void render_clouds(texture2d<float, access::write> o [[texture(0)]], text
         L += tr * cl * ci; tr *= 1 - ci;
     }
     float hz = smoothstep(0.0f, 0.035f, d.y); L *= hz; tr = mix(1.0f, tr, hz);
+    if (ov > 0.3f) { float k = smoothstep(0.3f, 0.9f, ov) * smoothstep(0.16f, 0.02f, d.y); L = mix(L, skyH, k); tr *= 1 - k; }      // the deck closes down to the horizon
     o.write(float4(min(L, 400.0f), tr), id);
 }
 
+// stars and the moon's disc
+inline float3 nightSky(float3 d, constant Frame& u, texture2d<float> noise) {
+    float a = u.camPos.w * 0.0006f; float3 q = float3(d.x * cos(a) - d.y * sin(a), d.x * sin(a) + d.y * cos(a), d.z), b = abs(q); float3 c = 0;
+    float2 f; float face; if (b.x > b.y && b.x > b.z) { f = q.yz / b.x; face = q.x > 0 ? 0 : 1; } else if (b.y > b.z) { f = q.xz / b.y; face = q.y > 0 ? 2 : 3; } else { f = q.xy / b.z; face = q.z > 0 ? 4 : 5; }
+    float px = length(u.camUp.xyz) * 2 * u.renderSize.w;
+    float3 pole = normalize(float3(.62f, .35f, -.70f)); float band = exp(-sq(dot(q, pole) * 4.2f)); float2 bu = float2(atan2(q.z, q.x), dot(q, pole)); float mw = band * smoothstep(.30f, .75f, noise.sample(sLinRep, bu * float2(.55f, 1.3f), level(1)).x * .65f + noise.sample(sLinRep, bu * float2(2.1f, 4.0f) + .4f, level(0)).w * .35f);
+    for (int l = 0; l < 2; l++) {
+        float g = l == 0 ? 70 : 210; float2 p = f * g, i = floor(p); float4 h = hashCell(int2(i), uint(face) * 7 + l + 300); if (h.x > (l == 0 ? 0.16f : 0.10f + 0.42f * mw)) continue;
+        float2 o = i + 0.2f + 0.6f * h.yz - p; float r = length(o) / g, s = max(px * 0.75f, 0.0006f); float m = pow(h.w, l == 0 ? 5.0f : 3.0f);
+        float tw = 0.75f + 0.25f * sin(u.camPos.w * (3 + 5 * h.y) + h.z * 40); c += mix(float3(1.0f, .82f, .62f), float3(.66f, .80f, 1.0f), h.y) * exp(-sq(r / s) * 1.6f) * (l == 0 ? 0.05f + 1.2f * m : 0.03f + .22f * m) * tw; }
+    c += mw * float3(.0050f, .0056f, .0078f);
+    c *= u.skySun.w * smoothstep(0.0f, 0.22f, d.y) * 0.55f;
+    float3 m = -u.skySun.xyz; float k = dot(d, m); const float R = 0.0155f;
+    if (u.moon.y > 0.001f && k > 0.99f) { float3 x = normalize(cross(float3(0, 1, 0), m)), y = cross(m, x); float2 p = float2(dot(d, x), dot(d, y)) / R; float r = length(p); float disc = smoothstep(1.0f, 1.0f - 2.5f * px / R, r);
+        float mare = noise.sample(sLinRep, p * .11f + .37f, level(1)).x * .7f + noise.sample(sLinRep, p * .31f + .1f, level(0)).w * .3f; float3 col = mix(float3(.62f, .66f, .74f), float3(1.0f, .97f, .90f), smoothstep(.36f, .60f, mare)); float limb = 0.72f + 0.28f * sqrt(saturate(1 - r * r));
+        c = mix(c, col * limb * luma(u.moon.rgb) * 4.6f, disc); c += u.moon.rgb * 0.055f * exp(-max(r - 1, 0.0f) * 0.55f) * (1 - disc); }
+    return c;
+}
 inline float3 skyWithClouds(float3 d, texture2d<float> S, texture2d<float> C, constant Frame& u, bool disk) {
     float3 dd = normalize(float3(d.x, max(d.y, 0.001f), d.z));
-    float3 sky = skyLUT(S, dd, u.sunDir.xyz);
+    float3 sky = skyLUT(S, dd, u.skySun.xyz);
     float4 cl = C.sample(sLinRepU, cloudUV(dd), level(0));
-    if (disk) { float c = dot(d, u.sunDir.xyz); float s = smoothstep(0.999955f, 0.999985f, c); sky += s * u.sunColor.rgb * 1800; }
-    return sky * cl.a + cl.rgb;
+    if (disk && u.skySun.y > -0.02f && u.counts.z == 0) { float c = dot(d, u.skySun.xyz); float s = smoothstep(0.999955f, 0.999985f, c); sky += s * u.sunColor.rgb * 1800 * cl.a * cl.a * (1 - smoothstep(.3f, .7f, u.weather2.x)); }
+    float3 c = sky * cl.a + cl.rgb;
+    if (u.flash.w > 0.001f) { float3 f = normalize(u.flash.xyz * float3(1, 0, 1) + float3(0, 0.30f, 0)); float k = dot(dd, f); c += u.flashCol.rgb * (1 - cl.a) * (0.015f + 0.11f * pow(saturate(k), 9.0f)) * (0.5f + 1.5f * saturate(luma(cl.rgb) / max(luma(sky), 1e-4f) * .6f)); }      // the deck lights up from inside
+    return c;
 }
 
 // L2 spherical harmonics of the sky dome, temporally smoothed
@@ -180,7 +204,7 @@ kernel void sky_sh(device float4* sh [[buffer(1)]], constant Frame& u [[buffer(0
     float3 ground = u.sunColor.rgb * max(u.sunDir.y, 0.0f) * float3(.17f, .145f, .075f) / PI;
     for (int i = 0; i < N; i++) {
         float y = 1 - 2 * (i + 0.5f) / N, a = i * 2.39996f, s = sqrt(1 - y * y); float3 d = float3(cos(a) * s, y, sin(a) * s);
-        float3 L = y > 0 ? min(skyWithClouds(d, S, C, u, false), 12.0f) : ground * 1.15f + skyLUT(S, float3(0, 1, 0), u.sunDir.xyz) * 0.08f;
+        float3 L = y > 0 ? min(skyWithClouds(d, S, C, u, false), 12.0f) : ground * 1.15f + skyLUT(S, float3(0, 1, 0), u.skySun.xyz) * 0.08f;
         L *= 4 * PI / N;
         c[0] += L * 0.282095f; c[1] += L * 0.488603f * d.y; c[2] += L * 0.488603f * d.z; c[3] += L * 0.488603f * d.x;
         c[4] += L * 1.092548f * d.x * d.y; c[5] += L * 1.092548f * d.y * d.z; c[6] += L * 0.315392f * (3 * d.z * d.z - 1); c[7] += L * 1.092548f * d.x * d.z; c[8] += L * 0.546274f * (d.x * d.x - d.y * d.y);

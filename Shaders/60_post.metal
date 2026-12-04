@@ -37,8 +37,8 @@ kernel void bloom_up(texture2d<float> lo [[texture(0)]], texture2d<float> hi [[t
 }
 // exposure: e[0] adapted exposure
 kernel void auto_exposure(texture2d<float> s [[texture(0)]], device float* e [[buffer(1)]], constant Frame& u [[buffer(0)]], uint id [[thread_position_in_grid]]) {
-    float sum = 0, w = 0; for (int y = 0; y < 24; y++) for (int x = 0; x < 32; x++) { float2 uv = (float2(x, y) + .5f) / float2(32, 24); float l = luma(s.sample(sLin, uv, level(0)).rgb); float k = exp(-2.2f * length_squared(uv - float2(.5f, .58f))); sum += log(clamp(l, 0.01f, 12.0f)) * k; w += k; }
-    float avg = exp(sum / w); float target = clamp(0.30f / avg, 0.06f, 3.5f); target = mix(target, 0.36f, 0.25f); float k = u.params.x < 8 ? 1.0f : 1 - exp(-u.params.w * 1.4f); e[0] = u.params.x < 1 ? target : mix(e[0], target, k);
+    float sum = 0, w = 0; for (int y = 0; y < 24; y++) for (int x = 0; x < 32; x++) { float2 uv = (float2(x, y) + .5f) / float2(32, 24); float l = luma(s.sample(sLin, uv, level(0)).rgb); float k = exp(-2.2f * length_squared(uv - float2(.5f, .58f))); sum += log(clamp(l, mix(0.01f, 0.002f, u.skySun.w), 12.0f)) * k; w += k; }
+    float avg = exp(sum / w); float ng = u.skySun.w, tw = smoothstep(0.12f, 0.0f, u.skySun.y) * (1 - ng); float target = clamp(mix(0.30f, 0.15f, ng) * (1 + 0.45f * u.weather.z) * (1 + 0.5f * tw) / avg, 0.06f, mix(3.5f, 8.0f, max(ng, tw))); target = mix(target, mix(0.36f, 5.0f, ng), 0.25f * (1 - tw)); float k = u.params.x < 8 ? 1.0f : 1 - exp(-u.params.w * 1.4f); e[0] = u.params.x < 1 ? target : mix(e[0], target, k);
 }
 
 // ================================================================ depth of field (cheap gather, only the far field and extreme foreground)
@@ -57,13 +57,37 @@ inline float3 agx(float3 c) {
 inline float3 agxEotf(float3 c) { const float3x3 M = float3x3(float3(1.19687900512017f, -.0528968517574562f, -.0529716355144438f), float3(-.0980208811401368f, 1.15190312990417f, -.0980434501171241f), float3(-.0990297440797205f, -.0989611768448433f, 1.15107367264116f)); return M * c; }
 struct FsOut { float4 pos [[position]]; float2 uv; };
 vertex FsOut fs_vs(uint id [[vertex_id]]) { float2 p = float2((id << 1) & 2, id & 2); FsOut o; o.pos = float4(p * 2 - 1, 0, 1); o.uv = float2(p.x, 1 - p.y); return o; }
-fragment float4 final_fs(FsOut in [[stage_in]], constant Frame& u [[buffer(0)]], constant float* ex [[buffer(1)]], texture2d<float> s [[texture(0)]], texture2d<float> bl [[texture(1)]]) {
+fragment float4 final_fs(FsOut in [[stage_in]], constant Frame& u [[buffer(0)]], constant float* ex [[buffer(1)]], texture2d<float> s [[texture(0)]], texture2d<float> bl [[texture(1)]], texture2d<float> wx [[texture(2)]]) {
     float2 uv = in.uv, t = 1 / float2(s.get_width(), s.get_height()); float2 cc = uv - .5f;
     float3 c = s.sample(sLin, uv, level(0)).rgb; float ca = dot(cc, cc) * 0.0016f; c.r = s.sample(sLin, uv - cc * ca, level(0)).r; c.b = s.sample(sLin, uv + cc * ca, level(0)).b;
     float3 n = s.sample(sLin, uv + float2(0, -t.y), level(0)).rgb, so = s.sample(sLin, uv + float2(0, t.y), level(0)).rgb, e = s.sample(sLin, uv + float2(t.x, 0), level(0)).rgb, w = s.sample(sLin, uv - float2(t.x, 0), level(0)).rgb;
     float l = luma(tmW(c)), la = (luma(tmW(n)) + luma(tmW(so)) + luma(tmW(e)) + luma(tmW(w))) / 4; c *= clamp(1 + (l - la) * 0.85f / max(l, .03f), 0.6f, 1.5f);      // sharpen
+    float4 pr = wx.sample(sLin, uv, level(0)); c = c * (1 - pr.a) + pr.rgb;                   // rain and snow in front of the lens
     c = mix(c, bl.sample(sLin, uv, level(0)).rgb, 0.075f); c *= ex[0] * u.params.z; c *= 1 - 0.42f * smoothstep(0.15f, 0.85f, length(cc * float2(1.15f, 1)));
     c = agx(c); float y = luma(c); c = pow(max(c, 0.0f), float3(1.18f, 1.17f, 1.13f)); c = y + (c - y) * 1.0f; float yl = luma(c); c = max(yl + (c - yl) * 1.32f, 0.0f);
-    c = mix(c * float3(.94f, 1.0f, 1.07f), c * float3(1.045f, 1.0f, .94f), smoothstep(0.08f, 0.6f, yl)); c = saturate(agxEotf(c));
+    if (u.skySun.w > 0) { float nk = u.skySun.w * smoothstep(0.45f, 0.05f, yl); c = mix(c, yl * float3(.74f, .95f, 1.32f), nk * 0.45f); }      // eyes lose colour in the dark
+    float cool = smoothstep(.4f, .9f, u.weather2.x); c = mix(c * float3(.94f, 1.0f, 1.07f), c * mix(float3(1.045f, 1.0f, .94f), float3(.965f, 1.0f, 1.045f), cool), smoothstep(0.08f, 0.6f, yl)); c = saturate(agxEotf(c));
     c += (ign(in.pos.xy, u.params.x) - .5f) * 0.016f; return float4(saturate(c), 1);
+}
+
+// ================================================================ intermediate results, for debugging and for the documentation
+fragment float4 debug_fs(FsOut in [[stage_in]], constant Frame& u [[buffer(0)]], constant uint& mode [[buffer(1)]], constant float* ex [[buffer(2)]], texture2d<float> G0 [[texture(0)]], texture2d<float> G1 [[texture(1)]], texture2d<float> G2 [[texture(2)]], texture2d<float> Mo [[texture(3)]], depth2d<float> D [[texture(4)]], texture2d<float> AO [[texture(5)]],
+                         texture2d<float> Lit [[texture(6)]], texture3d<float> Fx [[texture(7)]], texture2d<float> Cl [[texture(8)]], depth2d_array<float> SM [[texture(9)]], texture2d<float> Sky [[texture(10)]]) {
+    float2 uv = in.uv; float d = D.sample(sNear, uv, level(0)), z = linDepth(d, u); bool sky = d <= 0; float3 c = 0; float e = ex[0] * u.params.z;
+    #define SHOW(x) agxEotf(pow(agx((x) * e), float3(1.15f)))
+    switch (mode) {
+        case 1: c = sky ? 0 : G0.sample(sNear, uv, level(0)).rgb; break;
+        case 2: c = sky ? 0 : octDec(G1.sample(sNear, uv, level(0)).xy) * .5f + .5f; break;
+        case 3: { float4 m = G2.sample(sNear, uv, level(0)); c = sky ? 0 : float3(m.r, m.g, m.b); break; }                    // roughness, translucency, metal or emission
+        case 4: c = sky ? 0 : float3(1 - saturate(log2(z / 0.5f) / 11)); break;
+        case 5: { float2 m = Mo.sample(sNear, uv, level(0)).xy * u.outSize.xy / 12; c = sky ? 0.5f : float3(.5f + m.x, .5f + m.y, .5f); break; }
+        case 6: c = sky ? 1 : float3(AO.sample(sLin, uv, level(0)).x); break;
+        case 7: c = SHOW(Lit.sample(sLin, uv, level(0)).rgb); break;
+        case 8: { float4 f = Fx.sample(sLin, float3(uv, froxelS(sky ? FROXEL_FAR : z)), level(0)); c = SHOW(f.rgb * 2.0f); break; }
+        case 9: { float3 a = SHOW(Lit.sample(sLin, uv, level(0)).rgb); if (!sky) { float3 sp; int k = cascadeFor(worldFromDepth(uv, d, u), float3(0), u, sp); const float3 t[4] = { float3(1, .35f, .3f), float3(.4f, 1, .4f), float3(.4f, .55f, 1), float3(1, .9f, .3f) }; a = k < 0 ? a : mix(a, t[k] * (luma(a) + .12f), .75f); } c = a; break; }
+        case 10: { float4 a = Cl.sample(sLin, uv, level(0)); c = SHOW(a.rgb + a.a * float3(.02f, .05f, .12f) / max(e, 1e-3f)); break; }
+        case 11: { float2 q = uv * 2; int k = int(q.x) + 2 * int(q.y); c = float3(saturate(SM.sample(sNear, fract(q), k, level(0)) * 1.2f)); break; }
+        default: c = SHOW(Sky.sample(sLin, float2(uv.x, 1 - uv.y), level(0)).rgb); break;
+    }
+    return float4(saturate(c), 1);
 }

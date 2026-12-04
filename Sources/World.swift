@@ -23,6 +23,8 @@ final class World {
     let pagoda = V3(-130, 46, -262)
     let toriiPos = V3(13, 0, 44)
     private var colGrid: [Int: [V3]] = [:]
+    private var camGrid: [Int: [V4]] = [:]    // camera obstacles. Spheres: xyz, radius. Cylinders: x, top, z, -radius
+    private func obstacle(_ o: V4) { let r = abs(o.w) + 0.5; for x in Int(floor((o.x - r) / 8))...Int(floor((o.x + r) / 8)) { for z in Int(floor((o.z - r) / 8))...Int(floor((o.z + r) / 8)) { camGrid[x * 100003 + z, default: []].append(o) } } }
 
     init(_ g: GPU, sunDir: V3) {
         self.g = g
@@ -108,7 +110,7 @@ final class World {
         func yaw(_ a: Float) -> Quat { Quat(angle: a, axis: up) }
         func addTree(_ m: Int, _ x: Float, _ z: Float, _ s: Float, _ tint: V3) {
             let y = heightAt(x, z), k = models[m]; trees[m].append(TreeInst(p: Placed(pos: V3(x, y - 0.05, z), scale: s, q: yaw(rng.r(0, 6.28)), tint: tint), radius: k.size.x * s, height: k.size.y * s))
-            paint(V2(x, z), k.size.x * s * (m >= 8 ? 0.9 : 1.05), m >= 8 ? 0.3 : (m >= 5 ? 0.85 : 0.75), m < 3 ? 0.08 : (m < 5 ? 0.95 : 0.45)); if m < 8 { colliders.append(V3(x, z, 0.032 * k.size.y * s * 0.6 + 0.25)) }
+            paint(V2(x, z), k.size.x * s * (m >= 8 ? 0.9 : 1.05), m >= 8 ? 0.3 : (m >= 5 ? 0.85 : 0.75), m < 3 ? 0.08 : (m < 5 ? 0.95 : 0.45)); if m < 8 { colliders.append(V3(x, z, 0.032 * k.size.y * s * 0.6 + 0.25)); obstacle(V4(x, y + k.size.y * s * 0.8, z, -(0.032 * k.size.y * s * 0.6 + 0.05))) }
         }
         func maple() -> V3 { let t = rng.f(); return t < 0.62 ? lerp(V3(0.62, 0.052, 0.018), V3(0.80, 0.13, 0.022), rng.f()) : lerp(V3(0.86, 0.23, 0.028), V3(0.88, 0.38, 0.045), rng.f()) }
         func ginkgo() -> V3 { lerp(V3(0.92, 0.60, 0.065), V3(0.82, 0.66, 0.11), rng.f()) }; func cedar() -> V3 { lerp(V3(0.100, 0.135, 0.050), V3(0.165, 0.175, 0.062), rng.f()) }
@@ -132,14 +134,14 @@ final class World {
         }
         for _ in 0..<9000 { let a = rng.r(0, 6.283), rad = sqrt(rng.f()) * 420, x = cos(a) * rad, z = sin(a) * rad - 40, y = heightAt(x, z); if y < 1.5 || y > 90 || fbm(V3(x / 16, 40, z / 16), 2) < 0.17 { continue }; if pathDist(V2(x, z)) < 3.6 || normalAt(x, z).y < 0.75 || length(V2(x - pagoda.x, z - pagoda.z)) < 20 { continue }; addTree(8 + Int(rng.f() * 2), x, z, rng.r(0.55, 1.35), shrub()) }
         // rocks: boulders, shore stones, gravel by the path
-        func addRock(_ x: Float, _ z: Float, _ s: Float, sink: Float) { let k = Int(rng.f() * 6), n = normalAt(x, z); let q = fromTo(up, normalize(n + up)) * yaw(rng.r(0, 6.28)); let v = rng.r(0.75, 1.1); rocks[k].append(RockInst(p: Placed(pos: V3(x, heightAt(x, z) - s * sink, z), scale: s, q: q, tint: V3(v, v * 0.985, v * 0.96)), radius: s * 1.7)); if s > 0.45 { colliders.append(V3(x, z, s * 0.95)); paint(V2(x, z), s * 2.2, 0.35, 0.3) } }
+        func addRock(_ x: Float, _ z: Float, _ s: Float, sink: Float) { let k = Int(rng.f() * 6), n = normalAt(x, z); let q = fromTo(up, normalize(n + up)) * yaw(rng.r(0, 6.28)); let v = rng.r(0.75, 1.1); rocks[k].append(RockInst(p: Placed(pos: V3(x, heightAt(x, z) - s * sink, z), scale: s, q: q, tint: V3(v, v * 0.985, v * 0.96)), radius: s * 1.7)); if s > 0.2 { obstacle(V4(x, heightAt(x, z) - s * sink, z, s * 1.12)) }; if s > 0.45 { colliders.append(V3(x, z, s * 0.95)); paint(V2(x, z), s * 2.2, 0.35, 0.3) } }
         for (x, z, s) in [(Float(7.5), Float(128), Float(1.35)), (9.6, 126.5, 0.75), (-8.5, 121, 0.8), (6.6, 133, 0.42), (-31, 96, 1.7), (24, 86, 1.9), (27, 89, 0.9), (33, 80, 1.3), (-7, 90, 0.7)] { addRock(x, z, s, sink: 0.22) }
         for _ in 0..<16000 { let a = rng.r(0, 6.283), rad = sqrt(rng.f()) * 560, x = cos(a) * rad, z = sin(a) * rad - 50, y = heightAt(x, z); if y < -2.5 || length(V2(x - pagoda.x, z - pagoda.z)) < 19 { continue }; let c = fbm(V3(x / 24, 60, z / 24), 2), pd = pathDist(V2(x, z)); let shore = y < 1.4
             if shore { if c < 0.02 || rng.f() < 0.35 { continue }; let s = pow(rng.f(), 4) * 1.7 + 0.10; if pd < 2.6 + s { continue }; addRock(x, z, s, sink: 0.25) } else { if c < 0.2 { continue }; let s = pow(rng.f(), 5) * 2.9 + 0.12; if pd < 2.3 + s * 1.3 { continue }; addRock(x, z, s, sink: 0.3) } }
         for i in 0..<(path.count - 1) { for _ in 0..<5 { let s = rng.f() < 0.5 ? Float(-1) : 1, p = path[i], q = path[i+1], d = normalize(V2(q.x - p.x, q.z - p.z)), o = V2(-d.y, d.x) * s * rng.r(1.5, 2.5), t = rng.f(); addRock(lerp(p.x, q.x, t) + o.x, lerp(p.z, q.z, t) + o.y, rng.r(0.05, 0.17), sink: 0.3) } }
 
         // buildings
-        props.append((makePagoda(), [Placed(pos: pagoda, scale: 1.0, q: Quat(angle: 0.12, axis: up), tint: V3(1, 1, 1))])); colliders.append(V3(pagoda.x, pagoda.z, 10.5))
+        props.append((makePagoda(), [Placed(pos: pagoda, scale: 1.0, q: Quat(angle: 0.12, axis: up), tint: V3(1, 1, 1))])); colliders.append(V3(pagoda.x, pagoda.z, 10.5)); obstacle(V4(pagoda.x, pagoda.y + 40, pagoda.z, -8.2))
         props.append((makeTorii(fourLegged: true), [Placed(pos: toriiPos, scale: 1.25, q: yaw(0.14), tint: V3(1, 1, 1))]))
         var small: [Placed] = [], steps: [Placed] = [], lan: [Placed] = []; var acc: Float = 0, since: Float = 99, cnt = 0
         for i in 1..<(path.count - 1) {
@@ -150,7 +152,7 @@ final class World {
         }
         for (x, z) in [(Float(3.4), Float(134)), (-9.6, 107.5)] { lan.append(Placed(pos: V3(x, heightAt(x, z), z), scale: 1, q: yaw(0.2), tint: V3(1, 1, 1))) }
         for s in [Float(-1), 1] { lan.append(Placed(pos: V3(pagoda.x + s * 4.5, pagoda.y, pagoda.z + 15.5), scale: 1.15, q: yaw(0), tint: V3(1, 1, 1))) }
-        for l in lan { lights.append((l.pos + V3(0, 1.57 * l.scale, 0), 9, V3(1.0, 0.46, 0.14) * 9)); colliders.append(V3(l.pos.x, l.pos.z, 0.5)) }
+        for l in lan { lights.append((l.pos + V3(0, 1.57 * l.scale, 0), 9, V3(1.0, 0.46, 0.14) * 9)); colliders.append(V3(l.pos.x, l.pos.z, 0.5)); obstacle(V4(l.pos.x, l.pos.y + 2.15 * l.scale, l.pos.z, -0.42 * l.scale)) }
         props.append((makeTorii(fourLegged: false), small)); props.append((makeStep(), steps)); props.append((makeLantern(), lan))
         // pier: start where the beach meets the water below the opening meadow
         var pz: Float = 110; while heightAt(-6, pz) > 0.5 && pz > 40 { pz -= 0.5 }; pier = V3(-6, 0, pz + 1.2); props.append((makePier(), [Placed(pos: pier, scale: 1, q: yaw(0), tint: V3(1, 1, 1))]))
@@ -165,6 +167,16 @@ final class World {
         var y = heightAt(x, z); if abs(x - pier.x) < 1.15 && z < pier.z + 0.2 && z > pier.z - 14 { y = max(y, pier.y + 0.65) }
         let q = Quat(angle: -0.12, axis: up).act(V3(x - pagoda.x, 0, z - pagoda.z)); if max(abs(q.x), abs(q.z)) < 10.9 { y = max(y, pagoda.y + 0.92) } else if abs(q.x) < 2.6 && q.z > 10 && q.z < 13.4 { y = max(y, pagoda.y + 0.94 - (q.z - 10.9) * 0.75) }
         return y
+    }
+    /// Highest walkable surface within a hand's width, never below the water: what the camera has to stay above
+    func floorNear(_ x: Float, _ z: Float) -> Float { let e: Float = 0.22; return max(max(ground(x, z), max(ground(x + e, z), ground(x - e, z))), max(max(ground(x, z + e), ground(x, z - e)), 0)) }
+    /// Is a sphere of radius m at p inside a rock, trunk, lantern or building?
+    func blocked(_ p: V3, _ m: Float, trunks: Bool = true) -> Bool {
+        for o in camGrid[Int(floor(p.x / 8)) * 100003 + Int(floor(p.z / 8))] ?? [] {
+            if o.w > 0 { if length_squared(p - V3(o.x, o.y, o.z)) < (o.w + m) * (o.w + m) { return true } }
+            else if (trunks || o.w < -2) && p.y < o.y + m { let dx = p.x - o.x, dz = p.z - o.z, r = m - o.w; if dx * dx + dz * dz < r * r { return true } }
+        }
+        return false
     }
     func collide(_ p: inout V3, _ r: Float) {
         for a in -1...1 { for b in -1...1 { for c in colGrid[(Int(floor(p.x / 8)) + a) * 100003 + Int(floor(p.z / 8)) + b] ?? [] { let d = V2(p.x - c.x, p.z - c.y), l = length(d), m = c.z + r; if l < m && l > 1e-4 { let k = d / l * m; p.x = c.x + k.x; p.z = c.y + k.y } } } }

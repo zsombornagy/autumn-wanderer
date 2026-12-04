@@ -31,11 +31,12 @@ final class GPU {
         guard let f = lib.makeFunction(name: n) else { fail("missing kernel \(n)") }
         do { let p = try device.makeComputePipelineState(function: f); compute[n] = p; return p } catch { fail("\(n): \(error)") }
     }
-    func render(_ vs: String, _ fs: String?, colors: [MTLPixelFormat], depth: MTLPixelFormat = .depth32Float) -> MTLRenderPipelineState {
+    func render(_ vs: String, _ fs: String?, colors: [MTLPixelFormat], depth: MTLPixelFormat = .depth32Float, blend: Bool = false) -> MTLRenderPipelineState {
         let d = MTLRenderPipelineDescriptor(); d.label = vs
         guard let v = lib.makeFunction(name: vs) else { fail("missing \(vs)") }; d.vertexFunction = v
         if let fs { guard let f = lib.makeFunction(name: fs) else { fail("missing \(fs)") }; d.fragmentFunction = f }
         for (i, c) in colors.enumerated() { d.colorAttachments[i].pixelFormat = c }
+        if blend { let c = d.colorAttachments[0]!; c.isBlendingEnabled = true; c.sourceRGBBlendFactor = .one; c.sourceAlphaBlendFactor = .one; c.destinationRGBBlendFactor = .oneMinusSourceAlpha; c.destinationAlphaBlendFactor = .oneMinusSourceAlpha }     // premultiplied; alpha 0 adds
         d.depthAttachmentPixelFormat = depth
         do { return try device.makeRenderPipelineState(descriptor: d) } catch { fail("\(vs)/\(fs ?? "-"): \(error)") }
     }
