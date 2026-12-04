@@ -1,0 +1,32 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Autumn Wanderer speed test</title>
+<style>body { margin: 0; padding: 1rem; background: #0d0b0a; color: #f4ece0; font: 15px/1.45 system-ui, sans-serif; } h1 { font-size: 1.2rem; margin: 0 0 .5rem; } button { font: inherit; min-height: 44px; padding: 0 1.4rem; border: 0; border-radius: 3px; background: #c8402a; color: #fff; } pre { font: 12px/1.4 ui-monospace, Menlo, monospace; white-space: pre-wrap; } canvas { display: block; width: 90px; margin-top: .5rem; }</style>
+<h1>Speed test</h1><p id="p">Takes about a minute. Keep this page open and the phone still.</p><button id="go">Start</button> <button id="copy" hidden>Copy result</button><pre id="out"></pre><canvas id="c"></canvas>
+<script type="module">
+// Measures what each part of the picture costs on this device: the frame is drawn with and without it, next to a normal frame for comparison
+import { createGame } from './js/game.js';
+const $ = id => document.getElementById(id), lines = [], say = s => { lines.push(s); $('out').textContent = lines.join('\n'); window.webkit?.messageHandlers?.log?.postMessage(s); }, next = () => new Promise(r => requestAnimationFrame(r));
+const PARTS = { 'fog': 'froxel_inject integrate', 'sky and clouds': 'atm_skyview render_clouds scatter sky_sh', 'shadows': 'shMesh shTree shLeaf shHero shCape', 'grass': 'grass plume', 'trees': 'tree leaf impostor', 'props and rocks': 'mesh', 'character': 'hero cape', 'terrain': 'terrain', 'occlusion': 'ssao', 'lighting': 'lighting', 'water': 'water', 'composite': 'composite', 'anti-aliasing': 'taa', 'bloom': 'bloom_down bloom_up auto_exposure', 'falling leaves': 'particles' };
+async function test() {
+  $('go').hidden = true; const t0 = performance.now(), game = await createGame($('c'), t => { $('p').textContent = t; }, { light: true }), r = game.renderer, G = r.gpu, g = G.g, px = new Uint8Array(4);
+  let skip = new Set(), cur = ''; const use = G.use.bind(G); G.use = (k, ...a) => { cur = k; return use(k, ...a); };
+  for (const k of ['drawArrays', 'drawElements', 'drawArraysInstanced', 'drawElementsInstanced']) { const o = g[k].bind(g); g[k] = (...a) => { if (!skip.has(cur) && !skip.has('*')) o(...a); }; }
+  const k = 1440 / Math.max(innerWidth, innerHeight), w = Math.round(innerWidth * k), h = Math.round(innerHeight * k); $('c').width = w; $('c').height = h;
+  const info = g.getExtension('WEBGL_debug_renderer_info'); say(`code ${performance.getEntriesByType('resource').map(e => e.name.match(/\/v\/(\w+)\//)?.[1]).find(Boolean) ?? 'dev'}, ${info ? g.getParameter(info.UNMASKED_RENDERER_WEBGL) : '?'}, ${w}x${h}, load ${((performance.now() - t0) / 1000).toFixed(1)} s`);
+  say(`float filter ${G.linear}, draw buffers ${G.targets}, clip control ${!!G.clip}`);
+  let scale = 0.5, js = 0; const start = performance.now();
+  /** Median time of a finished frame, GPU included */
+  const run = async (ms, off = '') => {
+    skip = new Set(off.split(' ')); const t = [], j = [], end = performance.now() + ms; let n = 0;
+    while (performance.now() < end || t.length < 5) { await next(); const a = performance.now(); r.resize(w, h, scale); game.update(1 / 30); r.render(game.camera, 1 / 30); const b = performance.now(); g.readPixels(0, 0, 1, 1, g.RGBA, g.UNSIGNED_BYTE, px); if (n++ > 3) { t.push(performance.now() - a); j.push(b - a); } }
+    const mid = a => a.sort((x, y) => x - y)[a.length >> 1]; js = mid(j); return mid(t);
+  };
+  const at = () => `${((performance.now() - start) / 1000).toFixed(0)} s`.padStart(5), f = x => x.toFixed(1).padStart(6);
+  $('p').textContent = 'Standing still'; say('\nNormal frame over time (ms)'); for (let i = 0; i < 5; i++) { const m = await run(3000); say(`${at()} ${f(m)}  js ${js.toFixed(1)}`); }
+  say('\nWhat each part costs (ms, normal - without)'); let before = await run(1000);
+  for (const [name, off] of Object.entries(PARTS)) { $('p').textContent = `Measuring ${name}`; const m = await run(1000, off), after = await run(1000); say(`${name.padEnd(16)} ${f((before + after) / 2 - m)}   normal ${f(after)}`); before = after; }
+  say(`${'draw nothing'.padEnd(16)} ${f(await run(1000, '*'))}   (total)`);
+  say('\nResolution (ms)'); for (const s of [0.5, 0.34, 0.6, 0.5]) { scale = s; $('p').textContent = `Resolution ${s}`; say(`${at()} scale ${s}: ${f(await run(1500))}`); }
+  say(`\ngl error ${g.getError()}`); $('p').textContent = 'Done. Please send a screenshot or the copied text.'; $('copy').hidden = false; $('copy').onclick = () => navigator.clipboard.writeText(lines.join('\n')).then(() => { $('copy').textContent = 'Copied'; }, () => { $('copy').textContent = 'Use a screenshot'; }); window.webkit?.messageHandlers?.log?.postMessage('DONE');
+}
+$('go').onclick = () => test().catch(e => say('FAILED ' + e.message)); if (location.hash === '#auto') $('go').click();
+</script></html>

@@ -30,6 +30,7 @@ dd { margin: 0; }
 body.touch #hud { top: max(.8rem, env(safe-area-inset-top)); bottom: auto; left: max(1rem, env(safe-area-inset-left)); white-space: pre-wrap; max-width: 34vw; }
 body.touch #toast { top: 20vh; }
 
+#version { color: #a89b88; font-size: .75rem; }
 #pad { position: fixed; top: max(.6rem, env(safe-area-inset-top)); right: max(.6rem, env(safe-area-inset-right)); display: flex; flex-wrap: wrap; justify-content: flex-end; gap: .4rem; max-width: 62vw; }
 #pad button { min-height: 44px; padding: 0 .9rem; font-size: .875rem; background: rgb(13 11 10 / .42); border-color: rgb(244 236 224 / .3); touch-action: manipulation; -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent; }
 #pad button:active { background: rgb(200 64 42 / .75); }

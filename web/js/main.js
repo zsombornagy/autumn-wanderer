@@ -6,6 +6,8 @@ const $ = id => document.getElementById(id), canvas = $('view'), phone = matchMe
 const SCALES = [0.34, 0.42, 0.5, 0.6, 0.72, 0.85, 1];
 const KEYS = { KeyW: 'w', ArrowUp: 'w', KeyS: 's', ArrowDown: 's', KeyA: 'a', ArrowLeft: 'a', KeyD: 'd', ArrowRight: 'd', ShiftLeft: 'shift', ShiftRight: 'shift',
   KeyQ: 'q', KeyE: 'e', BracketLeft: 'q', BracketRight: 'e', KeyT: 't', KeyN: 'n', KeyR: 'r', KeyL: 'l', KeyV: 'v', KeyC: 'c', KeyF: 'f', KeyH: 'h' };       // by position, so any layout works
+// the published site keeps the code in v/<commit>/, so a page never mixes old and new files
+const VERSION = import.meta.url.match(/\/v\/(\w+)\//)?.[1] ?? 'dev';
 let game, touch = phone, letGo = () => {}, menu = true, showText = true, toastTimer;
 
 function progress(text, p) { $('step').textContent = text; $('bar').firstElementChild.style.width = `${Math.round(p * 100)}%`; }
@@ -50,9 +52,9 @@ function listen() {
 
 /** Lowers the internal resolution after 30 slow frames. Raises it only with time to spare, and never back to a step that failed.
  *  Computers aim for 60 fps. If two steps down change nothing, something else sets the pace: it goes back up and accepts that.
- *  Phones aim for a steady 30 fps, which keeps them cooler, and only ever step down under load, but not so far that the picture turns to mush */
+ *  Phones aim for a steady 30 fps, which keeps them cooler, and only ever step down, but not so far that the picture turns to mush */
 const governor = {
-  i: phone ? 2 : 3, ceiling: phone ? 3 : 5, side: phone ? 1440 : 2560, slow: 0, slowMs: 0, fast: 0, avg: 16, limit: phone ? 39 : 20, before: null,
+  i: phone ? 2 : 3, ceiling: phone ? 2 : 5, side: phone ? 1440 : 2560, slow: 0, slowMs: 0, fast: 0, avg: 16, limit: phone ? 39 : 20, before: null,
   update(ms, gpuMs) {
     this.avg += (Math.min(ms, 100) - this.avg) * 0.06; if (this.avg > this.limit) { this.slow++; this.slowMs += Math.min(ms, 100); } else this.slow = this.slowMs = 0;
     this.fast = (gpuMs > 0 ? gpuMs < 8 : this.avg < (phone ? 34.5 : 17.5)) ? this.fast + 1 : 0;
@@ -79,7 +81,7 @@ function run() {
     const w = canvas.width, h = canvas.height;
     r.resize(w, h, governor.update(ms, r.gpuMs)); const t0 = performance.now(); game.update(dt); r.render(framed(game.camera, w / h), dt); fps += (1000 / ms - fps) * 0.05; cpu += (performance.now() - t0 - cpu) * 0.05;
     document.body.classList.toggle('touring', game.touring);
-    if (now - shown > 300 && showText && !menu) { shown = now; $('hud').textContent = `${game.env.clock}  ${game.env.now.name}  ${Math.round(fps)} fps  ${r.rw}×${r.rh} → ${w}×${h}${touch ? `  js ${cpu.toFixed(0)} ms` : game.touring ? '  C to walk' : '  Esc for controls'}`; }
+    if (now - shown > 300 && showText && !menu) { shown = now; $('hud').textContent = `${game.env.clock}  ${game.env.now.name}  ${Math.round(fps)} fps  ${r.rw}×${r.rh} → ${w}×${h}${touch ? `  js ${cpu.toFixed(0)} ms  ${VERSION}` : game.touring ? '  C to walk' : '  Esc for controls'}`; }
   };
   requestAnimationFrame(frame);
 }
@@ -87,6 +89,6 @@ function run() {
 try {
   if (!('DecompressionStream' in window)) throw new Error('This browser is too old for the demo. A current Chrome, Edge, Firefox or Safari will work.');
   useTouch(phone); game = await createGame(canvas, progress, { light: phone }); game.onNotice = toast; listen(); game.tour(true); run();          // the tour plays behind the menu
-  canvas.classList.add('on'); $('loading').hidden = true; $('actions').hidden = false; document.body.classList.add('ready');
+  canvas.classList.add('on'); $('loading').hidden = true; $('actions').hidden = false; $('version').textContent = `Version ${VERSION}`; document.body.classList.add('ready');
 } catch (e) { console.error(e); fail(`The demo could not start. ${e.message}`); }
 globalThis.wanderer = { get game() { return game; }, governor };

@@ -36,6 +36,10 @@ Rebuild the generated files from the repository root after changing a shader or 
 
 The left side of the screen is a thumb stick, the right side turns the camera, and two fingers there zoom. Touch devices get fewer and wider grass blades, smaller textures and shadow maps, a coarser fog volume, distant shadows and clouds updated in turns, a lower output resolution and a steady 30 fps. The line at the top left also shows the JavaScript time per frame.
 
+`bench.html` measures what each part of the picture costs on the device that opens it.
+
+The published site keeps the code in `v/<commit>/`. The menu and, on phones, the top left line show that commit.
+
 ## Files
 
 ```
