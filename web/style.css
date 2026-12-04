@@ -1,9 +1,9 @@
 * { box-sizing: border-box; }
-html, body { margin: 0; height: 100%; overflow: hidden; background: #0d0b0a; color: #f4ece0; font: 16px/1.5 system-ui, sans-serif; }
-canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; opacity: 0; transition: opacity 1.6s; }
+html, body { margin: 0; height: 100%; overflow: hidden; background: #0d0b0a; color: #f4ece0; font: 16px/1.5 system-ui, sans-serif; overscroll-behavior: none; -webkit-text-size-adjust: 100%; }
+canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; opacity: 0; transition: opacity 1.6s; touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
 canvas.on { opacity: 1; }
 
-#intro { position: fixed; inset: 0; display: flex; flex-direction: column; justify-content: flex-end; align-items: flex-start; gap: 1.1rem; padding: clamp(1.5rem, 6vw, 5rem); overflow-y: auto;
+#intro { position: fixed; inset: 0; display: flex; flex-direction: column; justify-content: flex-end; align-items: flex-start; gap: 1.1rem; padding: clamp(1.5rem, 6vw, 5rem); padding-left: max(clamp(1.5rem, 6vw, 5rem), env(safe-area-inset-left)); padding-bottom: max(clamp(1.5rem, 6vw, 5rem), env(safe-area-inset-bottom)); overflow-y: auto;
   background: linear-gradient(to top, rgb(13 11 10 / .82), rgb(13 11 10 / .35) 45%, transparent 75%); transition: opacity .5s, visibility .5s; }
 #intro.off { opacity: 0; visibility: hidden; }
 h1 { margin: auto 0 0; font: 400 clamp(2.6rem, 8vw, 6rem)/1 "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif; letter-spacing: -.02em; text-wrap: balance; }
@@ -18,12 +18,24 @@ button:hover { background: #d94d35; }
 button.quiet { background: rgb(13 11 10 / .35); border-color: rgb(244 236 224 / .5); }
 button.quiet:hover { background: rgb(244 236 224 / .16); }
 button:focus-visible { outline: 2px solid #f4ece0; outline-offset: 3px; }
-#keys { margin: .4rem 0 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr)); gap: .25rem 2rem; width: min(60rem, 100%); font-size: .875rem; color: #d3c7b5; }
-#keys div { display: flex; gap: .75rem; }
+#keys, #gestures { margin: .4rem 0 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr)); gap: .25rem 2rem; width: min(60rem, 100%); font-size: .875rem; color: #d3c7b5; }
+#keys div, #gestures div { display: flex; gap: .75rem; }
+body:not(.ready) dl, body.touch #keys, body:not(.touch) #gestures { display: none; }
 dt { flex: 0 0 4.6rem; color: #f4ece0; }
 dd { margin: 0; }
 
 #toast { position: fixed; top: 8vh; left: 0; right: 0; text-align: center; font: 400 1.7rem/1.2 "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif; text-shadow: 0 1px 12px rgb(0 0 0 / .6); opacity: 0; transition: opacity .6s; pointer-events: none; }
 #toast.on { opacity: 1; transition-duration: .15s; }
 #hud { white-space: pre; position: fixed; left: 1rem; bottom: .8rem; font-size: .8rem; font-variant-numeric: tabular-nums; text-shadow: 0 1px 4px #000; opacity: .85; pointer-events: none; }
+body.touch #hud { top: max(.8rem, env(safe-area-inset-top)); bottom: auto; left: max(1rem, env(safe-area-inset-left)); white-space: pre-wrap; max-width: 34vw; }
+body.touch #toast { top: 20vh; }
+
+#pad { position: fixed; top: max(.6rem, env(safe-area-inset-top)); right: max(.6rem, env(safe-area-inset-right)); display: flex; flex-wrap: wrap; justify-content: flex-end; gap: .4rem; max-width: 62vw; }
+#pad button { min-height: 44px; padding: 0 .9rem; font-size: .875rem; background: rgb(13 11 10 / .42); border-color: rgb(244 236 224 / .3); touch-action: manipulation; -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent; }
+#pad button:active { background: rgb(200 64 42 / .75); }
+body:not(.touch) #pad, body.touring #pad [data-key], body:not(.touring) #padWalk { display: none; }
+#stick { position: fixed; left: -56px; top: -56px; width: 112px; height: 112px; border: 1px solid rgb(244 236 224 / .4); border-radius: 50%; background: rgb(13 11 10 / .2); opacity: 0; transition: opacity .2s; pointer-events: none; }
+#stick.on { opacity: 1; }
+#stick i { position: absolute; left: 32px; top: 32px; width: 46px; height: 46px; border-radius: 50%; background: rgb(244 236 224 / .65); }
+@media (max-height: 480px) { #intro { gap: .7rem; padding-top: 1rem; } h1 { font-size: 2.6rem; } }
 @media (prefers-reduced-motion: reduce) { canvas, #intro, #toast { transition: none; } }

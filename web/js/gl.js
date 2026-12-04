@@ -7,15 +7,31 @@ const EMPTY = `#version 300 es
 precision mediump float; void main() {}`;
 const GLSL = { F4: 'vec4', float4: 'vec4', uint4: 'uvec4', float4x4: 'mat4' };
 
+// Many phones cannot filter 32-bit float textures. The terrain heights then blend four texels by hand
+const BILINEAR = `float bilinear_(highp sampler2D s, vec2 uv) {
+  ivec2 m = textureSize(s, 0) - 1; vec2 p = uv * vec2(m + 1) - 0.5, f = fract(p); ivec2 i = ivec2(floor(p)), a = clamp(i, ivec2(0), m), b = clamp(i + 1, ivec2(0), m);
+  return mix(mix(texelFetch(s, a, 0).x, texelFetch(s, ivec2(b.x, a.y), 0).x, f.x), mix(texelFetch(s, ivec2(a.x, b.y), 0).x, texelFetch(s, b, 0).x, f.x), f.y);
+}
+`;
+const byHand = src => {
+  const out = src.replace(/textureLod\((h|SH), (worldToUV\([\w.]+\)|vec2\(p\d\.x, p\d\.y\)), 0\.0\)\.x/g, 'bilinear_($1, $2)');
+  if (/textureLod\((h|SH), (worldToUV|vec2\(p\d)/.test(out)) throw new Error('height lookup changed: update the fallback');
+  return out === src ? src : out.replace(/(?=float (heightAt|heightBilinear|terrainSun)\()/, BILINEAR);
+};
+
 export class GPU {
-  constructor(canvas) {
+  /** light: fewer blades, smaller textures. The URL switches ?noclip ?nolinear ?mrt4 ?light test what weaker devices get */
+  constructor(canvas, { light = false } = {}) {
+    const q = new URLSearchParams(location.search); this.light = light || q.has('light');
     const g = this.g = canvas.getContext('webgl2', { antialias: false, alpha: false, depth: false, stencil: false, powerPreference: 'high-performance' });
     if (!g) throw new Error('This browser has no WebGL 2.');
-    for (const e of ['EXT_color_buffer_float', 'OES_texture_float_linear']) if (!g.getExtension(e)) throw new Error(`This graphics driver lacks ${e}.`);
+    if (!g.getExtension('EXT_color_buffer_float')) throw new Error('This graphics driver lacks EXT_color_buffer_float.');
+    this.linear = !q.has('nolinear') && !!g.getExtension('OES_texture_float_linear');
+    this.targets = q.has('mrt4') ? 4 : Math.min(8, g.getParameter(g.MAX_DRAW_BUFFERS), g.getParameter(g.MAX_COLOR_ATTACHMENTS));
     g.getExtension('EXT_float_blend');
     this.parallel = g.getExtension('KHR_parallel_shader_compile');
     this.aniso = g.getExtension('EXT_texture_filter_anisotropic');
-    this.clip = new URLSearchParams(location.search).has('noclip') ? null : g.getExtension('EXT_clip_control');       // ?noclip tests the fallback
+    this.clip = q.has('noclip') ? null : g.getExtension('EXT_clip_control');       // ?noclip tests the fallback
     if (this.clip) this.clip.clipControlEXT(this.clip.LOWER_LEFT_EXT, this.clip.ZERO_TO_ONE_EXT);
     this.timer = g.getExtension('EXT_disjoint_timer_query_webgl2');
     this.programs = new Map(); this.fbos = new Map(); this.ids = 0;
@@ -54,6 +70,7 @@ export class GPU {
     if (patch) vsrc = patch(vsrc);
     let fsrc = raw?.fs ?? F?.src ?? EMPTY;
     if (patchFs) fsrc = patchFs(fsrc);
+    if (!this.linear) { vsrc = byHand(vsrc); fsrc = byHand(fsrc); }
     const parts = [[g.VERTEX_SHADER, fix(vsrc)], [g.FRAGMENT_SHADER, fsrc]].map(([type, src]) => {
       const s = g.createShader(type); g.shaderSource(s, src); g.compileShader(s); g.attachShader(p, s); return s;
     });
@@ -103,7 +120,7 @@ export class GPU {
     for (const u of this.cur.units) {
       const x = t[u.name];
       if (!x) { if (strict) throw new Error(`${this.cur.key}: texture ${u.name} missing`); continue; }
-      g.activeTexture(g.TEXTURE0 + u.unit); g.bindTexture(x.target, x.t); g.bindSampler(u.unit, u.sampler);
+      g.activeTexture(g.TEXTURE0 + u.unit); g.bindTexture(x.target, x.t); g.bindSampler(u.unit, !this.linear && x.format.endsWith('32F') && u.sampler !== this.samplers.compare ? this.samplers.sNear : u.sampler);
     }
   }
   /** { name: ['4f', value] }: the type is the suffix of gl.uniform */

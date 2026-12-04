@@ -2,7 +2,7 @@
 import { Block, GPU, INSTANCE, MESH, SKIN } from './gl.js';
 import { UP, cross, dot, identity, len, lerp, mad, matInverse, matMul, mul, norm, ortho, perspective, viewMatrix, vnoise } from './math.js';
 
-const FROXEL = [160, 96, 64], SHADOW = 2048, MAX_LIGHTS = 16, MAX_STEPS = 48, NEAR = 0.1, SPLITS = [9, 34, 110, 330], MAX_INSTANCES = 60000;
+const FROXEL = [160, 96, 64], MAX_LIGHTS = 16, MAX_STEPS = 48, NEAR = 0.1, SPLITS = [9, 34, 110, 330], MAX_INSTANCES = 60000;
 // spacing, inner and outer radius, fade widths, segments, kind (0 grass, 1 pampas, 2 spider lily)
 const RINGS = [
   { s: 0.085, r0: 0, r1: 15, f0: 0, f1: 4, seg: 6, kind: 0 }, { s: 0.14, r0: 11, r1: 38, f0: 4, f1: 8, seg: 4, kind: 0 },
@@ -12,9 +12,9 @@ const RINGS = [
 export const VIEWS = ['final', 'albedo', 'normals', 'material', 'depth', 'motion', 'occlusion', 'lighting', 'fog', 'cascades', 'clouds', 'shadowmap', 'sky'];
 const halton = (i, b) => { let f = 1, r = 0; for (; i > 0; i = Math.floor(i / b)) { f /= b; r += f * (i % b); } return r; };
 
-// The fog volume is written 8 slices per draw. Every draw sums up all slices in front of it, which is cheaper than a pass per slice
-const GROUP = 8, OUTS = Array.from({ length: GROUP }, (_, i) => i);
-const INTEGRATE = `#version 300 es
+// The fog volume is written 8 slices per draw (4 on devices with fewer draw buffers). Every draw sums up all slices in front of it, which is cheaper than a pass per slice
+let SHADOW = 2048, GROUP = 8, OUTS = [];       // set once for the device
+const integrate = () => `#version 300 es
 precision highp float; precision highp int;
 ${GPU.block('Frame', 'u')}
 uniform highp sampler3D U_s; uniform int U_slice;
@@ -48,11 +48,13 @@ export class Renderer {
 
   constructor(gpu, world, env) {
     this.gpu = gpu; this.world = world; this.env = env; this.hero = null; this.shadowedDir = [0, 0, 0]; this.queries = [];
+    SHADOW = gpu.light ? 1024 : 2048; GROUP = gpu.targets >= 8 ? 8 : 4; OUTS = Array.from({ length: GROUP }, (_, i) => i);
+    if (gpu.light) for (const ring of RINGS) if (!ring.kind) ring.s *= 1.5;       // less than half the blades, each one wider
     const G = gpu, k = n => G.program(n, { fs: n }), r = (n, vs, fs, more) => G.program(n, { vs, fs, ...more });
     for (const n of ['atm_transmittance', 'atm_multiscatter', 'atm_skyview', 'sky_sh', 'ssao', 'lighting', 'composite', 'taa', 'dof', 'bloom_down', 'bloom_up', 'auto_exposure']) k(n);
     k('render_clouds'); G.program('scatter', { raw: { fs: SCATTER, textures: [{ name: 's', kind: 'texture2d', samplers: [] }] } });
     G.program('froxel_inject', { fs: 'froxel_inject', patchFs: grouped });
-    G.program('integrate', { raw: { fs: INTEGRATE, textures: [{ name: 's', kind: 'texture3d', samplers: [] }] } });
+    G.program('integrate', { raw: { fs: integrate(), textures: [{ name: 's', kind: 'texture3d', samplers: [] }] } });
     r('terrain', 'terrain_vs', 'terrain_fs'); r('mesh', 'mesh_vs', 'mesh_fs'); r('tree', 'tree_vs', 'mesh_fade_fs'); r('leaf', 'tree_vs', 'leaf_fs');
     r('impostor', 'imp_vs', 'imp_fs'); r('particles', 'leaf_part_vs', 'leaf_part_fs'); r('hero', 'skin_vs', 'hero_fs'); r('cape', 'cape_vs', 'cloth_fs');
     r('water', 'water_vs', 'water_fs'); r('precip', 'precip_vs', 'precip_fs'); r('splash', 'splash_vs', 'splash_fs'); r('bolt', 'bolt_vs', 'bolt_fs'); r('bake', 'bake_vs', 'bake_fs');

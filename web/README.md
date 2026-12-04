@@ -29,12 +29,18 @@ Rebuild the generated files from the repository root after changing a shader or 
 - `test.html?cam=3,2,150,0,-3` fixed camera: x, height above ground, z, yaw, pitch
 - `test.html?walk=1.75&follow=10,-4,4&weather=rain&time=15` walking, with the camera at yaw, pitch, distance
 - `test.html?tour=33&frames=200` a moment of the tour
-- `&view=normals` a rendering pass, `&profile` time per pass, `&noclip` the path for browsers without `EXT_clip_control`
+- `&view=normals` a rendering pass, `&profile` time per pass, `&light` the phone quality
+- `&noclip`, `&nolinear`, `&mrt4` the paths for devices without `EXT_clip_control`, without float texture filtering, or with only four draw buffers
+
+## Phones and tablets
+
+The left side of the screen is a thumb stick, the right side turns the camera, and two fingers there zoom. Touch devices get fewer and wider grass blades, smaller material textures and shadow maps, and a lower output resolution.
 
 ## Files
 
 ```
 js/main.js         page, menu, input, automatic resolution
+js/touch.js        thumb stick, look and pinch
 js/game.js         controls, camera rig, tour, loading order
 js/hero.js cape.js animation and cloth
 js/environment.js  clock, weather, lightning

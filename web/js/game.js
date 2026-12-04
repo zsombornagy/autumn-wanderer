@@ -51,7 +51,7 @@ const SHOTS = [
 export const TOUR_LENGTH = SHOTS.reduce((a, s) => a + s.len, 0);
 
 export class Game {
-  keys = new Set(); touring = false; tourT = 0; shot = -1; held = 0; rig = new CameraRig(); onNotice = null; autoWalk = 0;
+  keys = new Set(); touring = false; tourT = 0; shot = -1; held = 0; stick = null; rig = new CameraRig(); onNotice = null; autoWalk = 0;
   camera = { pos: [0, 20, 150], fwd: [0, 0, -1], fov: 0.87, focus: 12, dof: 0 };
   constructor(world, env, hero, renderer) { Object.assign(this, { world, env, hero, renderer }); this.rig.reset(hero.pos); }
 
@@ -78,8 +78,9 @@ export class Game {
     env.update(dt, this.camera, this.ground);
     if (this.touring) this.#tourStep(dt);
     else {
-      const f = keys.has('w') - keys.has('s'), r = keys.has('d') - keys.has('a'), c = Math.cos(rig.yaw), s = Math.sin(rig.yaw), l = Math.hypot(f, r), v = this.autoWalk || (l ? (keys.has('shift') ? 5.6 : 1.75) : 0);
-      const [F, R] = l ? [f / l, r / l] : [1, 0]; hero.update(dt, [(s * F + c * R) * v, (-c * F + s * R) * v], env, rig.yaw); this.camera = rig.update(dt, hero, this.world);
+      const f = keys.has('w') - keys.has('s'), r = keys.has('d') - keys.has('a'), c = Math.cos(rig.yaw), s = Math.sin(rig.yaw), k = Math.hypot(f, r), st = k ? null : this.stick, m = st ? Math.min(1, Math.hypot(...st)) : 0;
+      const v = this.autoWalk || (k ? (keys.has('shift') ? 5.6 : 1.75) : m > 0.12 ? lerp(1.75 * Math.min(1, m / 0.6), 5.6, sstep(0.82, 0.98, m)) : 0);       // a thumb stick pushed to its edge runs
+      const [F, R] = k ? [f / k, r / k] : m > 0.12 ? [st[1] / Math.hypot(...st), st[0] / Math.hypot(...st)] : [1, 0]; hero.update(dt, [(s * F + c * R) * v, (-c * F + s * R) * v], env, rig.yaw); this.camera = rig.update(dt, hero, this.world);
     }
     hero.cape.write();
   }
@@ -102,9 +103,9 @@ export class Game {
   }
 }
 /** Builds everything. onProgress(text, 0..1) */
-export async function createGame(canvas, onProgress, base = '.') {
+export async function createGame(canvas, onProgress, { light = false } = {}) {
   const [{ GPU }, { loadWorld }, { World }, { Renderer }, { Hero }] = await Promise.all([import('./gl.js'), import('./data.js'), import('./world.js'), import('./renderer.js'), import('./hero.js')]);
-  const gpu = new GPU(canvas), env = new Environment(), data = await loadWorld(`${base}/world.bin.gz`, p => onProgress('Downloading the valley', p * 0.4));
+  const gpu = new GPU(canvas, { light }), env = new Environment(), data = await loadWorld('./world.bin.gz', p => onProgress('Downloading the valley', p * 0.4));
   onProgress('Planting trees', 0.42); await breathe(); const world = new World(gpu, data), renderer = new Renderer(gpu, world, env), hero = new Hero(data.mesh('hero', true), world, 0.6, 146);
   await gpu.finish(p => onProgress('Compiling shaders', 0.45 + p * 0.3)); await world.generate(p => onProgress('Painting stone, bark and leaves', 0.75 + p * 0.23)); onProgress('Lighting the lanterns', 0.99); renderer.init(); renderer.setHero(hero);
   return new Game(world, env, hero, renderer);

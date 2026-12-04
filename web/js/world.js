@@ -55,7 +55,7 @@ export class World {
     t.noise3D = G.tex('RGBA8', 128, 128, { depth: 128 });
     for (let z = 0; z < 128; z++) { G.pass('gen_cloud_noise', [t.noise3D, z]); if (z % 16 === 15) await tick(0.1 + 0.2 * z / 128); }
 
-    t.matColor = G.tex('RGBA8', 1024, 1024, { layers: MATERIALS, mips: 11 }); t.matNormal = G.tex('RGBA8', 1024, 1024, { layers: MATERIALS, mips: 11 });
+    const ms = G.light ? 512 : 1024, mm = { layers: MATERIALS, mips: G.light ? 10 : 11 }; t.matColor = G.tex('RGBA8', ms, ms, mm); t.matNormal = G.tex('RGBA8', ms, ms, mm);
     for (let l = 0; l < MATERIALS; l++) { G.pass('gen_material_color', [t.matColor, l], {}, { layer: ['1ui', l] }); await tick(0.3 + 0.3 * l / MATERIALS); }
     for (let l = 0; l < MATERIALS; l++) { G.pass('gen_material_normal', [t.matNormal, l], { c: t.matColor }, { layer: ['1ui', l] }); await tick(0.6 + 0.3 * l / MATERIALS); }
     G.mipmaps(t.matColor); G.mipmaps(t.matNormal);
