@@ -3,7 +3,7 @@ import { createGame } from './game.js';
 import { touchControls } from './touch.js';
 
 const $ = id => document.getElementById(id), canvas = $('view'), phone = matchMedia('(pointer: coarse)').matches;
-const SCALES = [0.34, 0.42, 0.5, 0.6, 0.72, 0.85, 1], MAX_SIDE = phone ? 1600 : 2560;
+const SCALES = [0.34, 0.42, 0.5, 0.6, 0.72, 0.85, 1];
 const KEYS = { KeyW: 'w', ArrowUp: 'w', KeyS: 's', ArrowDown: 's', KeyA: 'a', ArrowLeft: 'a', KeyD: 'd', ArrowRight: 'd', ShiftLeft: 'shift', ShiftRight: 'shift',
   KeyQ: 'q', KeyE: 'e', BracketLeft: 'q', BracketRight: 'e', KeyT: 't', KeyN: 'n', KeyR: 'r', KeyL: 'l', KeyV: 'v', KeyC: 'c', KeyF: 'f', KeyH: 'h' };       // by position, so any layout works
 let game, touch = phone, letGo = () => {}, menu = true, showText = true, toastTimer;
@@ -48,31 +48,38 @@ function listen() {
   canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); game = null; fail('The graphics driver stopped the demo. Reload the page to start again.'); });
 }
 
-/** Lowers the internal resolution after half a second below 50 fps. Raises it only with time to spare, and never back to a step that failed.
- *  If two steps down change nothing, something else sets the pace (a phone saving power runs at 30 fps): it goes back up and accepts that */
+/** Lowers the internal resolution after 30 slow frames. Raises it only with time to spare, and never back to a step that failed.
+ *  Computers aim for 60 fps. If two steps down change nothing, something else sets the pace: it goes back up and accepts that.
+ *  Phones aim for a steady 30 fps, which keeps them cooler, and only ever step down under load: first the internal, then the output resolution */
 const governor = {
-  i: phone ? 2 : 3, ceiling: SCALES.length - 1, slow: 0, slowMs: 0, fast: 0, avg: 16, limit: 20, before: null,
+  i: phone ? 2 : 3, ceiling: phone ? 3 : 5, side: phone ? 1440 : 2560, slow: 0, slowMs: 0, fast: 0, avg: 16, limit: phone ? 39 : 20, before: null,
   update(ms, gpuMs) {
-    this.avg += (Math.min(ms, 100) - this.avg) * 0.06; if (this.avg > this.limit) { this.slow++; this.slowMs += Math.min(ms, 100); } else this.slow = this.slowMs = 0; this.fast = (gpuMs > 0 ? gpuMs < 8 : this.avg < 17.5) ? this.fast + 1 : 0;
+    this.avg += (Math.min(ms, 100) - this.avg) * 0.06; if (this.avg > this.limit) { this.slow++; this.slowMs += Math.min(ms, 100); } else this.slow = this.slowMs = 0;
+    this.fast = (gpuMs > 0 ? gpuMs < 8 : this.avg < (phone ? 34.5 : 17.5)) ? this.fast + 1 : 0;
     if (this.slow > 30) {
       const mean = this.slowMs / this.slow; if (!this.before || mean < this.before.mean * 0.85) this.before = { i: this.i, mean };
-      if (this.before.i - this.i >= 2 || this.i === 0) { if (this.before.i > this.i) this.i = this.before.i; this.limit = mean * 1.25; this.before = null; this.ceiling = this.i; } else { this.ceiling = this.i - 1; this.i--; }
+      if (phone) { if (this.i > 0) this.ceiling = --this.i; else this.side = 1080; }
+      else if (this.before.i - this.i >= 2 || this.i === 0) { if (this.before.i > this.i) this.i = this.before.i; this.limit = mean * 1.25; this.before = null; this.ceiling = this.i; } else this.ceiling = --this.i;
       this.slow = this.slowMs = this.fast = 0; this.avg = 16;
     }
-    else if (this.fast > 300 && this.i < Math.min(this.ceiling, 5)) { this.i++; this.fast = 0; }
+    else if (this.fast > 300 && this.i < this.ceiling) { this.i++; this.fast = 0; }
     return SCALES[this.i];
   },
 };
 function run() {
-  let last = performance.now(), fps = 60, shown = 0;
+  let last = performance.now(), fps = phone ? 30 : 60, cpu = 0, shown = 0, size = '', since = 0;
   const frame = now => {
     if (!game) return;
-    requestAnimationFrame(frame); const ms = now - last, dt = Math.min(Math.max(ms, 0) / 1000, 0.1); last = now; if (ms < 1) return;
-    const r = game.renderer, dpr = Math.min(devicePixelRatio || 1, MAX_SIDE / Math.max(innerWidth, innerHeight, 1)), w = Math.max(64, Math.round(innerWidth * dpr)), h = Math.max(64, Math.round(innerHeight * dpr));
-    if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
-    r.resize(w, h, governor.update(ms, r.gpuMs)); game.update(dt); r.render(framed(game.camera, w / h), dt); fps += (1000 / ms - fps) * 0.05;
+    requestAnimationFrame(frame); if (phone && now - last < 28) return;
+    const ms = now - last, dt = Math.min(Math.max(ms, 0) / 1000, 0.1); last = now; if (ms < 1) return;
+    const r = game.renderer, dpr = Math.min(devicePixelRatio || 1, governor.side / Math.max(innerWidth, innerHeight, 1)), nw = Math.max(64, Math.round(innerWidth * dpr)), nh = Math.max(64, Math.round(innerHeight * dpr));
+    // turning a phone or dragging a window edge passes through many sizes: rebuild the buffers once, when the size has settled
+    if (size !== `${nw} ${nh}`) { since = size ? now : -1e9; size = `${nw} ${nh}`; }
+    if ((canvas.width !== nw || canvas.height !== nh) && now - since > 200) { canvas.width = nw; canvas.height = nh; }
+    const w = canvas.width, h = canvas.height;
+    r.resize(w, h, governor.update(ms, r.gpuMs)); const t0 = performance.now(); game.update(dt); r.render(framed(game.camera, w / h), dt); fps += (1000 / ms - fps) * 0.05; cpu += (performance.now() - t0 - cpu) * 0.05;
     document.body.classList.toggle('touring', game.touring);
-    if (now - shown > 300 && showText && !menu) { shown = now; $('hud').textContent = `${game.env.clock}  ${game.env.now.name}  ${Math.round(fps)} fps  ${r.rw}×${r.rh} → ${w}×${h}${touch ? '' : game.touring ? '  C to walk' : '  Esc for controls'}`; }
+    if (now - shown > 300 && showText && !menu) { shown = now; $('hud').textContent = `${game.env.clock}  ${game.env.now.name}  ${Math.round(fps)} fps  ${r.rw}×${r.rh} → ${w}×${h}${touch ? `  js ${cpu.toFixed(0)} ms` : game.touring ? '  C to walk' : '  Esc for controls'}`; }
   };
   requestAnimationFrame(frame);
 }

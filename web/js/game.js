@@ -106,7 +106,7 @@ export class Game {
 export async function createGame(canvas, onProgress, { light = false } = {}) {
   const [{ GPU }, { loadWorld }, { World }, { Renderer }, { Hero }] = await Promise.all([import('./gl.js'), import('./data.js'), import('./world.js'), import('./renderer.js'), import('./hero.js')]);
   const gpu = new GPU(canvas, { light }), env = new Environment(), data = await loadWorld('./world.bin.gz', p => onProgress('Downloading the valley', p * 0.4));
-  onProgress('Planting trees', 0.42); await breathe(); const world = new World(gpu, data), renderer = new Renderer(gpu, world, env), hero = new Hero(data.mesh('hero', true), world, 0.6, 146);
+  onProgress('Planting trees', 0.42); await breathe(); const world = new World(gpu, data), renderer = new Renderer(gpu, world, env), hero = new Hero(data.mesh('hero', true), world, 0.6, 146, gpu.light ? 120 : 240);
   await gpu.finish(p => onProgress('Compiling shaders', 0.45 + p * 0.3)); await world.generate(p => onProgress('Painting stone, bark and leaves', 0.75 + p * 0.23)); onProgress('Lighting the lanterns', 0.99); renderer.init(); renderer.setHero(hero);
   return new Game(world, env, hero, renderer);
 }

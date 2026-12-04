@@ -20,10 +20,10 @@ function ik(a, target, l1, l2, pole) {
 const stride = (v, run) => lerp(lerp(0.62, 1.5, sat(v / 1.75)), 3.35, run);
 
 export class Hero {
-  heading = Math.PI; speed = 0; phase = 0; time = 0; steps = []; skin = new Float32Array(BONES * 32); cape = new Cape();
+  heading = Math.PI; speed = 0; phase = 0; time = 0; steps = []; skin = new Float32Array(BONES * 32); cape;
   turn = 0; lastHeading = Math.PI; fade = 0; run = 0; accel = 0; lastSpeed = 0; gaze = 0; hatHold = 0; bow = 0; side = 0; planted = [false, false]; fresh = true;
 
-  constructor(mesh, world, x, z) { this.mesh = mesh; this.world = world; this.pos = [x, world.ground(x, z), z]; this.slopeY = this.pos[1]; }
+  constructor(mesh, world, x, z, capeRate) { this.cape = new Cape(capeRate); this.mesh = mesh; this.world = world; this.pos = [x, world.ground(x, z), z]; this.slopeY = this.pos[1]; }
   teleport(x, z, heading) { this.pos = [x, this.world.ground(x, z), z]; this.slopeY = this.pos[1]; this.heading = this.lastHeading = heading; this.speed = 0; this.turn = 0; this.steps = []; this.fresh = true; }
 
   /** move: desired velocity [x, z]. lookYaw: where the player looks, the head follows */

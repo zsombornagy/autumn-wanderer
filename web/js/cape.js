@@ -4,7 +4,9 @@ import { lerp, sat, sstep, transform, vnoise } from './math.js';
 const W = 27, H = 26, SUB = 3, RW = (W - 1) * SUB + 1, RH = (H - 1) * SUB + 1, N = W * H, CLOTH = 8;
 
 export class Cape {
-  constructor() {
+  /** rate: simulation steps per second */
+  constructor(rate = 240) {
+    this.rate = rate;
     const rest = this.rest = new Float32Array(N * 3), cons = [];
     for (let j = 0, k = 0; j < H; j++) for (let i = 0; i < W; i++, k += 3) {
       const u = i / (W - 1), v = j / (H - 1), a = (u - 0.5) * 4.7, s = v * 1.12 * (1 - 0.16 * Math.abs(u - 0.5) ** 3 * 8), o = Math.min(s, 0.19), dn = Math.max(s - 0.19, 0);
@@ -37,7 +39,7 @@ export class Cape {
       q.set(p); this.ready = true;
     }
     last.set(p);
-    const sub = Math.max(1, Math.ceil(dt * 240)), h = dt / sub, drag = Math.exp(-1.9 * h), top = 3.3 + Math.max(0, Math.hypot(...wind) - 3.4) * 0.22;
+    const sub = Math.max(1, Math.min(this.rate / 30, Math.round(dt * this.rate))), h = dt / sub, drag = Math.exp(-1.9 * h), top = 3.3 + Math.max(0, Math.hypot(...wind) - 3.4) * 0.22;
     const target = new Float32Array(W * 5 * 3); for (let i = 0; i < W * 5; i++) target.set(xf(i * 3), i * 3);
     for (let s = 0; s < sub; s++) {
       for (let j = 1; j < H; j++) for (let i = 0; i < W; i++) {

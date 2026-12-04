@@ -2,7 +2,7 @@
 import { Block, GPU, INSTANCE, MESH, SKIN } from './gl.js';
 import { UP, cross, dot, identity, len, lerp, mad, matInverse, matMul, mul, norm, ortho, perspective, viewMatrix, vnoise } from './math.js';
 
-const FROXEL = [160, 96, 64], MAX_LIGHTS = 16, MAX_STEPS = 48, NEAR = 0.1, SPLITS = [9, 34, 110, 330], MAX_INSTANCES = 60000;
+const MAX_LIGHTS = 16, MAX_STEPS = 48, NEAR = 0.1, SPLITS = [9, 34, 110, 330], MAX_INSTANCES = 60000;
 // spacing, inner and outer radius, fade widths, segments, kind (0 grass, 1 pampas, 2 spider lily)
 const RINGS = [
   { s: 0.085, r0: 0, r1: 15, f0: 0, f1: 4, seg: 6, kind: 0 }, { s: 0.14, r0: 11, r1: 38, f0: 4, f1: 8, seg: 4, kind: 0 },
@@ -13,7 +13,7 @@ export const VIEWS = ['final', 'albedo', 'normals', 'material', 'depth', 'motion
 const halton = (i, b) => { let f = 1, r = 0; for (; i > 0; i = Math.floor(i / b)) { f /= b; r += f * (i % b); } return r; };
 
 // The fog volume is written 8 slices per draw (4 on devices with fewer draw buffers). Every draw sums up all slices in front of it, which is cheaper than a pass per slice
-let SHADOW = 2048, GROUP = 8, OUTS = [];       // set once for the device
+let FROXEL = [160, 96, 64], SHADOW = 2048, GROUP = 8, OUTS = [];       // set once for the device
 const integrate = () => `#version 300 es
 precision highp float; precision highp int;
 ${GPU.block('Frame', 'u')}
@@ -30,6 +30,11 @@ void main() {
   }
   ${OUTS.map(i => `p${i} = r[${i}];`).join(' ')}
 }`;
+/** The translated shaders carry the full fog resolution as numbers */
+const fogSize = src => {
+  const out = src.replaceAll('vec2(160.0, 96.0)', `vec2(${FROXEL[0]}.0, ${FROXEL[1]}.0)`).replaceAll('vec3(160.0, 96.0, 64.0)', `vec3(${FROXEL.map(x => x + '.0').join(', ')})`);
+  if (out === src && FROXEL[0] !== 160) throw new Error('fog size changed: update the patch'); return out;
+};
 /** Turns a kernel that writes one slice into a pass that writes GROUP of them */
 const grouped = src => {
   const out = src.replace('layout(location = 0) out vec4 o_0;', `${OUTS.map(i => `layout(location = ${i}) out vec4 p${i};`).join(' ')} vec4 o_0; int slice_;`).replaceAll('uint(U_slice)', 'uint(slice_)').replace('void main() {', 'void kernel_() {');
@@ -48,12 +53,13 @@ export class Renderer {
 
   constructor(gpu, world, env) {
     this.gpu = gpu; this.world = world; this.env = env; this.hero = null; this.shadowedDir = [0, 0, 0]; this.queries = [];
-    SHADOW = gpu.light ? 1024 : 2048; GROUP = gpu.targets >= 8 ? 8 : 4; OUTS = Array.from({ length: GROUP }, (_, i) => i);
+    SHADOW = gpu.light ? 1024 : 2048; FROXEL = gpu.light ? [80, 64, 64] : [160, 96, 64]; GROUP = gpu.targets >= 8 ? 8 : 4; OUTS = Array.from({ length: GROUP }, (_, i) => i);
     if (gpu.light) for (const ring of RINGS) if (!ring.kind) ring.s *= 1.5;       // less than half the blades, each one wider
     const G = gpu, k = n => G.program(n, { fs: n }), r = (n, vs, fs, more) => G.program(n, { vs, fs, ...more });
-    for (const n of ['atm_transmittance', 'atm_multiscatter', 'atm_skyview', 'sky_sh', 'ssao', 'lighting', 'composite', 'taa', 'dof', 'bloom_down', 'bloom_up', 'auto_exposure']) k(n);
+    for (const n of ['atm_transmittance', 'atm_multiscatter', 'atm_skyview', 'sky_sh', 'ssao', 'lighting', 'taa', 'dof', 'bloom_down', 'bloom_up', 'auto_exposure']) k(n);
     k('render_clouds'); G.program('scatter', { raw: { fs: SCATTER, textures: [{ name: 's', kind: 'texture2d', samplers: [] }] } });
-    G.program('froxel_inject', { fs: 'froxel_inject', patchFs: grouped });
+    G.program('froxel_inject', { fs: 'froxel_inject', patchFs: s => grouped(fogSize(s)) });
+    G.program('composite', { fs: 'composite', patchFs: fogSize });
     G.program('integrate', { raw: { fs: integrate(), textures: [{ name: 's', kind: 'texture3d', samplers: [] }] } });
     r('terrain', 'terrain_vs', 'terrain_fs'); r('mesh', 'mesh_vs', 'mesh_fs'); r('tree', 'tree_vs', 'mesh_fade_fs'); r('leaf', 'tree_vs', 'leaf_fs');
     r('impostor', 'imp_vs', 'imp_fs'); r('particles', 'leaf_part_vs', 'leaf_part_fs'); r('hero', 'skin_vs', 'hero_fs'); r('cape', 'cape_vs', 'cloth_fs');
@@ -72,7 +78,7 @@ export class Renderer {
     const G = this.gpu, g = G.g;
     this.U = new Block(G, 'Frame', 0); this.skin = new Block(G, 'Skin', 1);
     this.shadow = G.tex('DEPTH_COMPONENT32F', SHADOW, SHADOW, { layers: 4 });
-    this.trans = G.tex('RGBA16F', 256, 64); this.multi = G.tex('RGBA16F', 32, 32); this.skyV = G.tex('RGBA16F', 256, 192); this.cloudMap = G.tex('RGBA16F', 3072, 768); this.cloudTile = G.tex('RGBA16F', 768, 192);
+    this.trans = G.tex('RGBA16F', 256, 64); this.multi = G.tex('RGBA16F', 32, 32); this.skyV = G.tex('RGBA16F', 256, 192); const cw = G.light ? 2048 : 3072; this.cloudMap = G.tex('RGBA16F', cw, cw / 4); this.cloudTile = G.tex('RGBA16F', cw / 4, cw / 16);
     this.fx = [0, 1].map(() => G.tex('RGBA16F', FROXEL[0], FROXEL[1], { depth: FROXEL[2] })); this.fxI = G.tex('RGBA16F', FROXEL[0], FROXEL[1], { depth: FROXEL[2] });
     this.sh = [0, 1].map(() => G.tex('RGBA32F', 9, 1)); this.exp = [0, 1].map(() => G.tex('RGBA32F', 1, 1));
     this.noPrecip = G.tex('RGBA16F', 1, 1); G.target([this.noPrecip]); g.clearColor(0, 0, 0, 0); g.clear(g.COLOR_BUFFER_BIT);
@@ -125,8 +131,13 @@ export class Renderer {
     this.motion = T('RG16F', nw, nh); this.ao = T('RG16F', nw >> 1, nh >> 1); this.lit = T('RGBA16F', nw, nh); this.litCopy = T('RGBA16F', nw, nh); this.hdr = T('RGBA16F', nw, nh);
   }
   /** Forget the past: used on camera cuts, so sky, exposure and history start fresh instead of fading in */
-  cut() { this.frame = 0; }
+  cut() { this.frame = 0; this.fullSky = true; }
+  fullSky = true;
   #depth(write, func) { const g = this.gpu.g; g.enable(g.DEPTH_TEST); g.depthMask(write); g.depthFunc(func); }
+
+  /** Light mode redraws the nearest shadow cascade every frame and one of the others in turn. Each keeps the matrix it was drawn with */
+  #due(c) { return !this.gpu.light || this.allCascades || c === 0 || c === [1, 2, 1, 3][this.frame & 3]; }
+  cas = []; keyDir = [0, 1, 0];
 
   // ---------------------------------------------------------------- frame constants
   #constants(cam, dt) {
@@ -152,12 +163,13 @@ export class Renderer {
     });
     const steps = hero?.steps ?? []; steps.slice(0, MAX_STEPS).forEach((v, n) => U.set('steps', v, n)); U.setU('counts', [near.length, steps.length, env.flashIsKey ? 1 : 0, 0]);
 
+    this.allCascades = this.frame === 0 || dot(env.keyDir, this.keyDir) < 0.9999; this.keyDir = [...env.keyDir];
     // cascades: bounding spheres of the view slices, snapped to shadow texels
     const lz = env.keyDir, lx = norm(cross(UP, lz)), ly = cross(lz, lx), K = Math.sqrt(1 + ty * ty * (1 + asp * asp)), cas = [];
     for (let c = 0; c < 4; c++) {
       const n = c === 0 ? NEAR : SPLITS[c - 1] * 0.9, f = SPLITS[c], m = Math.min((n + f) / 2 * K * K, f), rad = Math.sqrt((f - m) ** 2 + f * f * (K * K - 1)), tex = 2 * rad / SHADOW;
       const q = mad(cam.pos, fwd, m), x = Math.round(dot(q, lx) / tex) * tex, y = Math.round(dot(q, ly) / tex) * tex, z = dot(q, lz), ctr = [0, 1, 2].map(a => lx[a] * x + ly[a] * y + lz[a] * z), back = rad * 1.4 + 90;
-      cas.push({ ctr, tex, vp: matMul(ortho(rad, rad, 0, back + rad + 30), viewMatrix(mad(ctr, lz, back), mul(lz, -1))) }); U.set('cascadeVP', cas[c].vp, c);
+      if (this.#due(c)) this.cas[c] = { ctr, tex, vp: matMul(ortho(rad, rad, 0, back + rad + 30), viewMatrix(mad(ctr, lz, back), mul(lz, -1))) }; cas.push(this.cas[c]); U.set('cascadeVP', cas[c].vp, c);
     }
     U.set('cascadeSplit', SPLITS); U.set('cascadeTexel', cas.map(c => c.tex)); U.upload();
     this.prev = { vp: nj, cam: [...cam.pos], hero: [...heroPos], time: this.time };
@@ -176,8 +188,10 @@ export class Renderer {
     const { world, inst } = this, cp = V.cam.pos, P = V.planes, out = { wood: [], leaf: [], imp: [], mesh: [], shWood: [[], [], [], []], shLeaf: [[], [], [], []], shMesh: [[], [], [], []] }, zoom = V.ty / Math.tan(25 * Math.PI / 180);
     inst.n = 0;
     const visible = (x, y, z, r) => { for (let k = 0; k < 5; k++) { const p = P[k]; if (p[0] * x + p[1] * y + p[2] * z + p[3] < -r) return false; } return true; };
+    const due = [0, 1, 2, 3].map(q => this.#due(q));
     const inCascade = (q, x, y, z, r) => {
-      const c = V.cas[q], h = c.tex * 1024, dx = x - c.ctr[0], dy = y - c.ctr[1], dz = z - c.ctr[2], R = h + r, l = dx * V.lz[0] + dy * V.lz[1] + dz * V.lz[2];
+      if (!due[q]) return false;
+      const c = V.cas[q], h = c.tex * SHADOW / 2, dx = x - c.ctr[0], dy = y - c.ctr[1], dz = z - c.ctr[2], R = h + r, l = dx * V.lz[0] + dy * V.lz[1] + dz * V.lz[2];
       return Math.abs(dx * V.lx[0] + dy * V.lx[1] + dz * V.lx[2]) < R && Math.abs(dx * V.ly[0] + dy * V.ly[1] + dz * V.ly[2]) < R && l > -h - r - 20 && l < h * 1.4 + 90 + r;
     };
     /** Writes one run of instances; pick returns the fade value or null */
@@ -188,7 +202,7 @@ export class Renderer {
       const big = m.kind !== 3, r0 = (big ? (m.kind === 2 ? 48 : 64) : 22) / zoom, r1 = (big ? (m.kind === 2 ? 135 : 170) : 60) / zoom, b0 = big ? 6 : 3, b1 = big ? 16 : 8, rMax = big ? 1700 : 300, { n, inst: a, extra } = m.trees;
       const seen = [], sh = [[], [], [], []], D = this.dist ??= new Float32Array(40000);
       for (let i = 0; i < n; i++) {
-        const x = a[i * 12], y = a[i * 12 + 1], z = a[i * 12 + 2], d = D[i] = Math.hypot(x - cp[0], y - cp[1], z - cp[2]); if (d > rMax) continue;
+        const x = a[i * 12], y = a[i * 12 + 1], z = a[i * 12 + 2], d = D[i] = Math.sqrt((x - cp[0]) ** 2 + (y - cp[1]) ** 2 + (z - cp[2]) ** 2); if (d > rMax) continue;
         const h = extra[i * 2 + 1], R = Math.max(h * 0.55, extra[i * 2] * 1.2);
         if (visible(x, y + h / 2, z, R)) seen.push(i);
         if (d < 420) for (let q = 0; q < (big ? 4 : 3); q++) if (inCascade(q, x, y + h / 2, z, R)) sh[q].push(i);
@@ -202,7 +216,7 @@ export class Renderer {
     for (const { hi, lo, at } of world.rocks) {
       const near = [], far = [], sh = [[], [], [], []];
       for (let i = 0; i < at.n; i++) {
-        const a = at.inst, x = a[i * 12], y = a[i * 12 + 1], z = a[i * 12 + 2], R = at.extra[i], d = Math.hypot(x - cp[0], y - cp[1], z - cp[2]); if (d > R * 230 + 12) continue;
+        const a = at.inst, x = a[i * 12], y = a[i * 12 + 1], z = a[i * 12 + 2], R = at.extra[i], d = Math.sqrt((x - cp[0]) ** 2 + (y - cp[1]) ** 2 + (z - cp[2]) ** 2); if (d > R * 230 + 12) continue;
         if (visible(x, y, z, R)) (d < R * 16 ? near : far).push(i);
         for (let q = 0; q < 4; q++) if (R > V.cas[q].tex * 5 && inCascade(q, x, y, z, R)) sh[q].push(i);
       }
@@ -211,7 +225,7 @@ export class Renderer {
     for (const { mesh, at } of world.props) {
       const see = [], sh = [[], [], [], []];
       for (let i = 0; i < at.n; i++) {
-        const a = at.inst, x = a[i * 12], y = a[i * 12 + 1], z = a[i * 12 + 2], R = mesh.radius * a[i * 12 + 3]; if (Math.hypot(x - cp[0], y - cp[1], z - cp[2]) > R * 260) continue;
+        const a = at.inst, x = a[i * 12], y = a[i * 12 + 1], z = a[i * 12 + 2], R = mesh.radius * a[i * 12 + 3]; if (Math.sqrt((x - cp[0]) ** 2 + (y - cp[1]) ** 2 + (z - cp[2]) ** 2) > R * 260) continue;
         if (visible(x, y, z, R)) see.push(i);
         for (let q = 0; q < 4; q++) if (R > V.cas[q].tex * 4 && inCascade(q, x, y, z, R)) sh[q].push(i);
       }
@@ -269,7 +283,7 @@ export class Renderer {
     this.onMark?.('cull + upload');
     // sky, clouds, ambient light
     if (!env.flashIsKey && dot(this.shadowedDir, env.keyDir) < Math.cos(0.0025)) { world.updateSun(env.keyDir); this.shadowedDir = env.keyDir; }
-    G.pass('atm_skyview', this.skyV, { T: this.trans, MS: this.multi }); this.#clouds(f);
+    if (!G.light || this.fullSky || f & 1) { G.pass('atm_skyview', this.skyV, { T: this.trans, MS: this.multi }); this.#clouds(f); }
     const sh = this.sh[f & 1], clouds = this.cloudMap; G.pass('sky_sh', sh, { sh: this.sh[~f & 1], S: this.skyV, C: clouds });
     this.onMark?.('sky + clouds');
     this.#grass(V);
@@ -277,6 +291,7 @@ export class Renderer {
     this.onMark?.('grass cull');
     // shadows
     for (let c = 0; c < 4; c++) {
+      if (!this.#due(c)) continue;
       G.target([], [this.shadow, c]); g.viewport(0, 0, SHADOW, SHADOW); this.#depth(true, g.GREATER); g.clearDepth(0); g.clear(g.DEPTH_BUFFER_BIT); g.enable(g.POLYGON_OFFSET_FILL); g.polygonOffset(-1.6, -0.5); const vp = { vp: ['m4', V.cas[c].vp] };
       G.use('shMesh', {}, vp); this.#draw(D.shMesh[c]); G.use('shTree', { noise: T.noise2D }, vp); this.#draw(D.shWood[c]); G.use('shLeaf', { noise: T.noise2D, F0: T.fol0 }, vp); this.#draw(D.shLeaf[c]);
       if (hero && c < 3) { G.use('shHero', {}, vp); g.bindVertexArray(hero.vao); g.drawElements(g.TRIANGLES, hero.mesh.indices.length, g.UNSIGNED_INT, 0); G.use('shCape', {}, vp); g.bindVertexArray(hero.capeVAO); g.drawElements(g.TRIANGLES, hero.cape.indices.length, g.UNSIGNED_INT, 0); }
@@ -343,14 +358,15 @@ export class Renderer {
 
   /** One texel of every 4x4 block per frame; after a cut the whole map at once */
   #clouds(f) {
-    const G = this.gpu, T = this.world.tex, all = f === 0, params = i => { this.U.set('params', [i, NEAR, this.exposure, 0]); this.U.upload(); };
-    for (let i = all ? 0 : f; i < (all ? 16 : f + 1); i++) {
-      if (all) params(i);
+    const G = this.gpu, T = this.world.tex, all = this.fullSky, step = G.light ? f >> 1 : f, params = i => { this.U.set('params', [i, NEAR, this.exposure, 0]); this.U.upload(); };
+    for (let i = all ? 0 : step; i < (all ? 16 : step + 1); i++) {
+      if (i !== f) params(i);
       const k = BAYER[i & 15];
       G.pass('render_clouds', this.cloudTile, { N: T.noise3D, N2: T.noise2D, S: this.skyV, T: this.trans }, { outSize: ['3i', [this.cloudMap.w, this.cloudMap.h, 1]] });
       G.pass('scatter', this.cloudMap, { s: this.cloudTile }, { cell: ['2i', [k & 3, k >> 2]] });
     }
-    if (all) params(f);
+    if (all || step !== f) params(f);
+    this.fullSky = false;
   }
   #copy(a, b, bit) {
     const G = this.gpu, g = G.g, depth = bit === g.DEPTH_BUFFER_BIT, fa = depth ? G.target([], a) : G.target([a]), fb = depth ? G.target([], b) : G.target([b]);
