@@ -21,10 +21,10 @@ export class World {
     const g = this.gpu.g, m = this.data.mesh(name), vao = g.createVertexArray();
     g.bindVertexArray(vao);
     const vb = this.gpu.buffer('ARRAY_BUFFER', m.vertices); this.gpu.attributes(vb, 40, MESH);
-    this.gpu.buffer('ELEMENT_ARRAY_BUFFER', m.indices); const out = { name, vao, count: m.indices.length, radius: m.radius };
+    const ib = this.gpu.buffer('ELEMENT_ARRAY_BUFFER', m.indices), out = { name, vao, vb, ib, count: m.indices.length, radius: m.radius };
     if (low) for (const [k, cell, strict] of [['low', this.gpu.light ? 60 : 90, true], ['shadow', this.gpu.light ? 50 : 100, false]]) {
-      const ix = simplify(m.vertices, 10, m.indices, m.radius / cell, strict), x = out[k] = { name: `${name}.${k}`, vao: g.createVertexArray(), count: ix.length, radius: m.radius };
-      g.bindVertexArray(x.vao); this.gpu.attributes(vb, 40, MESH); this.gpu.buffer('ELEMENT_ARRAY_BUFFER', ix);
+      const ix = simplify(m.vertices, 10, m.indices, m.radius / cell, strict), x = out[k] = { name: `${name}.${k}`, vao: g.createVertexArray(), vb, count: ix.length, radius: m.radius };
+      g.bindVertexArray(x.vao); this.gpu.attributes(vb, 40, MESH); x.ib = this.gpu.buffer('ELEMENT_ARRAY_BUFFER', ix);
     }
    
     g.bindVertexArray(null); return out;
@@ -74,7 +74,7 @@ export class World {
   }
   /** Coverage-preserving mip chain: every level reads the one above it, so the readable range is narrowed meanwhile */
   #foliageMips(x) {
-    const g = this.gpu.g, range = (a, b) => { g.activeTexture(g.TEXTURE0); g.bindTexture(x.target, x.t); g.texParameteri(x.target, g.TEXTURE_BASE_LEVEL, a); g.texParameteri(x.target, g.TEXTURE_MAX_LEVEL, b); };
+    const g = this.gpu.g, range = (a, b) => { this.gpu.unit0(x); g.texParameteri(x.target, g.TEXTURE_BASE_LEVEL, a); g.texParameteri(x.target, g.TEXTURE_MAX_LEVEL, b); };
     for (let m = 1; m < x.mips; m++) { range(m - 1, m - 1); for (let l = 0; l < 4; l++) this.gpu.pass('foliage_mip', [x, l, m], { s0: x }, { k: ['4ui', [l, 0, 0, 0]] }); }
     range(0, x.mips - 1);
   }

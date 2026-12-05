@@ -88,8 +88,8 @@ export class Renderer {
     const N = GRID + 1; for (let y = 0; y < GRID; y++) for (let x = 0; x < GRID; x++) { const a = y * N + x; ix.push(...((x + y) % 2 === 0 ? [a, a + N, a + N + 1, a, a + N + 1, a + 1] : [a, a + N, a + 1, a + 1, a + N, a + N + 1])); }
     this.grid = { vao: g.createVertexArray(), count: ix.length, nodes: g.createBuffer() };
     g.bindVertexArray(this.grid.vao); G.attributes(this.grid.nodes, 16, [[0, 4]], 1); G.buffer('ELEMENT_ARRAY_BUFFER', new Uint16Array(ix));
-    this.inst = { data: new Float32Array(MAX_INSTANCES * 12), n: 0, b: g.createBuffer() };
-    this.impVAO = g.createVertexArray(); this.boltVAO = g.createVertexArray(); this.boltB = g.createBuffer();
+    this.inst = { data: new Float32Array(MAX_INSTANCES * 12), n: 0, b: g.createBuffer(), places: [], top: 0, full: false, vaos: new Map() };
+    this.boltVAO = g.createVertexArray(); this.boltB = g.createBuffer();
     // light: less than half the blades, each one wider and with fewer segments
     this.grass = new Grass(G, this.world, RINGS.map(x => !G.light ? x : x.kind ? { ...x, seg: 6 } : { ...x, s: x.s * 1.5, seg: Math.max(2, x.seg - (x.seg > 5 ? 2 : 1)) }));
     g.bindVertexArray(null); this.#bakeImpostors();
@@ -180,13 +180,26 @@ export class Renderer {
   }
 
   // ---------------------------------------------------------------- culling
-  #push(src, i, fade) {
-    const I = this.inst; if (I.n >= MAX_INSTANCES) return;
-    const o = I.n++ * 12, s = i * 12, d = I.data; for (let k = 0; k < 11; k++) d[o + k] = src[s + k]; d[o + 11] = fade;
+  /* Each run of instances keeps a fixed place in the instance buffer from frame to frame (runs come in the same order every frame),
+   * so a (mesh, place) pair gets its vertex layout once. Re-pointing the attributes for every draw cost about 1000 WebGL calls a frame,
+   * and each call is expensive in browsers that hand them to another process. When the buffer fills up, all places are given out again. */
+  #place(key, n, tight) {
+    const I = this.inst; let p = I.places[key];
+    if (!p || p.cap < n) { const cap = tight ? n : Math.max(16, Math.ceil(n * 1.5)); if (I.top + cap > MAX_INSTANCES) { I.full = true; return null; } p = I.places[key] = { off: I.top, cap }; I.top += cap; }
+    return p;
   }
-  #cull(V) {
+  #forget() { const I = this.inst, g = this.gpu.g; for (const m of I.vaos.values()) for (const v of m.values()) g.deleteVertexArray(v); I.vaos.clear(); I.places = []; I.top = 0; I.full = false; }
+  #vao(mesh, off) {
+    const I = this.inst; let m = I.vaos.get(mesh), v = m?.get(off); if (v) return v;
+    if (!m) I.vaos.set(mesh, m = new Map());
+    const G = this.gpu, g = G.g; v = g.createVertexArray(); g.bindVertexArray(v);
+    if (mesh.vb) { G.attributes(mesh.vb, 40, MESH); g.bindBuffer(g.ELEMENT_ARRAY_BUFFER, mesh.ib); G.attributes(I.b, 48, INSTANCE, 1, off * 48); } else G.attributes(I.b, 48, this.#impAttribs, 1, off * 48);
+    m.set(off, v); return v;
+  }
+  #imp = {};
+  #cull(V, tight = false) {
     const { world, inst } = this, cp = V.cam.pos, P = V.planes, out = { wood: [], leaf: [], imp: [], mesh: [], shWood: [[], [], [], []], shLeaf: [[], [], [], []], shMesh: [[], [], [], []] }, zoom = V.ty / Math.tan(25 * Math.PI / 180) * (this.gpu.light ? 1.6 : 1);       // light: simpler trees start closer
-    inst.n = 0;
+    inst.n = 0; let slot = 0; const pick = new Uint32Array(40000), fades = new Float32Array(40000);
     const visible = (x, y, z, r) => { for (let k = 0; k < 5; k++) { const p = P[k]; if (p[0] * x + p[1] * y + p[2] * z + p[3] < -r) return false; } return true; };
     const due = [0, 1, 2, 3].map(q => this.#due(q));
     const inCascade = (q, x, y, z, r) => {
@@ -195,7 +208,12 @@ export class Renderer {
       return Math.abs(dx * V.lx[0] + dy * V.lx[1] + dz * V.lx[2]) < R && Math.abs(dx * V.ly[0] + dy * V.ly[1] + dz * V.ly[2]) < R && l > -h - r - 20 && l < h * 1.4 + 90 + r;
     };
     /** Writes one run of instances; pick returns the fade value or null */
-    const run = (a, list, pick) => { const off = inst.n; for (const i of list) { const f = pick(i); if (f !== null) this.#push(a, i, f); } return { off, n: inst.n - off }; };
+    const run = (a, list, fade) => {
+      let n = 0; for (const i of list) { const f = fade(i); if (f !== null) { pick[n] = i; fades[n++] = f; } }
+      const p = this.#place(slot++, n, tight); if (!n || !p) return { off: 0, n: 0 };
+      const d = inst.data; for (let j = 0; j < n; j++) { const o = (p.off + j) * 12, s = pick[j] * 12; for (let k = 0; k < 11; k++) d[o + k] = a[s + k]; d[o + 11] = fades[j]; }
+      inst.n += n; return { off: p.off, n };
+    };
     const emit = (to, mesh, r) => { if (r.n) to.push({ mesh, ...r }); };
 
     world.models.forEach((m, k) => {
@@ -231,7 +249,8 @@ export class Renderer {
       }
       emit(out.mesh, mesh, run(at.inst, see, () => 0)); emit(out.mesh, low, run(at.inst, far, () => 0)); sh.forEach((s, q) => emit(out.shMesh[q], mesh.shadow ?? mesh, run(at.inst, s, () => 0)));
     }
-    const g = this.gpu.g; g.bindBuffer(g.ARRAY_BUFFER, inst.b); g.bufferData(g.ARRAY_BUFFER, inst.data.subarray(0, Math.max(12, inst.n * 12)), g.STREAM_DRAW);
+    if (inst.full) { this.#forget(); if (!tight) return this.#cull(V, true); }
+    const g = this.gpu.g; g.bindBuffer(g.ARRAY_BUFFER, inst.b); g.bufferData(g.ARRAY_BUFFER, inst.data.subarray(0, Math.max(12, inst.top * 12)), g.STREAM_DRAW);
 
     // terrain quadtree, front to back
     const nodes = [], visit = (x, z, s, l) => {
@@ -245,7 +264,7 @@ export class Renderer {
   }
   #draw(list) {
     const G = this.gpu, g = G.g;
-    for (const d of list) { g.bindVertexArray(d.mesh.vao); G.attributes(this.inst.b, 48, INSTANCE, 1, d.off * 48); g.drawElementsInstanced(g.TRIANGLES, d.mesh.count, g.UNSIGNED_INT, 0, d.n); }
+    for (const d of list) { g.bindVertexArray(this.#vao(d.mesh, d.off)); g.drawElementsInstanced(g.TRIANGLES, d.mesh.count, g.UNSIGNED_INT, 0, d.n); }
   }
 
   // ---------------------------------------------------------------- grass
@@ -286,7 +305,7 @@ export class Renderer {
     this.onMark?.('g-buffer grass');
     G.use('terrain', { ...mat, H: T.height, Nt: T.normal, ctrlT: T.ctrl, treeT: T.treeMap }); g.bindVertexArray(this.grid.vao); if (D.nodes) g.drawElementsInstanced(g.TRIANGLES, this.grid.count, g.UNSIGNED_SHORT, 0, D.nodes);
     G.use('impostor', { A: this.impA, B: this.impB, noise: T.noise2D }, { rows: ['1f', world.models.length] });
-    for (const d of D.imp) { const m = world.models[d.k]; G.uniforms({ dim: ['4f', [m.w, m.h, d.k, m.kind]] }); g.bindVertexArray(this.impVAO); G.attributes(this.inst.b, 48, this.#impAttribs, 1, d.off * 48); g.drawArraysInstanced(g.TRIANGLES, 0, 6, d.n); }
+    for (const d of D.imp) { const m = world.models[d.k]; G.uniforms({ dim: ['4f', [m.w, m.h, d.k, m.kind]] }); g.bindVertexArray(this.#vao(this.#imp, d.off)); g.drawArraysInstanced(g.TRIANGLES, 0, 6, d.n); }
     G.use('particles', { H: T.height }); quad(900);
 
     this.onMark?.('g-buffer terrain');

@@ -120,9 +120,15 @@ export class GPU {
     for (const u of this.cur.units) {
       const x = t[u.name];
       if (!x) { if (strict) throw new Error(`${this.cur.key}: texture ${u.name} missing`); continue; }
-      g.activeTexture(g.TEXTURE0 + u.unit); g.bindTexture(x.target, x.t); g.bindSampler(u.unit, !this.linear && x.format.endsWith('32F') && u.sampler !== this.samplers.compare ? this.samplers.sNear : u.sampler);
+      const s = !this.linear && x.format.endsWith('32F') && u.sampler !== this.samplers.compare ? this.samplers.sNear : u.sampler, b = this.bound[u.unit] ??= { t: null, s: null };
+      if (b.t !== x.t) { if (this.active !== u.unit) { g.activeTexture(g.TEXTURE0 + u.unit); this.active = u.unit; } g.bindTexture(x.target, x.t); b.t = x.t; }
+      if (b.s !== s) { g.bindSampler(u.unit, s); b.s = s; }
     }
   }
+  /* What each texture unit holds, so passes skip binding what is already bound: every WebGL call is costly in browsers
+   * that hand it to another process. Anything that binds a texture outside textures() goes through unit0(). */
+  bound = []; active = -1;
+  unit0(x) { const g = this.g; g.activeTexture(g.TEXTURE0); this.active = 0; g.bindTexture(x.target, x.t); (this.bound[0] ??= { t: null, s: null }).t = x.t; }
   /** { name: ['4f', value] }: the type is the suffix of gl.uniform */
   uniforms(list) {
     const g = this.g, o = this.cur;
@@ -136,18 +142,19 @@ export class GPU {
   // ---------------------------------------------------------------- textures and targets
   tex(format, w, h, { depth = 0, layers = 0, mips = 1 } = {}) {
     const g = this.g, target = depth ? g.TEXTURE_3D : layers ? g.TEXTURE_2D_ARRAY : g.TEXTURE_2D, t = g.createTexture();
-    g.activeTexture(g.TEXTURE0); g.bindTexture(target, t);
+    this.unit0({ target, t });
     if (depth || layers) g.texStorage3D(target, mips, g[format], w, h, depth || layers); else g.texStorage2D(target, mips, g[format], w, h);
     return { t, target, w, h, format, layers: depth || layers, mips, id: ++this.ids };
   }
   upload(x, format, type, data) {
-    const g = this.g; g.activeTexture(g.TEXTURE0); g.bindTexture(x.target, x.t);
+    const g = this.g; this.unit0(x);
     g.texSubImage2D(x.target, 0, 0, 0, x.w, x.h, g[format], g[type], data);
   }
-  mipmaps(x) { const g = this.g; g.activeTexture(g.TEXTURE0); g.bindTexture(x.target, x.t); g.generateMipmap(x.target); }
+  mipmaps(x) { const g = this.g; this.unit0(x); g.generateMipmap(x.target); }
   free(x) {
     if (!x) return;
     for (const [k, f] of this.fbos) if (k.split('|').some(p => p.split(':')[0] === String(x.id))) { this.g.deleteFramebuffer(f); this.fbos.delete(k); }
+    for (const b of this.bound) if (b?.t === x.t) b.t = null;
     this.g.deleteTexture(x.t);
   }
   /** Framebuffer for colour textures (or [texture, layer, level]) and an optional depth texture */

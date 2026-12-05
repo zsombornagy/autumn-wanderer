@@ -8,7 +8,7 @@ try {
   game.autoWalk = +(q.get('walk') ?? 0); if (q.get('tour')) { game.tour(true); game.tourT = +q.get('tour'); }
   const v = q.get('cam')?.split(',').map(Number), N = +(q.get('frames') ?? 60), sz = (q.get('size') ?? '1280x720').split('x').map(Number); document.getElementById('c').width = sz[0]; document.getElementById('c').height = sz[1]; r.resize(...sz, +(q.get('scale') ?? 0.667)); let up = 0, dr = 0, wall = 0;
   const prof = {}; let pt = 0, px = new Uint8Array(4), tiny = g.createFramebuffer(), tt = g.createTexture();
-  g.bindTexture(g.TEXTURE_2D, tt); g.texStorage2D(g.TEXTURE_2D, 1, g.RGBA8, 1, 1); g.bindFramebuffer(g.FRAMEBUFFER, tiny); g.framebufferTexture2D(g.FRAMEBUFFER, g.COLOR_ATTACHMENT0, g.TEXTURE_2D, tt, 0); let tick = 0;
+  r.gpu.unit0({ target: g.TEXTURE_2D, t: tt }); g.texStorage2D(g.TEXTURE_2D, 1, g.RGBA8, 1, 1); g.bindFramebuffer(g.FRAMEBUFFER, tiny); g.framebufferTexture2D(g.FRAMEBUFFER, g.COLOR_ATTACHMENT0, g.TEXTURE_2D, tt, 0); let tick = 0;
   const sync = () => { const f = g.getParameter(g.FRAMEBUFFER_BINDING); g.bindFramebuffer(g.FRAMEBUFFER, tiny); g.clearColor((tick++ % 255) / 255, 0, 0, 1); g.clear(g.COLOR_BUFFER_BIT); g.readPixels(0, 0, 1, 1, g.RGBA, g.UNSIGNED_BYTE, px); g.bindFramebuffer(g.FRAMEBUFFER, f); };
   if (q.has('profile')) r.onMark = n => { sync(); const t = performance.now(); prof[n] = (prof[n] ?? 0) + t - pt; pt = t; };
   for (let i = 0; i < N; i++) {
