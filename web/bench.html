@@ -1,6 +1,6 @@
 <!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Autumn Wanderer speed test</title>
 <style>body { margin: 0; padding: 1rem; background: #0d0b0a; color: #f4ece0; font: 15px/1.45 system-ui, sans-serif; } h1 { font-size: 1.2rem; margin: 0 0 .5rem; } button { font: inherit; min-height: 44px; padding: 0 1.4rem; border: 0; border-radius: 3px; background: #c8402a; color: #fff; } pre { font: 12px/1.4 ui-monospace, Menlo, monospace; white-space: pre-wrap; } canvas { display: block; width: 90px; margin-top: .5rem; }</style>
-<h1>Speed test</h1><p id="p">Takes about four and a half minutes. Put the phone down, and touch it only when this line asks for it.</p><button id="go">Start</button> <button id="copy" hidden>Copy result</button><pre id="out"></pre><canvas id="c"></canvas>
+<h1>Speed test</h1><p id="p">Takes about five minutes. Put the phone down and don't touch it until it says Done.</p><button id="go">Start</button> <button id="copy" hidden>Copy result</button><pre id="out"></pre><canvas id="c"></canvas>
 <script type="module">
 // Measures what each part of the picture costs on this device: the frame is drawn with and without it, next to a normal frame for comparison
 import { createGame } from './js/game.js';
@@ -25,21 +25,19 @@ async function test() {
   };
   const at = () => `${((performance.now() - start) / 1000).toFixed(0)} s`.padStart(5), f = x => x.toFixed(1).padStart(6), line = (m, note = '') => say(`${at()} ${f(m)}  js ${f(js)}  cpu ${f(cpu())} ${note}`);
   let lock; try { lock = await navigator.wakeLock?.request('screen'); } catch { /* optional */ } say(`screen kept on: ${!!lock}`);
-  cpu(); cpu(); $('p').textContent = 'Part 1 of 6: standing still. Do not touch.'; say('\nNormal frame over time (ms)'); let first = await run(3000), slow = false; line(first);
+  cpu(); cpu(); $('p').textContent = 'Part 1 of 5: standing still. Do not touch.'; say('\nNormal frame over time (ms)'); let first = await run(3000), slow = false; line(first);
   /** Runs until the frame time jumps, or until the time is up */
   const untilSlow = async (n, label) => { slow = false; for (let i = 0; i < n && !slow; i++) { const m = await run(3000); slow = m > first * 1.6; line(m, slow ? label : ''); } if (slow) line(await run(3000), 'still'); };
   await untilSlow(15, '<- slow');
-  $('p').textContent = 'Part 2 of 6: resting'; await sleep(2000); line(await run(2000), 'after 2 s rest'); await untilSlow(9, '<- slow again');
-  $('p').textContent = 'Part 3 of 6: PLEASE TAP THE SCREEN NOW'; $('p').style.cssText = 'font-size:1.6rem;color:#ffb39f'; const tapped = await Promise.race([new Promise(r => addEventListener('pointerdown', () => r(true), { once: true })), (async () => { const e = performance.now() + (location.hash ? 500 : 12000); while (performance.now() < e) await run(300); return false; })()]); $('p').style.cssText = '';
-  line(await run(2000), tapped ? 'after a tap' : 'nobody tapped');
-  $('p').textContent = 'Part 4 of 6: 20 fps for 40 s'; say('\nAt 20 fps instead of 30, after a 10 s rest'); await sleep(10000); { for (let i = 0; i < 10; i++) { const t = [], end = performance.now() + 4000; let last = 0; while (performance.now() < end) { await next(); const a = performance.now(); if (a - last < 45) continue; last = a; r.resize(w, h, scale); game.update(1 / 20); r.render(game.camera, 1 / 20); g.readPixels(0, 0, 1, 1, g.RGBA, g.UNSIGNED_BYTE, px); t.push(performance.now() - a); } line(mid(t)); } }
-  await sleep(2000); first = await run(2000);
-  say('\nWhat each part costs (ms, normal - without)'); let before = await run(800);
-  for (const [name, off] of Object.entries(PARTS)) { $('p').textContent = `Part 5 of 6: ${name}`; const m = await run(800, off), after = await run(800); say(`${name.padEnd(16)} ${f((before + after) / 2 - m)}   normal ${f(before)} ${f(after)}  js ${f(js)}`); before = after; }
-  say(`${'draw nothing'.padEnd(16)} ${f(await run(800, '*'))}   (total)`);
-  // the same steady pace with no drawing at all: does the phone also slow down after some seconds of plain processor work?
-  $('p').textContent = 'Part 6 of 6: processor only, no drawing'; say('\nProcessor only, 30 times a second, after a 10 s rest (ms)'); await sleep(10000);
-  { const t0 = performance.now(); for (let i = 0; i < 10; i++) { const t = [], end = performance.now() + 4000; let last = 0; while (performance.now() < end) { await next(); const a = performance.now(); if (a - last < 28) continue; last = a; t.push(cpu()); } say(`${String(Math.round((performance.now() - t0) / 1000)).padStart(3)} s   cpu ${f(mid(t))}`); } }
+  /* Which work sets the slowdown off? Each workload runs for 30 s after a 30 s rest. The cpu column tells the phone's state:
+   * about 15-25 ms when it runs at full speed, about 40 when it has slowed down. A processor-only load never slowed it down. */
+  const TRIALS = [['full frame again (does a 30 s rest restore full speed?)', '', 0.6], ['nothing drawn, same JavaScript and passes', '*', 0.6], ['full frame at very low resolution', '', 0.34], ['without grass, fog and trees', `${PARTS.grass} ${PARTS.fog} ${PARTS.trees}`, 0.6]];
+  for (const [n, [name, off, sc]] of TRIALS.entries()) {
+    $('p').textContent = `Part ${n + 2} of ${TRIALS.length + 1}: resting 30 s, do not touch`; await sleep(location.hash ? 1000 : 30000);
+    $('p').textContent = `Part ${n + 2} of ${TRIALS.length + 1}: ${name}`; say(`\n${name}`); scale = sc; const t0 = performance.now(); let base = 0;
+    for (let i = 0; i < 10; i++) { const m = await run(3000, off); base ||= m; say(`${String(Math.round((performance.now() - t0) / 1000)).padStart(3)} s ${f(m)}  js ${f(js)}  cpu ${f(cpu())}${m > base * 1.5 ? ' <- slow' : ''}`); }
+  }
+  scale = 0.6;
   say(`\ngl error ${g.getError()}`); $('p').textContent = 'Done. Please send a screenshot or the copied text.'; $('copy').hidden = false; $('copy').onclick = () => navigator.clipboard.writeText(lines.join('\n')).then(() => { $('copy').textContent = 'Copied'; }, () => { $('copy').textContent = 'Use a screenshot'; }); window.webkit?.messageHandlers?.log?.postMessage('DONE');
 }
 $('go').onclick = () => test().catch(e => say('FAILED ' + e.message)); if (location.hash === '#auto') $('go').click();
