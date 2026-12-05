@@ -56,17 +56,17 @@ function listen() {
 
 /** Lowers the internal resolution after 30 slow frames. Raises it only with time to spare, and never back to a step that failed.
  *  Computers aim for 60 fps. If two steps down change nothing, something else sets the pace: it goes back up and accepts that.
- *  Phones aim for a steady 30 fps. When they slow down (they halve their speed after some seconds of load), a lower resolution barely helps,
- *  so they first drop to a steady 20 fps and try 30 again after 30 s; only if 20 fps is still too slow do they step down, and never far */
+ *  Phones aim for a steady 30 fps. After some seconds of drawing, iOS slows the whole chip down to about half speed, and resting does not
+ *  reliably bring it back, so when that happens they settle for good at a steady 20 fps with the resolution one step lower. Only if that is
+ *  still too slow do they step down further, and never far */
 const governor = {
-  i: 3, ceiling: phone ? 3 : 5, side: phone ? 1200 : 2560, slow: 0, slowMs: 0, fast: 0, avg: 16, limit: phone ? 39 : 20, before: null, gap: phone ? 28 : 0, at20: 0,
+  i: 3, ceiling: phone ? 3 : 5, side: phone ? 1200 : 2560, slow: 0, slowMs: 0, fast: 0, avg: 16, limit: phone ? 39 : 20, before: null, gap: phone ? 28 : 0,
   update(ms, gpuMs) {
-    if (this.gap === 45 && (this.at20 += ms) > 30000) { this.gap = 28; this.limit = 39; this.avg = 16; this.slow = this.slowMs = 0; }
     this.avg += (Math.min(ms, 100) - this.avg) * 0.06; if (this.avg > this.limit) { this.slow++; this.slowMs += Math.min(ms, 100); } else this.slow = this.slowMs = 0;
     this.fast = (gpuMs > 0 ? gpuMs < 8 : this.avg < (phone ? 34.5 : 17.5)) ? this.fast + 1 : 0;
     if (this.slow > 30) {
       const mean = this.slowMs / this.slow; if (!this.before || mean < this.before.mean * 0.85) this.before = { i: this.i, mean };
-      if (phone) { if (this.gap === 28) { this.gap = 45; this.limit = 58; this.at20 = 0; } else if (this.i > 1) this.ceiling = --this.i; }
+      if (phone) { if (this.gap === 28) { this.gap = 45; this.limit = 58; if (this.i > 2) this.ceiling = this.i = 2; } else if (this.i > 1) this.ceiling = --this.i; }
       else if (this.before.i - this.i >= 2 || this.i === 0) { if (this.before.i > this.i) this.i = this.before.i; this.limit = mean * 1.25; this.before = null; this.ceiling = this.i; } else this.ceiling = --this.i;
       this.slow = this.slowMs = this.fast = 0; this.avg = 16;
     }
