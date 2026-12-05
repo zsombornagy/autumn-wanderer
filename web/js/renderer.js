@@ -15,7 +15,8 @@ export const VIEWS = ['final', 'albedo', 'normals', 'material', 'depth', 'motion
 const halton = (i, b) => { let f = 1, r = 0; for (; i > 0; i = Math.floor(i / b)) { f /= b; r += f * (i % b); } return r; };
 
 // The fog volume is written 8 slices per draw (4 on devices with fewer draw buffers). Every draw sums up all slices in front of it, which is cheaper than a pass per slice
-let FROXEL = [160, 96, 64], SHADOW = 2048, GROUP = 8, OUTS = [];       // set once for the device
+// light mode: a coarser terrain grid, and fog, sky and clouds renewed every EVERY frames
+let FROXEL = [160, 96, 64], GRID = 32, EVERY = 1, SHADOW = 2048, GROUP = 8, OUTS = [];       // set once for the device
 const integrate = () => `#version 300 es
 precision highp float; precision highp int;
 ${GPU.block('Frame', 'u')}
@@ -55,14 +56,14 @@ export class Renderer {
 
   constructor(gpu, world, env) {
     this.gpu = gpu; this.world = world; this.env = env; this.hero = null; this.shadowedDir = [0, 0, 0]; this.queries = [];
-    SHADOW = gpu.light ? 1024 : 2048; FROXEL = gpu.light ? [80, 64, 64] : [160, 96, 64]; GROUP = gpu.targets >= 8 ? 8 : 4; OUTS = Array.from({ length: GROUP }, (_, i) => i);
+    SHADOW = gpu.light ? 1024 : 2048; FROXEL = gpu.light ? [80, 64, 64] : [160, 96, 64]; GRID = gpu.light ? 16 : 32; EVERY = gpu.light ? 4 : 1; GROUP = gpu.targets >= 8 ? 8 : 4; OUTS = Array.from({ length: GROUP }, (_, i) => i);
     const G = gpu, k = n => G.program(n, { fs: n }), r = (n, vs, fs, more) => G.program(n, { vs, fs, ...more });
     for (const n of ['atm_transmittance', 'atm_multiscatter', 'atm_skyview', 'sky_sh', 'ssao', 'lighting', 'taa', 'dof', 'bloom_down', 'bloom_up', 'auto_exposure']) k(n);
     k('render_clouds'); G.program('scatter', { raw: { fs: SCATTER, textures: [{ name: 's', kind: 'texture2d', samplers: [] }] } });
     G.program('froxel_inject', { fs: 'froxel_inject', patchFs: s => grouped(fogSize(s)) });
     G.program('composite', { fs: 'composite', patchFs: fogSize });
     G.program('integrate', { raw: { fs: integrate(), textures: [{ name: 's', kind: 'texture3d', samplers: [] }] } });
-    r('terrain', 'terrain_vs', 'terrain_fs'); r('mesh', 'mesh_vs', 'mesh_fs'); r('tree', 'tree_vs', 'mesh_fade_fs'); r('leaf', 'tree_vs', 'leaf_fs');
+    r('terrain', 'terrain_vs', 'terrain_fs', GRID === 32 ? {} : { patch: v => { const o = v.replace('int G = 32;', `int G = ${GRID};`); if (o === v) throw new Error('terrain_vs changed: update the patch'); return o; } }); r('mesh', 'mesh_vs', 'mesh_fs'); r('tree', 'tree_vs', 'mesh_fade_fs'); r('leaf', 'tree_vs', 'leaf_fs');
     r('impostor', 'imp_vs', 'imp_fs'); r('particles', 'leaf_part_vs', 'leaf_part_fs'); r('hero', 'skin_vs', 'hero_fs'); r('cape', 'cape_vs', 'cloth_fs');
     r('water', 'water_vs', 'water_fs'); r('precip', 'precip_vs', 'precip_fs'); r('splash', 'splash_vs', 'splash_fs'); r('bolt', 'bolt_vs', 'bolt_fs'); r('bake', 'bake_vs', 'bake_fs');
     r('shMesh', 'sh_mesh_vs'); r('shTree', 'sh_tree_vs'); r('shLeaf', 'sh_tree_vs', 'sh_leaf_fs'); r('shHero', 'sh_skin_vs'); r('shCape', 'sh_cape_vs');
@@ -84,7 +85,7 @@ export class Renderer {
     G.pass('atm_transmittance', this.trans); G.pass('atm_multiscatter', this.multi, { T: this.trans });
 
     const ix = [];
-    for (let y = 0; y < 32; y++) for (let x = 0; x < 32; x++) { const a = y * 33 + x; ix.push(...((x + y) % 2 === 0 ? [a, a + 33, a + 34, a, a + 34, a + 1] : [a, a + 33, a + 1, a + 1, a + 33, a + 34])); }
+    const N = GRID + 1; for (let y = 0; y < GRID; y++) for (let x = 0; x < GRID; x++) { const a = y * N + x; ix.push(...((x + y) % 2 === 0 ? [a, a + N, a + N + 1, a, a + N + 1, a + 1] : [a, a + N, a + 1, a + 1, a + N, a + N + 1])); }
     this.grid = { vao: g.createVertexArray(), count: ix.length, nodes: g.createBuffer() };
     g.bindVertexArray(this.grid.vao); G.attributes(this.grid.nodes, 16, [[0, 4]], 1); G.buffer('ELEMENT_ARRAY_BUFFER', new Uint16Array(ix));
     this.inst = { data: new Float32Array(MAX_INSTANCES * 12), n: 0, b: g.createBuffer() };
@@ -259,8 +260,8 @@ export class Renderer {
     this.onMark?.('cull + upload');
     // sky, clouds, ambient light
     if (!env.flashIsKey && dot(this.shadowedDir, env.keyDir) < Math.cos(0.0025)) { world.updateSun(env.keyDir); this.shadowedDir = env.keyDir; }
-    if (!G.light || this.fullSky || f & 1) { G.pass('atm_skyview', this.skyV, { T: this.trans, MS: this.multi }); this.#clouds(f); }
-    const sh = this.sh[f & 1], clouds = this.cloudMap; G.pass('sky_sh', sh, { sh: this.sh[~f & 1], S: this.skyV, C: clouds });
+    if (this.fullSky || f % EVERY === 0) { const k = this.skyN++; G.pass('atm_skyview', this.skyV, { T: this.trans, MS: this.multi }); this.#clouds(f, k); G.pass('sky_sh', this.sh[k & 1], { sh: this.sh[~k & 1], S: this.skyV, C: this.cloudMap }); }
+    const sh = this.sh[~this.skyN & 1], clouds = this.cloudMap;
     this.onMark?.('sky + clouds');
     this.grass.update(V, cutNow);
 
@@ -295,9 +296,8 @@ export class Renderer {
     this.onMark?.('ssao');
     G.pass('lighting', this.lit, { ...gb, ...sky, AO: this.ao, SM: this.shadow, SH: T.sunHeight, noise: T.noise2D });
     this.onMark?.('lighting');
-    // light mode renews the fog every other frame
-    const slices = (x, z) => OUTS.map(i => [x, z + i]), ff = G.light ? f >> 1 : f;
-    if (!G.light || f < 2 || !(f & 1)) {
+    const slices = (x, z) => OUTS.map(i => [x, z + i]), ff = Math.floor(f / EVERY);
+    if (f < EVERY || f % EVERY === 0) {
       for (let z = 0; z < FROXEL[2]; z += GROUP) G.pass('froxel_inject', slices(this.fx[ff & 1], z), { hist: this.fx[~ff & 1], SM: this.shadow, SH: T.sunHeight, noise: T.noise2D, N3: T.noise3D, sh });
       this.onMark?.('fog inject');
       for (let z = 0; z < FROXEL[2]; z += GROUP) G.pass('integrate', slices(this.fxI, z), { s: this.fx[ff & 1] });
@@ -333,8 +333,9 @@ export class Renderer {
   #impAttribs = [[0, 4], [1, 4], [2, 4]];
 
   /** One texel of every 4x4 block per frame; after a cut the whole map at once */
-  #clouds(f) {
-    const G = this.gpu, T = this.world.tex, all = this.fullSky, step = G.light ? f >> 1 : f, params = i => { this.U.set('params', [i, NEAR, this.exposure, 0]); this.U.upload(); };
+  skyN = 0;
+  #clouds(f, n) {
+    const G = this.gpu, T = this.world.tex, all = this.fullSky, step = n, params = i => { this.U.set('params', [i, NEAR, this.exposure, 0]); this.U.upload(); };
     for (let i = all ? 0 : step; i < (all ? 16 : step + 1); i++) {
       if (i !== f) params(i);
       const k = BAYER[i & 15];

@@ -34,7 +34,7 @@ Rebuild the generated files from the repository root after changing a shader or 
 
 ## Phones and tablets
 
-The left side of the screen is a thumb stick, the right side turns the camera, and two fingers there zoom. Touch devices get fewer and wider grass blades, smaller textures and shadow maps, a coarser fog volume, distant shadows, fog and clouds updated in turns, simpler trees, a lower output resolution and a steady 30 fps. The line at the top left also shows the JavaScript time per frame.
+The left side of the screen is a thumb stick, the right side turns the camera, and two fingers there zoom. Touch devices get fewer and wider grass blades, smaller textures and shadow maps, a coarser fog volume and terrain grid, distant shadows updated in turns, fog, sky and clouds renewed every fourth frame, simpler trees, a lower output resolution and a steady 30 fps. Phones cut their own speed in half after some seconds of steady load; when that happens the page drops to a steady 20 fps rather than blurring the picture, and tries 30 again after 30 seconds. The line at the top left also shows the JavaScript time per frame.
 
 `bench.html` measures what each part of the picture costs on the device that opens it.
 
