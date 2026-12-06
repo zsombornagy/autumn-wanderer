@@ -1,14 +1,14 @@
 # How Autumn Wanderer works
 
 This document follows one frame from an empty GPU to the finished picture. It also explains how the world, the character and the weather are made.
-There is no engine, no third-party library and no asset file: about 3,000 (often long) lines of Swift and Metal shader code produce everything.
+There is no engine, no third-party library and no asset file: TypeScript on the processor and GLSL shaders on the GPU, through WebGL 2, produce everything.
 
 ![Final frame](img/pass-final.jpg)
 
 **Contents**
 
 1. [The big picture](#1-the-big-picture)
-2. [Building the world at launch](#2-building-the-world-at-launch)
+2. [Building the world](#2-building-the-world)
 3. [One frame, step by step](#3-one-frame-step-by-step)
 4. [Time of day and night](#4-time-of-day-and-night)
 5. [Weather and lightning](#5-weather-and-lightning)
@@ -18,7 +18,7 @@ There is no engine, no third-party library and no asset file: about 3,000 (often
 9. [Reproducing the images](#9-reproducing-the-images)
 10. [Where to find things](#10-where-to-find-things)
 
-Every intermediate image below comes from the renderer itself. In the app, press **V** to step through them live.
+Every intermediate image below comes from the renderer itself. In the demo, press **V** to step through them live.
 
 ---
 
@@ -26,7 +26,7 @@ Every intermediate image below comes from the renderer itself. In the app, press
 
 ```mermaid
 flowchart LR
-  subgraph Launch["Once, at launch"]
+  subgraph Launch["Once, when the page opens"]
     N[Noise textures] --> T[Terrain + erosion] --> P[Path, normals] --> W[Placement of trees, rocks, buildings]
     M[Procedural materials] --> I[Impostor baking]
     R[Trees, rocks, pagoda, hero meshes] --> I
@@ -34,7 +34,7 @@ flowchart LR
   subgraph Frame["Every frame"]
     G[Game: input, clock, weather, animation, cloth, camera] --> C[Culling + LOD on the CPU]
     C --> S[Sky, clouds, ambient light]
-    S --> GR[Grass generation on the GPU]
+    S --> GR[Grass for new ground, on the GPU]
     GR --> SH[4 shadow cascades]
     SH --> GB[G-buffer]
     GB --> L[Occlusion, lighting, fog]
@@ -52,19 +52,19 @@ Some decisions shape everything else:
 | **Reverse-Z with an infinite far plane** | One depth range covers a hat 1 m away and mountains kilometres away without flicker |
 | **Render small, reconstruct large** | The scene is rendered at roughly 60 % of the output size per axis, and temporal accumulation restores the detail |
 | **Stateless effects** | Grass, rain, snow, splashes and drifting leaves are functions of position and time. There is nothing to simulate or store |
-| **One shared header** | `Shaders/ShaderTypes.h` is included by Swift and prepended to the shaders, so both sides always agree on memory layout |
+| **One place for layouts** | Uniform blocks and vertex formats are declared once, in `src/shaders/common.glsl`. TypeScript reads the block offsets from there, so both sides always agree |
 
-Shaders are compiled from source when the app starts, which is why the project builds without Xcode.
+The shaders are GLSL files in `src/shaders/`. Each holds shared code and entry points marked `#pragma kernel|vertex|fragment <name>`; `src/render/shaders.ts` gives each program only the shared code it uses, and they compile while the page loads. A *kernel* is a full-screen pass that writes one or more render targets: WebGL has no compute shaders.
 
 ---
 
-## 2. Building the world at launch
+## 2. Building the world
 
-World generation takes about a third of a second on an M2 Max, plus the time to compile the shaders.
+Nothing is downloaded but the code (under 1 MB). Building the world takes about two seconds on a laptop, including compiling the shaders. The character's body is built in a worker meanwhile.
 
-**Terrain** (`10_worldgen.metal`). A compute shader writes a 2048² heightfield covering 4 × 4 km: ridged noise for the mountains, a carved basin for the lake, and gullies that follow the slope to imitate erosion. The heights are read back once. Swift then lays a spline path from the meadow to the pagoda and a second pass flattens the ground around it. Physics, camera and shaders all evaluate the same cubic B-spline over this grid, so feet and ground agree.
+**Terrain** (`worldgen.glsl`). A GPU pass writes a 2048² heightfield covering 4 × 4 km: ridged noise for the mountains, a carved basin for the lake, and gullies that follow the slope to imitate erosion. The heights are read back once. TypeScript then lays a spline path from the meadow to the pagoda and a second pass flattens the ground around it. Physics, camera and shaders all evaluate the same cubic B-spline over this grid, so feet and ground agree.
 
-**Materials.** Twelve PBR materials (soil, path, rock, bark, roof tile, cloth, straw and others) are drawn by compute shaders into texture arrays: colour and height in one, normal, roughness and occlusion in the other. Height lets materials interlock, so pebbles stick out of the soil instead of fading into it.
+**Materials.** Twelve PBR materials (soil, path, rock, bark, roof tile, cloth, straw and others) are drawn by GPU passes into texture arrays: colour and height in one, normal, roughness and occlusion in the other. Height lets materials interlock, so pebbles stick out of the soil instead of fading into it.
 
 **Vegetation.** Trees are grown by a recursive branching function and covered with leaf cards from a generated atlas. Each of the ten plant models has three levels of detail. The renderer also photographs each one from eight directions into an *impostor* atlas of colour, normal and occlusion. A distant tree is then two triangles that still react to light, wetness and snow.
 
@@ -90,7 +90,7 @@ The finished sky is projected onto nine spherical-harmonic coefficients. They li
 
 ![Grass](img/grass.jpg)
 
-A compute shader visits a grid of cells around the camera. Each cell decides from noise, slope, path and tree maps whether a blade grows there, tests it against the view frustum and appends it to a buffer. Four rings of decreasing density reach 235 m, two more hold pampas grass and spider lilies. The CPU never sees a blade: the GPU writes its own draw arguments.
+The ground around the camera is divided into tiles. When a tile comes into range, a vertex shader visits each of its cells once and decides from noise, slope, path and tree maps whether a blade grows there; transform feedback writes the result to a buffer, and the tile keeps only the blades that exist. Every frame then draws the tiles in view. Four rings of decreasing density reach 235 m, two more hold pampas grass and spider lilies. Distance fading and snow (which buries most blades) are applied when drawing, so a change of weather needs no new placement.
 
 In the vertex shader every blade is a Bézier curve bent by the wind field. Trees read the same field, so a gust visibly travels across the meadow and into the canopy. Blades also bend away from the wanderer's feet.
 
@@ -130,7 +130,7 @@ The motion target matters more than it looks. Wind, skinning and cloth all write
 
 ![Lighting](img/pass-lighting.jpg)
 
-One compute shader turns the G-buffer into light. For each pixel it adds:
+One full-screen pass turns the G-buffer into light. For each pixel it adds:
 
 - the key light (sun, moon or lightning) with a GGX specular model and the shadows from 3.3
 - **transmission**: leaves, grass and cloth glow when the light is behind them
@@ -223,7 +223,7 @@ The wanderer is modelled with **signed distance fields**: ellipsoids and cones t
 The mesh carries shapes only. Lapels, woven crosses, sash pattern, stitching, stubble and eyes are drawn by `hero_fs` per pixel, in the coordinates of the resting pose. Edges stay sharp at any distance and patterns stick to the cloth. The same shader adds wrinkles as a height field that tilts the normal.
 
 ### Animation
-There are no keyframes. `Animation.swift` computes the pose from speed, turning, acceleration and weather:
+There are no keyframes. `src/game/hero.ts` computes the pose from speed, turning, acceleration and weather:
 
 - **Feet first.** A gait function gives each foot a path. While it is on the ground it moves back at exactly walking speed, so it does not slide. It follows the slope, rolls over the toe and swings through
 - **Legs** are solved with two-bone inverse kinematics. The hip is lowered if a planted leg could not reach
@@ -239,64 +239,43 @@ The cape is a 27 × 26 grid of points simulated with Verlet integration at 240 s
 
 ## 7. The camera
 
-The camera sits on a boom behind the right shoulder (`CameraRig.swift`). It must never enter anything solid:
+The camera sits on a boom behind the right shoulder (`src/game/game.ts`). It must never enter anything solid:
 
 1. The boom is walked outwards in 10 cm steps and tested against terrain, pier, terrace, water, rocks and buildings
 2. A small obstruction **lifts** the camera. Looking up from below therefore slides it along the ground
 3. A large one **shortens** the boom immediately. It grows back slowly
 4. The final position is checked again, including tree trunks and lanterns
 
-`--test-camera` checks this automatically. It walks, runs, looks and zooms at random all over the map. In 60,000 frames nothing touched the near plane. The test uses simplified shapes (spheres for rocks, cylinders for trunks), and it ignores grass, leaves and thin gate posts.
+The shapes are simplified (spheres for rocks, cylinders for trunks), and grass, leaves and thin gate posts are ignored.
 
 ---
 
 ## 8. Performance
 
-Measured on an M2 Max inside a macOS virtual machine, 1728 × 972 internal resolution upscaled to 2880 × 1620:
+The page measures its own frame time and lowers the internal resolution when frames take too long. Phones and tablets get a lighter version of everything (all the settings are in `src/quality.ts`): fewer and wider grass blades, smaller textures and shadow maps, a coarser fog volume and terrain grid, distant shadows updated in turns, fog, sky and clouds renewed every fourth frame, and a steady 30 fps. After some seconds of drawing, iOS slows the whole chip to about half speed, so when that happens the page settles at a steady 20 fps with the resolution one step lower, instead of stuttering.
 
-| Weather | GPU time per frame |
-|---|---|
-| Clear | 9.2 ms |
-| Thunderstorm | 9.0 ms |
-| Blizzard | 9.1 ms |
+WebGL costs time on the processor for every call, because browsers hand each one to another process. The renderer therefore keeps track of what is bound and skips calls that would change nothing.
 
-In the window this holds 60 fps. Other Macs have not been tested. On slower GPUs the app reduces the internal resolution by itself when a frame takes longer than about 15 ms.
-
-Time per pass in clear weather, from `--profile`. Each pass is submitted alone for this measurement, so the sum is larger than a real frame, where passes overlap:
-
-| Pass | ms | Pass | ms |
-|---|---|---|---|
-| Shadows (4 cascades) | 3.9 | Water | 1.1 |
-| G-buffer | 3.3 | Bloom and exposure | 0.8 |
-| Depth of field | 2.1 | Fog | 0.7 |
-| Temporal upscaling | 1.4 | Ambient occlusion | 0.7 |
-| Clouds | 1.4 | Composite | 0.5 |
-| Sky | 1.3 | Ambient harmonics | 0.5 |
-| Lighting | 1.3 | Grass generation | 0.5 |
-
-Rain adds about 0.9 ms.
+`bench.html` measures what each part of the picture costs on the device that opens it, and `test.html?profile` prints the time per pass.
 
 ---
 
 ## 9. Reproducing the images
 
-```sh
-APP=build/AutumnWanderer.app/Contents/MacOS/AutumnWanderer
+`test.html` renders a fixed number of frames and reports timings. Some examples:
 
-# any intermediate result: albedo normals material depth motion occlusion lighting fog cascades clouds shadowmap sky
-$APP --shot normals.png --size 1280x720 --scale 1 --view normals
-
-# time of day (a name or an hour) and weather
-$APP --shot storm.png --time dusk --weather thunderstorm
-$APP --shot snow.png  --time 9.5  --weather snow --walk 1.75
-
-# camera: --follow yaw,pitch,distance  or  --cam x,y,z,yaw,pitch,fov (add --rel for height above ground)
-# lightning: --bolt x,y,z,frames-before-the-end
-
-$APP --shot frame.png --profile          # GPU time per pass
-$APP --test-camera --frames 60000        # camera collision test
-$APP --record tour.mp4 --mbps 7          # the cinematic tour
 ```
+test.html?view=normals                                   any intermediate result: albedo normals material depth motion occlusion
+                                                         lighting fog cascades clouds shadowmap sky
+test.html?time=15&weather=thunder&follow=40,-3,2.6       time of day and weather; camera at yaw, pitch, distance behind the wanderer
+test.html?time=21&weather=snow&walk=1.75                 walking
+test.html?cam=3,2,150,0,-3                               fixed camera: x, height above ground, z, yaw, pitch
+test.html?tour=33&frames=200                             a moment of the cinematic tour
+&bolt=8                                                  a lightning strike 8 frames before the end
+&light  &noclip  &nolinear  &mrt4                        the phone settings, and the paths for weaker devices
+```
+
+`tools/scenes.sh <folder>` renders seven fixed scenes through the test page, for comparing pictures before and after a change.
 
 ---
 
@@ -304,18 +283,19 @@ $APP --record tour.mp4 --mbps 7          # the cinematic tour
 
 | File | Content |
 |---|---|
-| `Sources/World.swift`, `Mesh.swift` | generation, placement, collision; procedural models |
-| `Sources/Environment.swift` | clock, weather, lightning, key light |
-| `Sources/Character.swift`, `Animation.swift` | body, cape; movement and posing |
-| `Sources/CameraRig.swift`, `Game.swift` | camera; controls and cinematic tour |
-| `Sources/Renderer.swift`, `GPU.swift` | frame graph, culling, resources; Metal wrapper |
-| `Sources/App.swift`, `Headless.swift` | window, input, HUD; stills, video, tests |
-| `Shaders/10_worldgen.metal` | terrain, materials, foliage |
-| `Shaders/20_atmosphere.metal` | sky, clouds, stars, moon, ambient light |
-| `Shaders/25_weather.metal` | wet and snowy surfaces, rain, snow, lightning |
-| `Shaders/30_geometry.metal` | terrain, grass, meshes, hero, trees, impostors |
-| `Shaders/40_lighting.metal` | shadows, occlusion, lighting, fog, composite |
-| `Shaders/50_water.metal`, `60_post.metal` | lake; upscaling, post-processing, debug views |
+| `src/world/world.ts`, `terrain.ts`, `placement.ts` | generation in order, ground, collision; heights and path; where everything goes |
+| `src/world/nature.ts`, `buildings.ts`, `mesh.ts` | trees, shrubs, rocks; pagoda, gates, lanterns, pier; procedural models |
+| `src/game/environment.ts` | clock, weather, lightning, key light |
+| `src/game/body.ts`, `hero.ts`, `cape.ts` | the body from distance fields; movement and posing; cloth |
+| `src/game/game.ts`, `src/main.ts`, `src/touch.ts` | camera, controls and cinematic tour; page, menu, input |
+| `src/render/renderer.ts` and its parts | the frame in order: sky, fog, shadows, terrain, scenery, grass, character, effects, post |
+| `src/render/gl.ts`, `shaders.ts` | WebGL wrapper; assembling the shader programs |
+| `src/shaders/worldgen.glsl` | terrain, materials, foliage |
+| `src/shaders/atmosphere.glsl` | sky, clouds, stars, moon, ambient light |
+| `src/shaders/weather.glsl` | wet and snowy surfaces, rain, snow, lightning |
+| `src/shaders/terrain.glsl`, `grass.glsl`, `meshes.glsl`, `trees.glsl` | terrain, grass, meshes, hero, trees, impostors |
+| `src/shaders/lighting.glsl` | shadows, occlusion, lighting, fog, composite |
+| `src/shaders/water.glsl`, `post.glsl` | lake; upscaling, post-processing, debug views |
 
 ### Further reading
 

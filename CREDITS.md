@@ -1,6 +1,6 @@
 # Credits
 
-Two small pieces of published shader code are used in `Shaders/` and in the translated `web/shaders.js`. Both are under the MIT License, printed below.
+Two small pieces of published shader code are used in `src/shaders/`. Both are under the MIT License, printed below.
 
 - **AgX tone mapping** (`agx`, `agxEotf`): Copyright (c) 2024 Missing Deadlines (Benjamin Wrensch). From [Minimal AgX Implementation](https://iolite-engine.com/blog_posts/minimal_agx_implementation), based on [AgX](https://github.com/sobotka/AgX) by Troy Sobotka.
 - **Hash without Sine** (`hash11`, `hash12`, `hash22`, `hash32`, `hash33`): Copyright (c) 2014 David Hoskins. From [Shadertoy 4djSRW](https://www.shadertoy.com/view/4djSRW).

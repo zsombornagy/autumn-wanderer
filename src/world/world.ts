@@ -1,5 +1,5 @@
 // The valley, generated at start-up: the shape of the land (terrain.ts), trees, rocks and buildings (nature.ts, buildings.ts),
-// where they stand (placement.ts), and the textures they are painted with (Shaders/10_worldgen.metal)
+// where they stand (placement.ts), and the textures they are painted with (src/shaders/worldgen.glsl)
 import { simplify } from './simplify.js';
 import { MESH, type GPU, type Tex } from '../render/gl.js';
 import { breathe, type Nums, type Vec3 } from '../math.js';

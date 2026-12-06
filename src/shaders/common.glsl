@@ -106,7 +106,7 @@ Instance instance() { return Instance(instancePosScale, instanceQuat, instanceTi
 // a struct passed from the vertex to the fragment shader is declared once, as varyings that are outputs in one stage and inputs in the other
 #ifdef VERTEX_SHADER
 #define VARYING out
-// clip space as in Metal: y points down in render targets (stored top row first), depth runs from 0 to 1 (EXT_clip_control)
+// clip space with y down in render targets (stored top row first) and depth from 0 to 1 (EXT_clip_control; converted where it is missing)
 void place(vec4 p) {
     gl_Position = vec4(p.x, -p.y, p.z, p.w);
 #ifdef NO_CLIP_CONTROL

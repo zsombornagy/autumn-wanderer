@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Serves the web folder on http://localhost:8765 without caching, so edits always show up."""
+"""Serves the site on http://localhost:8765 without caching, so edits always show up."""
 import functools, http.server, pathlib, sys
 
 class Handler(http.server.SimpleHTTPRequestHandler):

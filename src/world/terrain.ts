@@ -1,4 +1,4 @@
-// The shape of the valley: generated on the GPU (gen_height_* in Shaders/10_worldgen.metal), then read back for everything the
+// The shape of the valley: generated on the GPU (gen_height_* in src/shaders/worldgen.glsl), then read back for everything the
 // processor needs to know about it (walking, placing trees, the camera). The path is laid out between two of the passes
 import { clamp, lerp, norm, sstep, type Vec3 } from '../math.js';
 import type { GPU, Tex } from '../render/gl.js';
