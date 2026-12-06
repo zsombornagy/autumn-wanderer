@@ -10,10 +10,7 @@ export class Terrain {
   private vao!: WebGLVertexArrayObject; private count = 0; private nodeBuffer!: WebGLBuffer;
 
   constructor(private readonly gpu: GPU, private readonly q: Quality, private readonly world: World) {
-    const grid = q.terrainGrid, patch = grid === 32 ? undefined : (v: string) => {
-      const o = v.replace('int G = 32;', `int G = ${grid};`); if (o === v) throw new Error('terrain_vs changed: update the patch'); return o;
-    };
-    gpu.program('terrain', { vs: 'terrain_vs', fs: 'terrain_fs', patch });
+    gpu.program('terrain', { vs: 'terrain_vs', fs: 'terrain_fs', defines: { TERRAIN_GRID: q.terrainGrid } });
   }
   init() {
     const G = this.gpu, g = G.g, n = this.q.terrainGrid, N = n + 1, ix: number[] = [];

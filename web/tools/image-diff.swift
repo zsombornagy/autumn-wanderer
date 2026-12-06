@@ -1,6 +1,7 @@
 // Test helper (macOS): compares two images of the same size and prints how far apart they are.
 // Build: swiftc -O tools/image-diff.swift -o tools/bin/image-diff
 // Use:   tools/bin/image-diff a.png b.png  ->  "max 12  mean 0.031  over8 0.0012" (channel values 0..255; over8: share of pixels off by more than 8)
+//        with a third argument, also lists where the pixels off by more than 8 are, in a grid of 8 x 8 cells
 import AppKit
 
 func pixels(_ path: String) -> (Int, Int, [UInt8]) {
@@ -19,3 +20,8 @@ for p in 0..<(a.0 * a.1) {
 }
 let n = Double(a.0 * a.1)
 print(String(format: "max %d  mean %.3f  over8 %.4f", mx, Double(sum) / n / 3, Double(over) / n))
+if CommandLine.arguments.count > 3 {
+    var cells = [Int](repeating: 0, count: 64)
+    for p in 0..<(a.0 * a.1) where (0..<3).contains(where: { abs(Int(a.2[p * 4 + $0]) - Int(b.2[p * 4 + $0])) > 8 }) { cells[(p / a.0) * 8 / a.1 * 8 + (p % a.0) * 8 / a.0] += 1 }
+    for r in 0..<8 { print((0..<8).map { String(format: "%6d", cells[r * 8 + $0]) }.joined()) }
+}

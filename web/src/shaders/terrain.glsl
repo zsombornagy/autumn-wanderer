@@ -1,0 +1,173 @@
+// ================================================================ terrain
+#pragma kernel gen_normals
+layout(location = 0) out vec4 o;
+uniform ivec3 U_outSize;
+uniform sampler2D U_h;  // sLin
+void main() {
+    uvec2 id = uvec2(gl_FragCoord.xy);
+    vec2 p = ((vec2(id) + 0.5) / float(U_outSize.x) - 0.5) * WORLD_SIZE;
+    vec3 n = terrainNormal(U_h, p, 1.5);
+    o = vec4(n.xz, 0, 0);
+}
+#pragma end
+vec3 normalAt(sampler2D nt, vec2 xz) { vec2 n = textureLod(nt, worldToUV(xz), 0.0).xy; return vec3(n.x, sqrt(saturate(1.0 - dot(n, n))), n.y); }
+
+// Colour of the meadow. Shared by blades and by the terrain far away so both always agree
+struct GrassLook { vec3 root, tip; float height; float lush; };
+GrassLook grassLook(vec2 xz, sampler2D noise) {
+    GrassLook g;
+    float a = textureLod(noise, xz / 230.0, 0.0).x, b = textureLod(noise, xz / 47.0 + .3, 0.0).w, c = textureLod(noise, xz / 13.0, 0.0).x;
+    float gold = smoothstep(0.36, 0.66, a * 0.55 + b * 0.45 + (c - .5) * 0.22);
+    g.lush = 1.0 - gold;
+    vec3 tipG = vec3(.175, .215, .042), tipA = vec3(.46, .315, .095), tipR = vec3(.42, .205, .075);
+    g.tip = mix(tipG, tipA, gold);
+    g.tip = mix(g.tip, tipR, smoothstep(.56, .74, b) * 0.55 * gold);
+    g.root = mix(vec3(.042, .058, .013), vec3(.10, .078, .026), gold);
+    g.height = 0.42 + 0.44 * smoothstep(.3, .7, b) + 0.22 * (c - .3) + 0.12 * gold;
+    return g;
+}
+float grassMask(vec2 xz, float h, vec3 n, vec4 ctrl, vec2 trees, sampler2D noise) {
+    float m = smoothstep(0.70, 0.82, n.y);
+    float e = (textureLod(noise, xz / 9.0, 0.0).x - 0.5);
+    m *= smoothstep(0.75, 1.35, h + e * 1.1);
+    m *= 1.0 - smoothstep(0.08, 0.6, ctrl.x + e * 0.35 * step(0.02, ctrl.x));
+    m *= 1.0 - ctrl.w;
+    m *= 1.0 - 0.55 * trees.x;
+    m *= 1.0 - smoothstep(150.0, 230.0, h + e * 50.0);
+    return m;
+}
+
+struct TerrOut { vec4 pos; vec3 wp; vec4 cur, prev; };
+// TerrOut: from the vertex to the fragment shader
+VARYING vec3 TerrOut_wp;
+VARYING vec4 TerrOut_cur;
+VARYING vec4 TerrOut_prev;
+#ifdef VERTEX_SHADER
+void sendTerrOut(TerrOut o) { place(o.pos); TerrOut_wp = o.wp; TerrOut_cur = o.cur; TerrOut_prev = o.prev; }
+#else
+TerrOut receiveTerrOut() { TerrOut o; o.pos = gl_FragCoord; o.wp = TerrOut_wp; o.cur = TerrOut_cur; o.prev = TerrOut_prev; return o; }
+#endif
+#pragma vertex terrain_vs
+layout(location = 0) in vec4 node;      // xy: corner, z: size, w: range of the level of detail
+uniform sampler2D U_H;  // sLin
+TerrOut terrain_vs() {
+    uint vid = uint(gl_VertexID);
+    uint iid = uint(gl_InstanceID);
+    const int G = TERRAIN_GRID; vec4 nd = node;
+    vec2 g = vec2(vid % (uint(G + 1)), vid / (uint(G + 1)));
+    vec2 xz = nd.xy + g * nd.z / float(G);
+    float h0 = heightBilinear(U_H, xz);
+    float dist = distance(vec3(xz.x, h0, xz.y), u.camPos.xyz);
+    float k = saturate((dist - nd.w * 0.72) / (nd.w * 0.25));
+    vec2 fr = fract(g * 0.5) * 2.0; xz -= fr * k * nd.z / float(G);     // CDLOD morph to the parent grid
+    vec3 wp = vec3(xz.x, heightAt(U_H, xz), xz.y);
+    TerrOut o; o.wp = wp; o.pos = u.viewProj * vec4(wp, 1); o.cur = u.viewProjNJ * vec4(wp, 1); o.prev = u.prevViewProjNJ * vec4(wp, 1); return o;
+}
+void main() { sendTerrOut(terrain_vs()); }
+#pragma end
+
+struct Surf { vec3 alb; vec3 nts; float h, rough, ao; };       // nts: tangent-space normal
+Surf sampleMat(sampler2DArray C, sampler2DArray Nn, uint l, vec2 uv) {
+    vec4 c = texture(C, vec3(uv, float(l))), n = texture(Nn, vec3(uv, float(l))); Surf s; s.alb = sq(c.rgb); s.h = c.a;
+    s.nts.xy = n.xy * 2.0 - 1.0; s.nts.z = sqrt(saturate(1.0 - dot(s.nts.xy, s.nts.xy))); s.rough = n.z; s.ao = n.w; return s;
+}
+Surf mixS(Surf a, Surf b, float k) { a.alb = mix(a.alb, b.alb, k); a.nts = mix(a.nts, b.nts, k); a.h = mix(a.h, b.h, k); a.rough = mix(a.rough, b.rough, k); a.ao = mix(a.ao, b.ao, k); return a; }
+float hblend(float ha, float hb, float w) { float d = 0.18; float a = ha + 1.0 - w, b = hb + w; float m = max(a, b) - d; float x = max(a - m, 0.0), y = max(b - m, 0.0); return (w <= 0.0) ? 0.0 : (w >= 1.0 ? 1.0 : y / (x + y + 1e-5)); }
+// two scales blended with noise hide the tiling
+Surf detile(sampler2DArray C, sampler2DArray Nn, uint l, vec2 uv, float k) {
+    Surf a = sampleMat(C, Nn, l, uv), b = sampleMat(C, Nn, l, vec2(uv.y, -uv.x) * 0.41 + 0.37);
+    b.nts.xy = vec2(-b.nts.y, b.nts.x); return mixS(a, b, smoothstep(0.35, 0.65, k + (b.h - a.h) * 0.25));
+}
+
+// GBuf: the render targets
+#ifdef FRAGMENT_SHADER
+layout(location = 0) out vec4 GBuf_albedo;
+layout(location = 1) out vec2 GBuf_normal;
+layout(location = 2) out vec4 GBuf_mat;
+layout(location = 3) out vec2 GBuf_motion;
+void writeGBuf(GBuf o) { GBuf_albedo = o.albedo; GBuf_normal = o.normal; GBuf_mat = o.mat; GBuf_motion = o.motion; }
+#endif
+#pragma fragment terrain_fs
+uniform sampler2D U_Nt;  // sLin
+uniform sampler2D U_noise;  // sLinRep
+uniform sampler2DArray U_C;  // sLinRep
+uniform sampler2DArray U_Nn;  // sLinRep
+uniform sampler2D U_ctrlT;  // sLin
+uniform sampler2D U_treeT;  // sLin
+GBuf terrain_fs(TerrOut in_) {
+    vec3 p = in_.wp; vec2 xz = p.xz; float dist = distance(p, u.camPos.xyz);
+    vec3 N = normalAt(U_Nt, xz); vec4 ctrl = texture(U_ctrlT, worldToUV(xz)); vec2 tr = texture(U_treeT, worldToUV(xz)).xy;
+    float n1 = texture(U_noise, xz / 37.0).x, n2 = texture(U_noise, xz / 7.3).w, n3 = texture(U_noise, xz / 310.0).x;
+    float slope = 1.0 - N.y;
+    GrassLook gl = grassLook(xz, U_noise);
+    float gm = grassMask(xz, p.y, N, ctrl, tr, U_noise);
+
+    Surf s = detile(U_C, U_Nn, MAT_SOIL, xz / 2.6, n2);
+    Surf moss = detile(U_C, U_Nn, MAT_MOSS, xz / 2.1, n1);
+    float mossW = smoothstep(0.46, 0.62, n1 + tr.x * 0.22 - ctrl.x * .4);
+    s = mixS(s, moss, hblend(s.h, moss.h, mossW * 0.85));
+    // fallen leaves below the canopies
+    if (tr.x > 0.02) {
+        float lv = 0.0; vec3 lc = vec3(0);
+        for (int k = 0; k < 3; k++) {                           // three overlapping layers of leaves, one per cell
+            float ra = float(k) * 1.1; vec2 q = vec2(xz.x * cos(ra) - xz.y * sin(ra), xz.x * sin(ra) + xz.y * cos(ra)) * (8.0 + float(k)) + float(k) * 37.7; vec2 c = floor(q), f = fract(q) - 0.5; vec4 h = hashCell(ivec2(c), uint(40 + k));
+            if (h.x > tr.x * 1.25) continue; f -= (h.yz - .5) * 0.3; float an = h.w * 6.283; f = vec2(f.x * cos(an) - f.y * sin(an), f.x * sin(an) + f.y * cos(an)); float vn; float s = leafShape(uint(tr.y > 0.5 ? 1 : 0), f + vec2(0, 0.32), 0.72, vn);
+            if (s > 0.0) { float h5 = fract(h.x * 917.3); lv = 1.0; lc = mix(vec3(.40, .040, .012), vec3(.56, .31, .035), saturate(tr.y * 1.1 + (h5 - .5) * .5)) * (0.40 + 0.8 * fract(h.y * 77.1)) * (vn < .02 ? 1.25 : 1.0); } }
+        vec3 la = mix(vec3(.40, .040, .012), vec3(.56, .31, .035), saturate(tr.y * 1.1)) * .75;
+        float far_ = saturate(dist / 32.0); lc = mix(lc, la, lv > 0.0 ? far_ : 1.0); lv = mix(lv, 0.5 * tr.x, far_);
+        s.alb = mix(s.alb, lc, lv * 0.9);
+    }
+    // shore
+    float shoreW = smoothstep(1.75, 0.75, p.y + (n2 - 0.5) * 1.3);
+    if (shoreW > 0.0) { Surf pb = detile(U_C, U_Nn, MAT_PEBBLE, xz / 1.7, n1); s = mixS(s, pb, hblend(s.h, pb.h, shoreW)); gl.tip = mix(gl.tip, pb.alb, shoreW); }
+    if (ctrl.x > 0.01) { Surf pa = detile(U_C, U_Nn, MAT_PATH, xz / 2.3, n2); s = mixS(s, pa, hblend(s.h, pa.h, ctrl.x)); }
+    // far meadow takes over the average look of the blades
+    float farG = smoothstep(60.0, 230.0, dist) * gm;
+    vec3 meadow = mix(gl.root, gl.tip, 0.62) * (0.78 + 0.5 * n2);
+    float under = gm * (1.0 - farG);
+    s.alb = mix(s.alb * (1.0 - 0.35 * under), meadow, max(farG, 0.35 * gm)); s.nts = normalize(mix(s.nts, vec3(0, 0, 1), farG * .8)); s.ao = mix(s.ao, 1.0, farG);
+    float transl = farG * 0.55;
+    // conifer-covered slopes out of instancing range
+    float forest = smoothstep(0.42, 0.56, texture(U_noise, xz / 620.0 + .17).x) * smoothstep(330.0, 230.0, p.y + (n1 - .5) * 90.0) * smoothstep(0.55, 0.70, N.y) * smoothstep(900.0, 1250.0, dist);
+    s.alb = mix(s.alb, vec3(.034, .046, .02) * (0.6 + 0.9 * n2), forest * 0.9);
+
+    vec3 nrm = normalize(N + vec3(s.nts.x, 0, s.nts.y) * 0.85);
+
+    // rock: triplanar, steep slopes and altitude
+    float rk = smoothstep(0.185, 0.30, slope + (n1 - 0.5) * 0.16 + (n2 - .5) * 0.08 + smoothstep(200.0, 420.0, p.y) * 0.1);
+    if (rk > 0.002) {
+        float sc = dist > 350.0 ? 1.0 / 46.0 : 1.0 / 7.5;
+        float bl = smoothstep(250.0, 500.0, dist);
+        vec3 w = pow(abs(N), vec3(5)); w /= w.x + w.y + w.z;
+        Surf r; vec3 rn = vec3(0); r.alb = vec3(0); r.h = 0.0; r.ao = 0.0; r.rough = 0.0;
+        for (int k = 0; k < 3; k++) {
+            if (w[k] < 0.03) continue;
+            vec2 q = k == 0 ? p.zy : k == 1 ? p.xz : p.xy;
+            Surf a = sampleMat(U_C, U_Nn, MAT_ROCK, q / 7.5); Surf b = sampleMat(U_C, U_Nn, MAT_ROCK, q / 46.0);
+            Surf e = sampleMat(U_C, U_Nn, MAT_ROCK, q / 210.0 + 0.31); Surf t = mixS(mixS(a, b, 0.35 + 0.45 * bl), e, 0.15 + 0.45 * bl); t.alb *= mix(1.0, 0.55 + 1.1 * e.h * b.h * 1.6, bl);
+            r.alb += t.alb * w[k]; r.h += t.h * w[k]; r.ao += t.ao * w[k]; r.rough += t.rough * w[k];
+            rn += w[k] * (k == 0 ? vec3(0, t.nts.y, t.nts.x) : k == 1 ? vec3(t.nts.x, 0, t.nts.y) : vec3(t.nts.x, t.nts.y, 0));
+        }
+        float strata = texture(U_noise, vec2(n3 * 0.4, p.y / 55.0)).x; r.alb *= 0.65 + 0.7 * strata; r.alb *= mix(vec3(1), vec3(1.12, 1.0, .86), n1);
+        float k = hblend(s.h, r.h, rk);
+        s.alb = mix(s.alb, r.alb, k); s.rough = mix(s.rough, r.rough, k); s.ao = mix(s.ao, r.ao, k); transl *= 1.0 - k;
+        nrm = normalize(mix(nrm, normalize(N + rn * (1.1 + 1.3 * bl)), k));
+    }
+    // snow
+    N = normalize(N); vec3 Nb = normalize(normalAt(U_Nt, xz + vec2(9, 0)) + normalAt(U_Nt, xz - vec2(9, 0)) + normalAt(U_Nt, xz + vec2(0, 9)) + normalAt(U_Nt, xz - vec2(0, 9)) + N);
+    float sn = smoothstep(255.0, 375.0, p.y + (n1 - 0.5) * 110.0 + (n3 - .5) * 120.0) * smoothstep(0.52, 0.70, Nb.y * .75 + N.y * .25 + (n2 - .5) * .14);
+    if (sn > 0.002) { s.alb = mix(s.alb, vec3(.78, .82, .88), sn); s.rough = mix(s.rough, 0.6, sn); nrm = normalize(mix(nrm, N, sn * 0.75)); transl *= 1.0 - sn; s.ao = mix(s.ao, 1.0, sn * .7); }
+    // wet band at the waterline
+    float wet = smoothstep(0.42, 0.02, p.y + (n2 - .5) * .16); s.alb *= mix(1.0, 0.45, wet); s.rough = mix(s.rough, 0.18, wet * 0.9);
+    float cover = (1.0 - 0.45 * tr.x) * (1.0 - 0.75 * forest) * smoothstep(0.05, 0.5, p.y); weatherSurface(s.alb, s.rough, nrm, transl, p, N, 1.0 - 0.6 * rk, cover, U_noise);
+    // puddles collect in the flat, worn parts
+    if (u.weather.w > 0.05 && dist < 260.0) { float pn = texture(U_noise, xz / 6.1 + .2).x * .62 + texture(U_noise, xz / 2.2).w * .38 + 0.10 * ctrl.x - 0.35 * gm - s.h * 0.10; float pud = smoothstep(0.66 - 0.15 * u.weather.w, 0.70 - 0.15 * u.weather.w, pn) * smoothstep(0.972, 0.992, N.y) * (1.0 - u.weather.z) * smoothstep(0.1, 0.6, u.weather.w);
+        if (pud > 0.0) { vec2 rg = rainRipple(xz, u.camPos.w, u.weather.x) * smoothstep(22.0, 6.0, dist) * u.weather.x; s.alb = mix(s.alb, s.alb * .42, pud); s.rough = mix(s.rough, 0.05, pud); nrm = normalize(mix(nrm, normalize(vec3(-rg.x, 1, -rg.y)), pud)); transl *= 1.0 - pud; s.ao = mix(s.ao, 1.0, pud); } }
+    // footprints pressed into the snow
+    if (u.weather.z > 0.12 && distance(xz, u.player.xz) < 24.0) { float dent = 0.0; vec2 dg = vec2(0);
+        for (uint i = 0u; i < u.counts.y; i++) { vec2 d = xz - u.steps[i].xz; if (dot(d, d) > 0.09) continue; float a = u.steps[i].w, c = cos(a), sn2 = sin(a); vec2 q = vec2(d.x * c - d.y * sn2, d.x * sn2 + d.y * c) / vec2(0.062, 0.145); float r = length(q); float k = smoothstep(1.25, 0.8, r); dent = max(dent, k); dg += (d / 0.12) * smoothstep(.65, 1.0, r) * smoothstep(1.45, 1.05, r); }
+        float k = smoothstep(.12, .5, u.weather.z) * step(0.3, s.alb.b); s.alb *= 1.0 - 0.42 * dent * k; s.ao *= 1.0 - 0.35 * dent * k; nrm = normalize(nrm + vec3(dg.x, 0, dg.y) * 0.9 * k); }
+    GBuf o; o.albedo = vec4(sqrt(saturate(s.alb)), s.ao * (1.0 - 0.35 * under) * (1.0 - 0.35 * tr.x)); o.normal = octEnc(nrm); o.mat = vec4(s.rough, transl, 0, 0.5); o.motion = motionVec(in_.cur, in_.prev); return o;
+}
+void main() { writeGBuf(terrain_fs(receiveTerrOut())); }
+#pragma end

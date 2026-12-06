@@ -5,10 +5,6 @@ import type { WorldTextures } from '../world/world.js';
 
 // Clouds: one texel of every 4x4 block is computed per renewal in a small texture, then moved to its place in the big one
 const BAYER = [0, 10, 2, 8, 5, 15, 7, 13, 1, 11, 3, 9, 4, 14, 6, 12];
-const SCATTER = `#version 300 es
-precision highp float; precision highp int;
-uniform highp sampler2D U_s; uniform ivec2 U_cell; out vec4 o;
-void main() { ivec2 p = ivec2(gl_FragCoord.xy); if ((p & 3) != U_cell) discard; o = texelFetch(U_s, p >> 2, 0); }`;
 
 export class Sky {
   /** transmittance and multiple scattering lookup tables */
@@ -21,7 +17,7 @@ export class Sky {
 
   constructor(private readonly gpu: GPU, private readonly q: Quality) {
     for (const n of ['atm_transmittance', 'atm_multiscatter', 'atm_skyview', 'sky_sh', 'render_clouds']) gpu.program(n, { fs: n });
-    gpu.program('scatter', { raw: { fs: SCATTER, textures: [{ name: 's', kind: 'texture2d', samplers: [] }] } });
+    gpu.program('scatter', { fs: 'cloud_scatter' });
   }
   init() {
     const G = this.gpu, w = this.q.cloudWidth;

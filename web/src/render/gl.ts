@@ -1,5 +1,5 @@
-// Thin layer over WebGL 2: programs built from the translated Metal shaders, textures, full-screen passes
-import { shaders, layouts, type ShaderTexture } from '../../shaders.js';
+// Thin layer over WebGL 2: programs built from the shaders in src/shaders, textures, full-screen passes
+import { blockLayout, shader, type Defines, type ShaderTexture } from './shaders.js';
 import type { Nums } from '../math.js';
 
 /** The name of a WebGL constant, such as 'RGBA16F' or 'ARRAY_BUFFER' */
@@ -13,14 +13,11 @@ export type UniformType = '1f' | '2f' | '3f' | '4f' | '1i' | '2i' | '3i' | '4i' 
 export type Uniforms = Record<string, [UniformType, number | Nums]>;
 export type Attribs = [location: number, components: number, integer?: boolean][];
 export interface ProgramSpec {
-  /** names of translated shaders; a kernel needs only fs */
+  /** entry points in src/shaders; a kernel needs only fs */
   vs?: string; fs?: string;
   /** transform feedback outputs */
   feedback?: string[];
-  /** edits to the translated source, for light mode */
-  patch?: (src: string) => string; patchFs?: (src: string) => string;
-  /** hand-written sources and their textures */
-  raw?: { vs?: string; fs?: string; textures?: ShaderTexture[] };
+  defines?: Defines;
 }
 /** Extensions missing from TypeScript's DOM types */
 export interface EXT_clip_control { clipControlEXT(origin: number, depth: number): void; readonly LOWER_LEFT_EXT: number; readonly ZERO_TO_ONE_EXT: number }
@@ -32,19 +29,6 @@ const FULLSCREEN = `#version 300 es
 void main() { vec2 p = vec2((gl_VertexID << 1) & 2, gl_VertexID & 2); gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0); }`;
 const EMPTY = `#version 300 es
 precision mediump float; void main() {}`;
-const GLSL: Record<string, string> = { F4: 'vec4', float4: 'vec4', uint4: 'uvec4', float4x4: 'mat4' };
-
-// Many phones cannot filter 32-bit float textures. The terrain heights then blend four texels by hand
-const BILINEAR = `float bilinear_(highp sampler2D s, vec2 uv) {
-  ivec2 m = textureSize(s, 0) - 1; vec2 p = uv * vec2(m + 1) - 0.5, f = fract(p); ivec2 i = ivec2(floor(p)), a = clamp(i, ivec2(0), m), b = clamp(i + 1, ivec2(0), m);
-  return mix(mix(texelFetch(s, a, 0).x, texelFetch(s, ivec2(b.x, a.y), 0).x, f.x), mix(texelFetch(s, ivec2(a.x, b.y), 0).x, texelFetch(s, b, 0).x, f.x), f.y);
-}
-`;
-const byHand = (src: string) => {
-  const out = src.replace(/textureLod\((h|SH), (worldToUV\([\w.]+\)|vec2\(p\d\.x, p\d\.y\)), 0\.0\)\.x/g, 'bilinear_($1, $2)');
-  if (/textureLod\((h|SH), (worldToUV|vec2\(p\d)/.test(out)) throw new Error('height lookup changed: update the fallback');
-  return out === src ? src : out.replace(/(?=float (heightAt|heightBilinear|terrainSun)\()/, BILINEAR);
-};
 
 export class GPU {
   readonly g: WebGL2RenderingContext;
@@ -103,27 +87,17 @@ export class GPU {
   }
 
   // ---------------------------------------------------------------- programs
-  /** Source of a uniform block for hand-written passes */
-  static block(name: string, instance: string) {
-    return `layout(std140) uniform ${name}Block { ${layouts[name].map(([m, t, a]) => `${GLSL[t]} ${m}${a ? `[${a}]` : ''};`).join(' ')} } ${instance};`;
-  }
-  /** Starts compiling. vs / fs are names of translated shaders; a kernel needs only fs */
-  program(key: string, { vs, fs, feedback, patch, patchFs, raw }: ProgramSpec) {
-    const g = this.g, p = g.createProgram(), V = vs ? shaders[vs] : undefined, F = fs ? shaders[fs] : undefined;
-    if ((vs && !V) || (fs && !F)) throw new Error(`${key}: no shader ${vs && !V ? vs : fs}`);
-    const fix = (s: string) => this.clip ? s : s.replace('#version 300 es\n', '#version 300 es\n#define NO_CLIP_CONTROL\n');
-    let vsrc = raw?.vs ?? V?.src ?? FULLSCREEN;
-    if (patch) vsrc = patch(vsrc);
-    let fsrc = raw?.fs ?? F?.src ?? EMPTY;
-    if (patchFs) fsrc = patchFs(fsrc);
-    if (!this.linear) { vsrc = byHand(vsrc); fsrc = byHand(fsrc); }
-    const parts = ([[g.VERTEX_SHADER, fix(vsrc)], [g.FRAGMENT_SHADER, fsrc]] as const).map(([type, src]) => {
+  /** Starts compiling. vs / fs are entry points in src/shaders; a kernel needs only fs. Defines apply to both */
+  program(key: string, { vs, fs, feedback, defines = {} }: ProgramSpec) {
+    const g = this.g, p = g.createProgram(), all = { NO_CLIP_CONTROL: !this.clip, NO_FLOAT_FILTER: !this.linear, ...defines };
+    const V = vs ? shader(vs, all) : undefined, F = fs ? shader(fs, all) : undefined;
+    const parts = ([[g.VERTEX_SHADER, V?.src ?? FULLSCREEN], [g.FRAGMENT_SHADER, F?.src ?? EMPTY]] as const).map(([type, src]) => {
       const s = g.createShader(type); if (!s) throw new Error('WebGL context lost'); g.shaderSource(s, src); g.compileShader(s); g.attachShader(p, s); return s;
     });
     if (feedback) g.transformFeedbackVaryings(p, feedback, g.INTERLEAVED_ATTRIBS);
     g.linkProgram(p);
     const textures = new Map<string, ShaderTexture>();
-    for (const t of [...(V?.textures ?? []), ...(F?.textures ?? []), ...(raw?.textures ?? [])]) { const had = textures.get(t.name); textures.set(t.name, had?.samplers.length ? had : t); }
+    for (const t of [...(V?.textures ?? []), ...(F?.textures ?? [])]) if (!textures.get(t.name)?.sampler) textures.set(t.name, t);
     this.programs.set(key, { key, p, parts, textures: [...textures.values()], ready: false, loc: new Map(), units: [] });
   }
   async finish(onProgress?: (part: number) => void) {
@@ -150,8 +124,8 @@ export class GPU {
     let unit = 0; o.units = [];
     for (const t of o.textures) {
       const slot = (n: string, s: WebGLSampler) => { const l = g.getUniformLocation(o.p, n); if (l) { g.uniform1i(l, unit); o.units.push({ name: t.name, unit: unit++, sampler: s }); } };
-      slot('U_' + t.name, this.samplers[(t.samplers[0] ?? 'sNear') as keyof GPU['samplers']]);
-      if (t.kind === 'depth2d_array') slot(`U_${t.name}_c`, this.samplers.compare);
+      slot('U_' + t.name, this.samplers[(t.sampler ?? 'sNear') as keyof GPU['samplers']]);
+      if (t.depthArray) slot(`U_${t.name}_c`, this.samplers.compare);
     }
     o.ready = true;
   }
@@ -267,12 +241,11 @@ export const INSTANCE: Attribs = [[4, 4], [5, 4], [6, 4]];
 
 /** CPU copy of a std140 block that holds only 16-byte aligned members */
 export class Block {
-  readonly at: Record<string, number> = {};
+  readonly at: Record<string, number>;
   readonly f: Float32Array; readonly u: Uint32Array; readonly b: WebGLBuffer;
   constructor(readonly gpu: GPU, name: string, readonly unit: number) {
-    let o = 0;
-    for (const [m, t, a] of layouts[name]) { this.at[m] = o; o += (t === 'float4x4' ? 16 : 4) * (a ?? 1); }
-    this.f = new Float32Array(o); this.u = new Uint32Array(this.f.buffer); this.b = gpu.buffer('UNIFORM_BUFFER', this.f.byteLength, 'DYNAMIC_DRAW');
+    const { at, size } = blockLayout(name + 'Block'); this.at = at;
+    this.f = new Float32Array(size); this.u = new Uint32Array(this.f.buffer); this.b = gpu.buffer('UNIFORM_BUFFER', this.f.byteLength, 'DYNAMIC_DRAW');
   }
   set(m: string, v: Nums, index = 0) { this.f.set(v as ArrayLike<number>, this.at[m] + index * v.length); }
   setU(m: string, v: Nums) { this.u.set(v, this.at[m]); }

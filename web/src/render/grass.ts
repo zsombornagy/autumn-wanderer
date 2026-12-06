@@ -20,23 +20,6 @@ const RINGS: RingSpec[] = [
 /** Light mode: grass blades half as dense or less, wider and with fewer segments; pampas and lilies with fewer segments */
 const lighter = (x: RingSpec): RingSpec => x.kind ? { ...x, seg: 6 } : { ...x, s: x.s * 1.5, seg: Math.max(2, x.seg - (x.seg > 5 ? 2 : 1)) };
 
-/** Placement without camera, distance or snow. The snow limit of a blade travels in the fraction of b.w */
-const placeOnce = (src: string) => {
-  const out = src.replaceAll('u.weather.z', '0.0').replace('distance(xz, u.camPos.xz)', '1.0').replace('h2.w, 0.0);', 'h2.w, 0.499 * min(1.0, h2.x / max(m, 1e-4)));');
-  if (!out.includes('0.499') || out.includes('distance(xz') || !out.includes('float d = 1.0')) throw new Error('grass_cull changed: update the patch');
-  return out;
-};
-/** Fades with distance and buries blades in snow. Plants without height leave at once */
-const drawTile = (src: string) => {
-  const out = src.replace(/(layout\(location = 1\) )?in vec4 a1;/, (_, l?: string) => `${l ?? ''}in vec4 a1_; vec4 a1; uniform vec4 U_range; uniform float U_wide;`).replace('void main() {', `void main() {
-a1 = a1_; { float kind_ = floor(a1.w), snow_ = u.weather.z, d_ = distance(a0.xz, u.camPos.xz), f_ = 1.0 - smoothstep(U_range.y - U_range.w, U_range.y, d_);
-if (U_range.x > 0.0) f_ *= smoothstep(U_range.x, U_range.x + U_range.z, d_);
-if (kind_ < 0.5) f_ *= (a1.w / 0.499 > 1.0 - 0.82 * snow_) ? 0.0 : 1.0 - 0.42 * snow_; else if (kind_ > 1.5) f_ *= 1.0 - 0.8 * snow_;
-a1.x *= f_; a1.y *= U_wide; a1.w = kind_; if (a1.x < 0.02) { gl_Position = vec4(0.0, 0.0, -2.0, 1.0); return; } }`);
-  if (!out.includes('a1_;') || !out.includes('U_range.y')) throw new Error('grass_vs changed: update the patch');
-  return out;
-};
-
 /** Shuffles the plants of a tile, so that the first part of the buffer is a thinner version of the whole tile */
 function mixed(f: Float32Array) {
   const n = f.length / 8, out = new Float32Array(f.length), order = new Uint32Array(n); let seed = 1;
@@ -54,8 +37,8 @@ export class Grass {
   private job: { todo: Wanted[], n: number, fence: WebGLSync | null } | null = null;
   private readonly tf: WebGLTransformFeedback; private readonly out: WebGLBuffer; private cap = 0; private read: Float32Array | null = null;
   constructor(readonly gpu: GPU, q: Quality, readonly world: World) {
-    gpu.program('grass', { vs: 'grass_vs', fs: 'grass_fs', patch: drawTile }); gpu.program('plume', { vs: 'grass_vs', fs: 'plume_fs', patch: drawTile });
-    gpu.program('grassPlace', { vs: 'grass_cull', patch: placeOnce, feedback: ['tfA', 'tfB'] });
+    gpu.program('grass', { vs: 'grass_vs', fs: 'grass_fs' }); gpu.program('plume', { vs: 'grass_vs', fs: 'plume_fs' });
+    gpu.program('grassPlace', { vs: 'grass_place', feedback: ['tfA', 'tfB'] });
     this.density = q.grassDensity; this.tf = gpu.g.createTransformFeedback(); this.out = gpu.g.createBuffer();
     this.rings = (q.light ? RINGS.map(lighter) : RINGS).map((r, id) => { const cells = Math.round(r.tile / r.s); return { ...r, id, cells, size: cells * r.s, tiles: new Map() }; });
   }
@@ -80,7 +63,7 @@ export class Grass {
     if (n > this.cap) { this.cap = Math.max(n, BATCH); g.bindBuffer(g.ARRAY_BUFFER, this.out); g.bufferData(g.ARRAY_BUFFER, this.cap * 32, g.STREAM_READ); g.bindBuffer(g.ARRAY_BUFFER, null); }
     g.bindTransformFeedback(g.TRANSFORM_FEEDBACK, this.tf); g.bindBufferBase(g.TRANSFORM_FEEDBACK_BUFFER, 0, this.out); g.beginTransformFeedback(g.POINTS);
     for (const { r, i, j } of todo) {
-      G.uniforms({ outSize: ['3i', [r.cells, r.cells, 1]], 'r.grid': ['4f', [i * r.cells, j * r.cells, r.s, r.kind]], 'r.range': ['4f', [0, 1e9, 0, 1]], 'r.ids': ['4ui', [r.id, 0x7fffffff, 0, 0]] });
+      G.uniforms({ grid: ['4f', [i * r.cells, j * r.cells, r.s, r.kind]], cells: ['1i', r.cells], ring: ['1ui', r.id] });
       g.drawArrays(g.POINTS, 0, r.cells ** 2);
     }
     g.endTransformFeedback(); g.bindBufferBase(g.TRANSFORM_FEEDBACK_BUFFER, 0, null); g.bindTransformFeedback(g.TRANSFORM_FEEDBACK, null); g.disable(g.RASTERIZER_DISCARD);

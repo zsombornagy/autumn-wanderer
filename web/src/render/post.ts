@@ -10,8 +10,7 @@ export class Post {
   constructor(private readonly gpu: GPU) {
     for (const n of ['taa', 'dof', 'bloom_down', 'bloom_up', 'auto_exposure']) gpu.program(n, { fs: n });
     // the canvas is the only target whose first row is at the bottom
-    const upright = (s: string) => s.replace('gl_Position.y = -gl_Position.y;', '');
-    gpu.program('final', { vs: 'fs_vs', fs: 'final_fs', patch: upright }); gpu.program('debug', { vs: 'fs_vs', fs: 'debug_fs', patch: upright });
+    gpu.program('final', { vs: 'fs_vs', fs: 'final_fs' }); gpu.program('debug', { vs: 'fs_vs', fs: 'debug_fs' });
   }
   init() { this.exposure = [0, 1].map(() => this.gpu.tex('RGBA32F', 1, 1)); }
   /** Output size targets */

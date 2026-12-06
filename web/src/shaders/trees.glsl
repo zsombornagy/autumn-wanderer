@@ -1,0 +1,204 @@
+// ================================================================ trees
+vec3 treeSway(vec3 wp, vec3 base, float lh, float leaf, float t, sampler2D noise) {
+    vec2 w = windField(base.xz, t, noise); float ph = hash12(base.xz) * 6.28;
+    float k = sq(lh / 12.0) * 0.30; vec3 o = vec3(w.x, 0, w.y) * k * (1.0 + 0.35 * sin(t * 1.3 + ph));
+    if (leaf > 0.0) { vec3 q = wp * 1.7; vec2 w2 = windField(wp.xz, t, noise); float s = length(w2);
+        o += vec3(sin(t * 2.6 + q.x + q.z), sin(t * 3.3 + q.y * 1.3 + q.x) * 0.8, cos(t * 2.9 + q.z)) * 0.055 * s * leaf + vec3(w2.x, -0.15 * s, w2.y) * 0.10 * leaf; }
+    return o;
+}
+#pragma vertex tree_vs
+uniform sampler2D U_noise;  // sLinRep
+MeshOut tree_vs() {
+    uint vid = uint(gl_VertexID);
+    uint iid = uint(gl_InstanceID);
+    MeshVertex a = meshVertex(); Instance I = instance(); MeshOut o; float leaf = float(((a.mat & 0x10000u) != 0u) ? 1 : 0);
+    o.op = a.p * I.posScale.w; o.on = a.n; vec3 p = qrot(I.quat, o.op) + I.posScale.xyz;
+    o.wp = p + treeSway(p, I.posScale.xyz, o.op.y, leaf, u.camPos.w, U_noise); vec3 pp = p + treeSway(p, I.posScale.xyz, o.op.y, leaf, u.prevCamPos.w, U_noise);
+    o.n = qrot(I.quat, o.on); o.uv = a.uv; o.col = unpack4x8(a.color); if (leaf > 0.0) o.col.rgb *= I.tint.rgb; o.mat = a.mat; o.fade = I.tint.w; o.q = I.quat;
+    o.pos = u.viewProj * vec4(o.wp, 1); o.cur = u.viewProjNJ * vec4(o.wp, 1); o.prev = u.prevViewProjNJ * vec4(pp, 1); return o;
+}
+void main() { sendMeshOut(tree_vs()); }
+#pragma end
+#pragma fragment leaf_fs
+uniform sampler2D U_noise;  // sLinRep
+uniform sampler2DArray U_F0;  // sLinRep
+uniform sampler2DArray U_F1;  // sLinRep
+GBuf leaf_fs(MeshOut in_) {
+    if (smoothstep(0.9, 3.2, 1.0 / in_.pos.w) < ign(in_.pos.xy + 5.0, u.params.x)) discard;       // never block the camera
+    lodFade(in_.fade, in_.pos.xy); uint l = in_.mat & 0xffu; vec4 c = texture(U_F0, vec3(in_.uv, float(l))); if (c.a < 0.42) discard; vec4 n = texture(U_F1, vec3(in_.uv, float(l)));
+    vec3 N = normalize(in_.n); vec3 nts = vec3(n.xy * 2.0 - 1.0, 1); N = normalize(N + (perturb(N, in_.wp, in_.uv, normalize(nts)) - N) * 0.6);
+    vec3 alb = sq(c.rgb * 1.2) * in_.col.rgb; float rough = 0.55, tr = n.z * (l == 2u ? 0.45 : 0.95); weatherSurface(alb, rough, N, tr, in_.wp, normalize(in_.n), 0.45, 0.72, U_noise);
+    GBuf o; o.albedo = vec4(sqrt(saturate(alb)), n.w * in_.col.a); o.normal = octEnc(N); o.mat = vec4(rough, tr, 0, 0.35); o.motion = motionVec(in_.cur, in_.prev); return o;
+}
+void main() { writeGBuf(leaf_fs(receiveMeshOut())); }
+#pragma end
+
+// impostors -------------------------------------------------------
+struct BakeOut { vec4 a; vec4 n; };
+#pragma vertex bake_vs
+uniform mat4 U_vp;
+MeshOut bake_vs() {
+    uint vid = uint(gl_VertexID);
+    MeshVertex a = meshVertex(); MeshOut o; o.op = a.p; o.on = a.n; o.wp = o.op; o.n = o.on; o.uv = a.uv; o.col = unpack4x8(a.color); o.mat = a.mat; o.fade = 0.0; o.q = vec4(0, 0, 0, 1); o.pos = U_vp * vec4(o.op, 1); o.cur = o.prev = o.pos; return o;
+}
+void main() { sendMeshOut(bake_vs()); }
+#pragma end
+// BakeOut: the render targets
+#ifdef FRAGMENT_SHADER
+layout(location = 0) out vec4 BakeOut_a;
+layout(location = 1) out vec4 BakeOut_n;
+void writeBakeOut(BakeOut o) { BakeOut_a = o.a; BakeOut_n = o.n; }
+#endif
+#pragma fragment bake_fs
+uniform sampler2DArray U_C;  // sLinRep
+uniform sampler2DArray U_F0;  // sLinRep
+uniform sampler2DArray U_F1;  // sLinRep
+BakeOut bake_fs(MeshOut in_) {
+    uint l = in_.mat & 0xffu; vec3 alb; float ao = in_.col.a, leaf = 0.0;
+    if ((in_.mat & 0x10000u) != 0u) { vec4 c = texture(U_F0, vec3(in_.uv, float(l))); if (c.a < 0.4) discard; alb = sq(c.rgb * 1.2) * in_.col.rgb; ao *= texture(U_F1, vec3(in_.uv, float(l))).w; leaf = 1.0; } else alb = sq(texture(U_C, vec3(in_.uv, float(l))).rgb) * in_.col.rgb;
+    BakeOut o; o.a = vec4(sqrt(saturate(alb)), 1); o.n = vec4(octEnc(normalize(in_.n)) * 0.5 + 0.5, ao, leaf); return o;
+}
+void main() { writeBakeOut(bake_fs(receiveMeshOut())); }
+#pragma end
+struct ImpOut { vec4 pos; vec3 wp; vec2 uv0, uv1; vec4 cur, prev; vec4 q; vec3 tint; float blend; float fade; float tr; };
+// dims[variant]: x radius, y height, z atlas row, w leaf kind
+// ImpOut: from the vertex to the fragment shader
+VARYING vec3 ImpOut_wp;
+VARYING vec2 ImpOut_uv0;
+VARYING vec2 ImpOut_uv1;
+VARYING vec4 ImpOut_cur;
+VARYING vec4 ImpOut_prev;
+flat VARYING vec4 ImpOut_q;
+flat VARYING vec3 ImpOut_tint;
+flat VARYING float ImpOut_blend;
+flat VARYING float ImpOut_fade;
+flat VARYING float ImpOut_tr;
+#ifdef VERTEX_SHADER
+void sendImpOut(ImpOut o) { place(o.pos); ImpOut_wp = o.wp; ImpOut_uv0 = o.uv0; ImpOut_uv1 = o.uv1; ImpOut_cur = o.cur; ImpOut_prev = o.prev; ImpOut_q = o.q; ImpOut_tint = o.tint; ImpOut_blend = o.blend; ImpOut_fade = o.fade; ImpOut_tr = o.tr; }
+#else
+ImpOut receiveImpOut() { ImpOut o; o.pos = gl_FragCoord; o.wp = ImpOut_wp; o.uv0 = ImpOut_uv0; o.uv1 = ImpOut_uv1; o.cur = ImpOut_cur; o.prev = ImpOut_prev; o.q = ImpOut_q; o.tint = ImpOut_tint; o.blend = ImpOut_blend; o.fade = ImpOut_fade; o.tr = ImpOut_tr; return o; }
+#endif
+#pragma vertex imp_vs
+layout(location = 0) in vec4 a0;
+layout(location = 1) in vec4 a1;
+layout(location = 2) in vec4 a2;
+uniform vec4 U_dim;
+uniform float U_rows;
+uniform sampler2D U_noise;
+ImpOut imp_vs() {
+    uint vid = uint(gl_VertexID);
+    uint iid = uint(gl_InstanceID);
+    Instance I = Instance(a0, a1, a2); vec2 c = vec2((vid == 1u || vid == 2u || vid == 4u) ? 1 : -1, (vid == 2u || vid == 4u || vid == 5u) ? 1 : 0); if (vid == 3u) c = vec2(-1, 0); 
+    const vec2 q6[6] = vec2[6]( vec2(-1, 0), vec2(1, 0), vec2(1, 1), vec2(-1, 0), vec2(1, 1), vec2(-1, 1) ); c = q6[vid];
+    vec3 base = I.posScale.xyz; vec2 tc = normalize(u.camPos.xz - base.xz); vec3 right = vec3(tc.y, 0, -tc.x);
+    float s = max(U_dim.x * 2.0, U_dim.y); vec3 p = base + (right * c.x * s * 0.5 + vec3(0, c.y * s, 0)) * I.posScale.w;
+    p += vec3(u.wind.x, 0, u.wind.y) * 0.0;
+    vec3 lv = qrot(vec4(-I.quat.xyz, I.quat.w), vec3(tc.x, 0, tc.y)); float a = atan(lv.z, lv.x) / (2.0 * PI) * 8.0; a = a < 0.0 ? a + 8.0 : a; float f0 = floor(a); 
+    ImpOut o; vec2 uv = vec2(c.x * 0.5 + 0.5, 1.0 - c.y); uv = clamp(uv, 0.004, 0.996);
+    o.uv0 = vec2((fmod(f0, 8.0) + uv.x) / 8.0, (U_dim.z + uv.y) / U_rows); o.uv1 = vec2((fmod(f0 + 1.0, 8.0) + uv.x) / 8.0, (U_dim.z + uv.y) / U_rows); o.blend = smoothstep(0.3, 0.7, a - f0);
+    o.wp = p; o.q = I.quat; o.tint = I.tint.rgb; o.fade = I.tint.w; o.tr = U_dim.w == 2.0 ? 0.14 : 0.42;
+    o.pos = u.viewProj * vec4(p, 1); o.cur = u.viewProjNJ * vec4(p, 1); o.prev = u.prevViewProjNJ * vec4(p, 1); return o;
+}
+void main() { sendImpOut(imp_vs()); }
+#pragma end
+#pragma fragment imp_fs
+uniform sampler2D U_A;  // sLin
+uniform sampler2D U_B;  // sLin
+uniform sampler2D U_noise;  // sLinRep
+GBuf imp_fs(ImpOut in_) {
+    lodFade(in_.fade, in_.pos.xy); float d = ign(in_.pos.xy + 17.0, u.params.x); vec2 uv = d < in_.blend ? in_.uv1 : in_.uv0;
+    vec2 gx = dFdx(in_.uv0), gy = dFdy(in_.uv0);       // the per-pixel view switch breaks implicit derivatives
+    vec4 a = textureGrad(U_A, uv, gx, gy), n = textureGrad(U_B, uv, gx, gy); if (a.a < 0.36) discard; a.rgb /= a.a; n /= a.a;
+    vec3 alb = sq(a.rgb) * mix(vec3(1), in_.tint, saturate(n.w)) * mix(0.35, 1.0, n.z); vec3 N = qrot(in_.q, octDec(n.xy * 2.0 - 1.0));
+    float rough = .7, tr = in_.tr * saturate(n.w); weatherSurface(alb, rough, N, tr, in_.wp, N, 0.45, 0.72, U_noise);
+    GBuf o; o.albedo = vec4(sqrt(saturate(alb)), n.z); o.normal = octEnc(N); o.mat = vec4(rough, tr, 0, 0.2); o.motion = motionVec(in_.cur, in_.prev); return o;
+}
+void main() { writeGBuf(imp_fs(receiveImpOut())); }
+#pragma end
+
+// ================================================================ drifting leaves (pure function of time, no simulation state)
+struct PartOut { vec4 pos; vec2 uv; vec3 n; vec3 col; vec4 cur, prev; float lay; };
+vec3 leafPos(vec4 h, vec4 h2, float t, inout float spin) {
+    vec3 box = vec3(52, 15, 52); float k = 1.6 + 1.8 * h.w; vec3 p = h.xyz * box + vec3(u.leafOff.x * k, (-0.42 - 0.35 * h2.x) * t, u.leafOff.y * k); p += vec3(sin(t * (1.0 + h2.y) + h.x * 40.0), 0.4 * sin(t * 1.9 + h.y * 30.0), cos(t * (0.8 + h2.z) + h.z * 50.0)) * 0.75;
+    vec3 c = u.camPos.xyz + u.camFwd.xyz * 18.0 * vec3(1, 0, 1); c.y = u.camPos.y + 2.5; p = c + (fract((p - c) / box + 0.5) - 0.5) * box; spin = t * (1.5 + 3.0 * h2.w) + h.x * 20.0; return p;
+}
+// PartOut: from the vertex to the fragment shader
+VARYING vec2 PartOut_uv;
+VARYING vec3 PartOut_n;
+VARYING vec3 PartOut_col;
+VARYING vec4 PartOut_cur;
+VARYING vec4 PartOut_prev;
+flat VARYING float PartOut_lay;
+#ifdef VERTEX_SHADER
+void sendPartOut(PartOut o) { place(o.pos); PartOut_uv = o.uv; PartOut_n = o.n; PartOut_col = o.col; PartOut_cur = o.cur; PartOut_prev = o.prev; PartOut_lay = o.lay; }
+#else
+PartOut receivePartOut() { PartOut o; o.pos = gl_FragCoord; o.uv = PartOut_uv; o.n = PartOut_n; o.col = PartOut_col; o.cur = PartOut_cur; o.prev = PartOut_prev; o.lay = PartOut_lay; return o; }
+#endif
+#pragma vertex leaf_part_vs
+uniform sampler2D U_H;  // sLin
+PartOut leaf_part_vs() {
+    uint vid = uint(gl_VertexID);
+    uint iid = uint(gl_InstanceID);
+    vec4 h = hashCell(ivec2(iid, 3), 5u), h2 = hashCell(ivec2(iid, 9), 6u); float sp, sp1; vec3 c0 = leafPos(h, h2, u.camPos.w, sp); leafPos(h, h2, u.prevCamPos.w, sp1);
+    vec2 dl = (u.leafOff.xy - u.leafOff.zw) * (1.6 + 1.8 * h.w); vec3 c1 = c0 - vec3(dl.x, -0.42 * (u.camPos.w - u.prevCamPos.w), dl.y);
+    const vec2 q6[6] = vec2[6]( vec2(-1, -1), vec2(1, -1), vec2(1, 1), vec2(-1, -1), vec2(1, 1), vec2(-1, 1) ); vec2 q = q6[vid];
+    vec3 ax = normalize(h2.xyz * 2.0 - 1.0 + 1e-3); vec4 qt = vec4(ax * sin(sp * .5), cos(sp * .5)); float s = 0.034 + 0.022 * h2.w; if (c0.y < heightBilinear(U_H, c0.xz) + 0.02) s = 0.0;
+    vec3 o3 = qrot(qt, vec3(q.x, 0.18 * q.x * q.x, q.y)) * s; PartOut o; o.n = qrot(qt, vec3(0, 1, 0)); o.uv = q; o.lay = 0.0; o.col = mix(vec3(.58, .05, .015), vec3(.74, .40, .045), step(.55, h.w)) * (.7 + .5 * h2.x);
+    o.pos = u.viewProj * vec4(c0 + o3, 1); o.cur = u.viewProjNJ * vec4(c0 + o3, 1); o.prev = u.prevViewProjNJ * vec4(c1 + o3, 1); return o;
+}
+void main() { sendPartOut(leaf_part_vs()); }
+#pragma end
+#pragma fragment leaf_part_fs
+GBuf leaf_part_fs(PartOut in_) {
+    float v; if (leafShape(0u, in_.uv * vec2(.75, .62) + vec2(0, .5), 1.0, v) <= 0.0) discard;
+    GBuf o; o.albedo = vec4(sqrt(in_.col), 1); o.normal = octEnc(normalize(in_.n)); o.mat = vec4(.55, .9, 0, .3); o.motion = motionVec(in_.cur, in_.prev); return o;
+}
+void main() { writeGBuf(leaf_part_fs(receivePartOut())); }
+#pragma end
+
+// ================================================================ shadow casters
+struct ShOut { vec4 pos; vec2 uv; uint mat; };
+// ShOut: from the vertex to the fragment shader. Casters behind the light still cast: WebGL has no depth clamp
+VARYING vec2 ShOut_uv;
+flat VARYING uint ShOut_mat;
+#ifdef VERTEX_SHADER
+void sendShOut(ShOut o) { o.pos.z = clamp(o.pos.z, 0.0, 1.0); place(o.pos); ShOut_uv = o.uv; ShOut_mat = o.mat; }
+#else
+ShOut receiveShOut() { ShOut o; o.pos = gl_FragCoord; o.uv = ShOut_uv; o.mat = ShOut_mat; return o; }
+#endif
+#pragma vertex sh_mesh_vs
+uniform mat4 U_vp;
+ShOut sh_mesh_vs() {
+    uint vid = uint(gl_VertexID);
+    uint iid = uint(gl_InstanceID);
+    MeshVertex a = meshVertex(); Instance I = instance(); ShOut o; o.pos = U_vp * vec4(qrot(I.quat, a.p * I.posScale.w) + I.posScale.xyz, 1); o.uv = a.uv; o.mat = a.mat; return o; }
+void main() { sendShOut(sh_mesh_vs()); }
+#pragma end
+#pragma vertex sh_tree_vs
+uniform mat4 U_vp;
+uniform sampler2D U_noise;  // sLinRep
+ShOut sh_tree_vs() {
+    uint vid = uint(gl_VertexID);
+    uint iid = uint(gl_InstanceID);
+    MeshVertex a = meshVertex(); Instance I = instance(); ShOut o; vec3 lp = a.p * I.posScale.w, p = qrot(I.quat, lp) + I.posScale.xyz; p += treeSway(p, I.posScale.xyz, lp.y, float(((a.mat & 0x10000u) != 0u) ? 1 : 0), u.camPos.w, U_noise); o.pos = U_vp * vec4(p, 1); o.uv = a.uv; o.mat = a.mat; return o; }
+void main() { sendShOut(sh_tree_vs()); }
+#pragma end
+#pragma vertex sh_skin_vs
+uniform mat4 U_vp;
+ShOut sh_skin_vs() {
+    uint vid = uint(gl_VertexID);
+    MeshVertex a = meshVertex(); vec4 w = unpack4x8(skinWeights); w /= max(w.x + w.y + w.z + w.w, 1e-4); uvec4 b = (uvec4(skinBones) >> uvec4(0, 8, 16, 24)) & 255u; mat4 m = sk.bones[b.x] * w.x + sk.bones[b.y] * w.y + sk.bones[b.z] * w.z + sk.bones[b.w] * w.w;
+    ShOut o; o.pos = U_vp * (m * vec4(a.p, 1)); o.uv = vec2(0); o.mat = 0u; return o; }
+void main() { sendShOut(sh_skin_vs()); }
+#pragma end
+#pragma vertex sh_cape_vs
+uniform mat4 U_vp;
+ShOut sh_cape_vs() {
+    uint vid = uint(gl_VertexID); ShOut o; o.pos = U_vp * vec4(meshVertex().p, 1); o.uv = vec2(0); o.mat = 0u; return o; }
+void main() { sendShOut(sh_cape_vs()); }
+#pragma end
+#pragma fragment sh_leaf_fs
+uniform sampler2DArray U_F0;  // sLinRep
+void sh_leaf_fs(ShOut in_) { if (texture(U_F0, vec3(in_.uv, float(in_.mat & 0xffu))).a < 0.4) discard; }
+void main() { sh_leaf_fs(receiveShOut()); }
+#pragma end

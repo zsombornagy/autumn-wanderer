@@ -1,0 +1,272 @@
+// Shared by every program: sizes, the per-frame uniform block, and small helpers.
+// A program gets only the parts of the shader files its entry point uses (src/render/shaders.ts)
+
+#ifndef TERRAIN_GRID
+#define TERRAIN_GRID 32      // quads per side of a terrain tile (src/render/terrain.ts)
+#endif
+#define WORLD_SIZE 4096.0
+#define HEIGHT_RES 2048
+#define WATER_LEVEL 0.0
+#define MAX_LIGHTS 16
+#define MAX_BONES 24
+#define MAX_STEPS 48
+// the fog volume: its size depends on the device (src/quality.ts), the program that uses it defines it
+#ifndef FROXEL_W
+#define FROXEL_W 160
+#define FROXEL_H 96
+#define FROXEL_D 64
+#endif
+#ifndef FOG_GROUP
+#define FOG_GROUP 4      // slices written per draw: 4 or 8
+#endif
+#define FROXEL_FAR 420.0
+
+// material layers of the procedural texture arrays, and flags stored above the layer index (src/world/mesh.ts)
+#define MAT_SOIL 0u
+#define MAT_PATH 1u
+#define MAT_ROCK 2u
+#define MAT_SNOW 3u
+#define MAT_PEBBLE 4u
+#define MAT_BARK 5u
+#define MAT_WOOD 6u
+#define MAT_TILE 7u
+#define MAT_CLOTH 8u
+#define MAT_MASONRY 9u
+#define MAT_MOSS 10u
+#define MAT_STRAW 11u
+#define MAT_COUNT 12
+#define MATF_TRIPLANAR 0x100u
+#define MATF_MOSSY 0x200u
+#define MATF_EMISSIVE 0x400u
+#define MATF_METAL 0x800u
+#define MATF_SKIN 0x1000u
+
+// everything that changes once per frame (src/render/frame.ts)
+layout(std140) uniform FrameBlock {
+    mat4 viewProj;          // jittered
+    mat4 viewProjNJ;        // without jitter
+    mat4 prevViewProjNJ;
+    mat4 invViewProj;       // inverse of jittered
+    mat4 view;
+    mat4 cascadeVP[4];
+    vec4 cascadeSplit;      // far distance of every cascade
+    vec4 cascadeTexel;      // world size of one shadow texel
+    vec4 camPos;            // w = time
+    vec4 prevCamPos;        // w = previous time
+    vec4 camRight;          // xyz scaled by tan(fovx/2)
+    vec4 camUp;             // xyz scaled by tan(fovy/2)
+    vec4 camFwd;
+    vec4 sunDir;            // xyz towards the sun
+    vec4 sunColor;          // radiance at ground level
+    vec4 jitter;            // xy: ndc jitter
+    vec4 renderSize;        // w h 1/w 1/h
+    vec4 outSize;
+    vec4 wind;              // xy dir, z strength
+    vec4 player;            // xyz, w radius
+    vec4 prevPlayer;
+    vec4 params;            // x frame index, y near, z exposure compensation, w dt
+    vec4 post;              // x focus distance, y dof strength, z fog density, w debug view
+    vec4 lightPos[MAX_LIGHTS];   // w radius
+    vec4 lightCol[MAX_LIGHTS];
+    uvec4 counts;           // x lights, y footprints, z lightning is the key light
+    vec4 skySun;            // the real sun direction (sunDir is the key light: sun, moon or lightning). w night 0..1
+    vec4 moon;              // moon radiance above the atmosphere, w emissive scale
+    vec4 weather;           // x rain, y snowfall, z snow on the ground, w wetness
+    vec4 weather2;          // x overcast, y leaf drift scale
+    vec4 rainOff;           // integrated drop movement, so changing the wind never makes particles jump
+    vec4 snowOff;
+    vec4 leafOff;           // xy now, zw previous frame
+    vec4 flash;             // lightning: direction to the bolt, w brightness
+    vec4 flashCol;
+    vec4 steps[MAX_STEPS];  // footprints: xyz, w heading (negative scale marks the left foot)
+} u;
+// the wanderer's bones, this frame and the last
+layout(std140) uniform SkinBlock { mat4 bones[MAX_BONES]; mat4 prevBones[MAX_BONES]; } sk;
+
+// vertex data, as in src/world/mesh.ts: position, normal, uv, colour (rgba8), material; skinned meshes add four bone indices and weights (8 bits each)
+struct MeshVertex { vec3 p; vec3 n; vec2 uv; uint color; uint mat; };
+struct Instance { vec4 posScale; vec4 quat; vec4 tint; };      // tint.w: phase / lod fade
+
+// a mesh vertex is 40 bytes: position and normal x | normal yz and uv | color (rgba8) | material (layer, flags, part number)
+layout(location = 0) in vec4 vertexA;
+layout(location = 1) in vec4 vertexB;
+layout(location = 2) in uint vertexColor;
+layout(location = 3) in uint vertexMat;
+MeshVertex meshVertex() { return MeshVertex(vertexA.xyz, vec3(vertexA.w, vertexB.xy), vertexB.zw, vertexColor, vertexMat); }
+// skinned meshes add four bone numbers and four bone weights, a byte each
+layout(location = 4) in uint skinBones;
+layout(location = 5) in uint skinWeights;
+// drawn instanced: an Instance per copy
+layout(location = 4) in vec4 instancePosScale;
+layout(location = 5) in vec4 instanceQuat;
+layout(location = 6) in vec4 instanceTint;
+Instance instance() { return Instance(instancePosScale, instanceQuat, instanceTint); }
+
+// ---------------------------------------------------------------- between the stages
+// a struct passed from the vertex to the fragment shader is declared once, as varyings that are outputs in one stage and inputs in the other
+#ifdef VERTEX_SHADER
+#define VARYING out
+// clip space as in Metal: y points down in render targets (stored top row first), depth runs from 0 to 1 (EXT_clip_control)
+void place(vec4 p) {
+    gl_Position = vec4(p.x, -p.y, p.z, p.w);
+#ifdef NO_CLIP_CONTROL
+    gl_Position.z = 2.0 * gl_Position.z - gl_Position.w;
+#endif
+}
+#else
+#define VARYING in
+#endif
+
+// ---------------------------------------------------------------- what GLSL lacks
+float saturate(float x) { return clamp(x, 0.0, 1.0); }
+vec2 saturate(vec2 x) { return clamp(x, 0.0, 1.0); }
+vec3 saturate(vec3 x) { return clamp(x, 0.0, 1.0); }
+vec4 saturate(vec4 x) { return clamp(x, 0.0, 1.0); }
+// the remainder with the sign of a, as in C
+float fmod(float a, float b) { return a - b * trunc(a / b); }
+vec2 fmod(vec2 a, vec2 b) { return a - b * trunc(a / b); }
+vec3 fmod(vec3 a, vec3 b) { return a - b * trunc(a / b); }
+float length_squared(vec2 v) { return dot(v, v); }
+float length_squared(vec3 v) { return dot(v, v); }
+vec4 unpack4x8(uint v) { return vec4(v & 255u, (v >> 8) & 255u, (v >> 16) & 255u, v >> 24) / 255.0; }
+
+// ---------------------------------------------------------------- constants & helpers
+const float PI = 3.14159265359;
+
+float sq(float x) { return x * x; }
+vec3 sq(vec3 x) { return x * x; }
+float remap01(float x, float a, float b) { return saturate((x - a) / (b - a)); }
+float luma(vec3 c) { return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
+
+uint hashU(uint x) { x ^= x >> 16; x *= 0x7feb352du; x ^= x >> 15; x *= 0x846ca68bu; x ^= x >> 16; return x; }
+float hash11(float p) { p = fract(p * .1031); p *= p + 33.33; p *= p + p; return fract(p); }
+float hash12(vec2 p) { vec3 p3 = fract(vec3(p.xyx) * .1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
+vec2 hash22(vec2 p) { vec3 p3 = fract(vec3(p.xyx) * vec3(.1031, .1030, .0973)); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.xx + p3.yz) * p3.zy); }
+vec3 hash32(vec2 p) { vec3 p3 = fract(vec3(p.xyx) * vec3(.1031, .1030, .0973)); p3 += dot(p3, p3.yxz + 33.33); return fract((p3.xxy + p3.yzz) * p3.zyx); }
+vec3 hash33(vec3 p3) { p3 = fract(p3 * vec3(.1031, .1030, .0973)); p3 += dot(p3, p3.yxz + 33.33); return fract((p3.xxy + p3.yxx) * p3.zyx); }
+// integer-lattice hash: stable for exact cell coordinates
+vec4 hashCell(ivec2 c, uint seed) {
+    uint h = hashU(uint(c.x) * 73856093u ^ uint(c.y) * 19349663u ^ seed * 83492791u);
+    uint h2 = hashU(h + 0x9e3779b9u);
+    return vec4(h & 0xffffu, h >> 16, h2 & 0xffffu, h2 >> 16) / 65535.0;
+}
+float ign(vec2 px, float frame) {   // interleaved gradient noise, animated
+    px += 5.588238 * fmod(frame, 64.0);
+    return fract(52.9829189 * fract(dot(px, vec2(0.06711056, 0.00583715))));
+}
+
+// tileable value / gradient noise, p in lattice units, period per
+vec2 wrapc(vec2 c, vec2 per) { return c - per * floor(c / per); }
+// gradient at one lattice corner
+float gradAt(vec2 i, vec2 f, vec2 per, float seed) { vec2 c = wrapc(i, per) + seed * 17.13; float a = hash12(c) * 6.2831853; return dot(vec2(cos(a), sin(a)), f); }
+float gnoise(vec2 p, vec2 per, float seed) {
+    vec2 i = floor(p), f = fract(p);
+    vec2 u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
+    #define GRAD(o) gradAt(i + o, f - o, per, seed)
+    float a = GRAD(vec2(0,0)), b = GRAD(vec2(1,0)), c = GRAD(vec2(0,1)), d = GRAD(vec2(1,1));
+    #undef GRAD
+    return mix(mix(a, b, u.x), mix(c, d, u.x), u.y) * 1.4;
+}
+float tfbm(vec2 p, vec2 per, int oct, float seed) {
+    float s = 0.0, a = 0.5;
+    for (int i = 0; i < oct; i++) { s += a * gnoise(p, per, seed + float(i)); p *= 2.0; per *= 2.0; a *= 0.5; }
+    return s;
+}
+float tridge(vec2 p, vec2 per, int oct, float seed) {
+    float s = 0.0, a = 0.5, w = 1.0;
+    for (int i = 0; i < oct; i++) { float n = 1.0 - abs(gnoise(p, per, seed + float(i))) * 1.6; n = max(n, 0.0); n *= n; s += a * n * w; w = saturate(n * 1.5); p *= 2.0; per *= 2.0; a *= 0.5; }
+    return s;
+}
+// x: F1, y: F2, z: cell id hash
+vec3 worley(vec2 p, vec2 per, float seed, float jit) {
+    vec2 i = floor(p), f = fract(p);
+    vec3 r = vec3(9, 9, 0);
+    for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) {
+        vec2 o = vec2(x, y);
+        vec2 c = wrapc(i + o, per) + seed * 31.7;
+        vec2 h = 0.5 + (hash22(c) - 0.5) * jit;
+        float d = length(o + h - f);
+        if (d < r.x) { r.y = r.x; r.x = d; r.z = hash12(c + 7.7); } else if (d < r.y) r.y = d;
+    }
+    return r;
+}
+
+// octahedral normals
+vec2 octEnc(vec3 n) {
+    n /= abs(n.x) + abs(n.y) + abs(n.z);
+    vec2 e = n.xz;
+    if (n.y < 0.0) e = (1.0 - abs(n.zx)) * mix(vec2(-1), vec2(1), greaterThanEqual(n.xz, vec2(0)));
+    return e;
+}
+vec3 octDec(vec2 e) {
+    vec3 n = vec3(e.x, 1.0 - abs(e.x) - abs(e.y), e.y);
+    if (n.y < 0.0) n.xz = (1.0 - abs(e.yx)) * mix(vec2(-1), vec2(1), greaterThanEqual(e.xy, vec2(0)));
+    return normalize(n);
+}
+vec3 qrot(vec4 q, vec3 v) { return v + 2.0 * cross(q.xyz, cross(q.xyz, v) + q.w * v); }
+
+// ---------------------------------------------------------------- g-buffer
+struct GBuf {
+    vec4 albedo;   // sqrt encoded albedo, a = ambient occlusion
+    vec2 normal;
+    vec4 mat;   // r roughness, g translucency, b metalness/emissive selector, a spec scale
+    vec2 motion;   // uv(current) - uv(previous), no jitter
+};
+vec2 motionVec(vec4 cur, vec4 prev) {
+    vec2 a = cur.xy / cur.w, b = prev.xy / prev.w;
+    return (a - b) * vec2(0.5, -0.5);
+}
+float linDepth(float d) { return u.params.y / max(d, 1e-7); }
+vec3 worldFromDepth(vec2 uv, float d) {
+    vec4 p = u.invViewProj * vec4(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0, d, 1);
+    return p.xyz / p.w;
+}
+vec3 rayDir(vec2 uv) {
+    vec2 n = vec2(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0) - u.jitter.xy;
+    return normalize(u.camFwd.xyz + u.camRight.xyz * n.x + u.camUp.xyz * n.y);
+}
+
+// ---------------------------------------------------------------- terrain sampling
+vec2 worldToUV(vec2 xz) { return xz / WORLD_SIZE + 0.5; }
+// one bilinear sample of a single-channel float texture
+float floatTap(sampler2D s, vec2 uv) {
+#ifdef NO_FLOAT_FILTER
+    ivec2 m = textureSize(s, 0) - 1; vec2 p = uv * vec2(m + 1) - 0.5, f = fract(p); ivec2 i = ivec2(floor(p)), a = clamp(i, ivec2(0), m), b = clamp(i + 1, ivec2(0), m);
+    return mix(mix(texelFetch(s, a, 0).x, texelFetch(s, ivec2(b.x, a.y), 0).x, f.x), mix(texelFetch(s, ivec2(a.x, b.y), 0).x, texelFetch(s, b, 0).x, f.x), f.y);
+#else
+    return textureLod(s, uv, 0.0).x;
+#endif
+}
+float heightBilinear(sampler2D h, vec2 xz) { return floatTap(h, worldToUV(xz)); }
+// smooth cubic B-spline lookup (4 bilinear taps)
+float heightAt(sampler2D h, vec2 xz) {
+    vec2 res = vec2(float(HEIGHT_RES));
+    vec2 st = worldToUV(xz) * res - 0.5;
+    vec2 i = floor(st), f = st - i;
+    vec2 w0 = (1.0 - f) * (1.0 - f) * (1.0 - f) / 6.0, w1 = (4.0 - 6.0 * f * f + 3.0 * f * f * f) / 6.0;
+    vec2 w3 = f * f * f / 6.0, w2 = 1.0 - w0 - w1 - w3;
+    vec2 g0 = w0 + w1, g1 = w2 + w3;
+    vec2 p0 = (i - 0.5 + w1 / g0) / res, p1 = (i + 1.5 + w3 / g1) / res;
+    float a = floatTap(h, vec2(p0.x, p0.y)), b = floatTap(h, vec2(p1.x, p0.y));
+    float c = floatTap(h, vec2(p0.x, p1.y)), d = floatTap(h, vec2(p1.x, p1.y));
+    return g0.y * (g0.x * a + g1.x * b) + g1.y * (g0.x * c + g1.x * d);
+}
+vec3 terrainNormal(sampler2D h, vec2 xz, float e) {
+    float l = heightAt(h, xz - vec2(e, 0)), r = heightAt(h, xz + vec2(e, 0));
+    float d = heightAt(h, xz - vec2(0, e)), t = heightAt(h, xz + vec2(0, e));
+    return normalize(vec3(l - r, 2.0 * e, d - t));
+}
+
+// ---------------------------------------------------------------- wind
+// returns horizontal displacement direction * strength for a plant at xz
+vec2 windField(vec2 xz, float t, sampler2D noise) {
+    vec2 d = u.wind.xy;
+    vec2 perp = vec2(-d.y, d.x);
+    vec2 q = vec2(dot(xz, d), dot(xz, perp));
+    float gust = textureLod(noise, vec2(q.x - t * 7.5, q.y * 0.55) / 95.0, 0.0).x;
+    float small = textureLod(noise, vec2(q.x - t * 4.0, q.y) / 21.0, 0.0).w;
+    gust = smoothstep(0.32, 0.78, gust);
+    float s = (0.22 + 0.95 * gust + 0.35 * (small - 0.5)) * u.wind.z;
+    float side = (small - 0.5) * 0.7 * u.wind.z;
+    return d * s + perp * side;
+}

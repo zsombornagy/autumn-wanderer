@@ -13,15 +13,9 @@ python3 tools/serve.py      # then open http://localhost:8765
 
 ## How it relates to the Mac app
 
-- **Shaders** are written once, in `../Shaders/*.metal`. `tools/msl2glsl.py` translates them to GLSL. Compute kernels become full-screen passes, and grass placement becomes transform feedback, run once per tile of ground.
-- **The world** is generated in the browser at load time, by the same steps as the Mac app: the terrain on the GPU (the translated `gen_height_*` kernels), the path, trees, rocks, buildings and placements on the processor (ported from `../Sources/World.swift`, with the same random sequence), the character's body in a worker. Then textures, clouds, sky and tree impostors. It takes about two seconds on a laptop and matches the Mac's world within a few millimetres, apart from one ginkgo whose spot is decided by a rounding difference.
+- **Shaders** are GLSL, in `src/shaders/`, converted once from the Mac's Metal shaders. Each file holds shared code and entry points marked `#pragma kernel|vertex|fragment <name>` … `#pragma end`; `src/render/shaders.ts` gives each program the shared code it uses. Kernels (the Metal compute shaders) are full-screen passes, and grass placement is transform feedback, run once per tile of ground.
+- **The world** is generated in the browser at load time, by the same steps as the Mac app: the terrain on the GPU (the `gen_height_*` kernels), the path, trees, rocks, buildings and placements on the processor (ported from `../Sources/World.swift`, with the same random sequence), the character's body in a worker. Then textures, clouds, sky and tree impostors. It takes about two seconds on a laptop and matches the Mac's world within a few millimetres, apart from one ginkgo whose spot is decided by a rounding difference.
 - **The game code** (animation, cloth, camera, clock, weather, tour) is ported by hand from `../Sources` to `src/`. A change on one side has to be repeated on the other.
-
-Rebuild the translated shaders from the repository root after changing one:
-
-```sh
-(cd web && python3 tools/msl2glsl.py ../Shaders shaders.js)
-```
 
 ## Test page
 
@@ -56,6 +50,8 @@ src/game/             game.ts (controls, camera rig, tour, loading), hero.ts cap
 src/world/            world.ts (generation in order, ground, collision, textures), terrain.ts (heights, path), placement.ts (where everything goes),
                       nature.ts (trees, shrubs, rocks), buildings.ts (pagoda, gates, lanterns, steps, pier), mesh.ts (boxes, lathes, tubes),
                       simplify.ts (cheaper meshes)
+src/shaders/          the GLSL: common, worldgen, atmosphere, weather, terrain, grass, meshes, trees, lighting, water, post
 src/render/           renderer.ts (the frame, in order) and its parts: frame, sky, fog, shadows, terrain, scenery (trees, rocks, props, impostors),
-                      grass, character, effects (lightning, rain, snow), post (anti-aliasing, depth of field, bloom, exposure); gl.ts wraps WebGL
+                      grass, character, effects (lightning, rain, snow), post (anti-aliasing, depth of field, bloom, exposure); gl.ts wraps WebGL,
+                      shaders.ts assembles the programs
 ```

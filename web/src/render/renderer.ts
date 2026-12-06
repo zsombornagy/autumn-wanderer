@@ -48,7 +48,7 @@ export class Renderer {
     this.sky = new Sky(gpu, q); this.fog = new Fog(gpu, q); this.shadows = new Shadows(gpu, q); this.scenery = new Scenery(gpu, q, world);
     this.terrain = new Terrain(gpu, q, world); this.grass = new Grass(gpu, q, world); this.character = new Character(gpu, q, hero);
     this.effects = new Effects(gpu, world); this.post = new Post(gpu);
-    gpu.program('ssao', { fs: 'ssao' }); gpu.program('lighting', { fs: 'lighting' }); gpu.program('composite', { fs: 'composite', patchFs: this.fog.sized });
+    gpu.program('ssao', { fs: 'ssao' }); gpu.program('lighting', { fs: 'lighting' }); gpu.program('composite', { fs: 'composite', defines: this.fog.defines });
     gpu.program('water', { vs: 'water_vs', fs: 'water_fs' }); gpu.program('particles', { vs: 'leaf_part_vs', fs: 'leaf_part_fs' });
   }
   /** Call after the shaders are compiled and the world is generated. body: the wanderer's skinned mesh */
