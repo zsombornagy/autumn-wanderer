@@ -9,20 +9,18 @@ npm run check               # type check
 python3 tools/serve.py      # then open http://localhost:8765
 ```
 
-`.github/workflows/pages.yml` type-checks, builds and publishes this folder to GitHub Pages on every push to `main` that changes it. Any other static web host works too. The download is about 9 MB.
+`.github/workflows/pages.yml` type-checks, builds and publishes this folder to GitHub Pages on every push to `main` that changes it. Any other static web host works too. The download is under 1 MB (the code is about 110 KB compressed): the world is generated, not downloaded.
 
 ## How it relates to the Mac app
 
 - **Shaders** are written once, in `../Shaders/*.metal`. `tools/msl2glsl.py` translates them to GLSL. Compute kernels become full-screen passes, and grass placement becomes transform feedback, run once per tile of ground.
-- **The world** (terrain, models, placements, character mesh) is exported by the Mac app to `world.bin.gz`. Textures, clouds, sky and tree impostors are generated in the browser.
+- **The world** is generated in the browser at load time, by the same steps as the Mac app: the terrain on the GPU (the translated `gen_height_*` kernels), the path, trees, rocks, buildings and placements on the processor (ported from `../Sources/World.swift`, with the same random sequence), the character's body in a worker. Then textures, clouds, sky and tree impostors. It takes about two seconds on a laptop and matches the Mac's world within a few millimetres, apart from one ginkgo whose spot is decided by a rounding difference.
 - **The game code** (animation, cloth, camera, clock, weather, tour) is ported by hand from `../Sources` to `src/`. A change on one side has to be repeated on the other.
 
-Rebuild the generated files from the repository root after changing a shader or the world:
+Rebuild the translated shaders from the repository root after changing one:
 
 ```sh
 (cd web && python3 tools/msl2glsl.py ../Shaders shaders.js)
-./build.sh
-./build/AutumnWanderer.app/Contents/MacOS/AutumnWanderer --export-web web/world.bin && gzip -9 -f web/world.bin
 ```
 
 ## Test page
@@ -53,8 +51,11 @@ src/touch.ts          thumb stick, look and pinch
 src/quality.ts        everything that differs on phones
 src/kit.ts            what the test pages use
 src/math.ts           vectors, matrices, quaternions, noise
-src/game/             game.ts (controls, camera rig, tour, loading), hero.ts cape.ts (animation, cloth), environment.ts (clock, weather, lightning)
-src/world/            world.ts (ground, collision, generated textures), data.ts (world.bin), simplify.ts (cheaper meshes)
+src/game/             game.ts (controls, camera rig, tour, loading), hero.ts cape.ts (animation, cloth), environment.ts (clock, weather, lightning),
+                      body.ts body-worker.ts (the character's mesh, from distance fields)
+src/world/            world.ts (generation in order, ground, collision, textures), terrain.ts (heights, path), placement.ts (where everything goes),
+                      nature.ts (trees, shrubs, rocks), buildings.ts (pagoda, gates, lanterns, steps, pier), mesh.ts (boxes, lathes, tubes),
+                      simplify.ts (cheaper meshes)
 src/render/           renderer.ts (the frame, in order) and its parts: frame, sky, fog, shadows, terrain, scenery (trees, rocks, props, impostors),
                       grass, character, effects (lightning, rain, snow), post (anti-aliasing, depth of field, bloom, exposure); gl.ts wraps WebGL
 ```

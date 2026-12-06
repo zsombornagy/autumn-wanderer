@@ -1,16 +1,21 @@
-// The valley: exported terrain, models and placement, plus materials that are generated on the GPU at start-up
+// The valley, generated at start-up: the shape of the land (terrain.ts), trees, rocks and buildings (nature.ts, buildings.ts),
+// where they stand (placement.ts), and the textures they are painted with (Shaders/10_worldgen.metal)
 import { simplify } from './simplify.js';
 import { MESH, type GPU, type Tex } from '../render/gl.js';
-import { breathe, clamp, type Nums, type Vec3 } from '../math.js';
-import type { ModelMeta, WorldData } from './data.js';
+import { breathe, type Nums, type Vec3 } from '../math.js';
+import { RES, TERRAIN_KERNELS, heightAt, shapeTerrain } from './terrain.js';
+import { makeBroadleaf, makeCedar, makeRock, makeShrub, type Kind, type TreeModel } from './nature.js';
+import { makeLantern, makePagoda, makePier, makeStep, makeTorii } from './buildings.js';
+import { place } from './placement.js';
+import type { Mesh as Shape } from './mesh.js';
 import type { Quality } from '../quality.js';
 
-/** A mesh on the GPU. low and shadow are simplified versions, for distance and for shadow maps */
+/** A mesh on the GPU. low and shadow are simplified versions, for distance and for shadows */
 export interface Mesh { name: string; vao: WebGLVertexArrayObject; vb: WebGLBuffer; ib: WebGLBuffer; count: number; radius: number; low?: Mesh; shadow?: Mesh }
 /** Instances ready to copy, 12 floats each: position + scale, quaternion, tint + fade. extra: per-instance values that are not drawn */
 export interface Placed { n: number; inst: Float32Array; extra: Float32Array }
-/** A tree species: three levels of detail for wood and leaves, and where it grows */
-export interface Model extends ModelMeta { wood: Mesh[]; leaf: Mesh[]; trees: Placed }
+/** A tree species: three levels of detail for wood and leaves, its size, and where it grows */
+export interface Model { kind: Kind; w: number; h: number; wood: Mesh[]; leaf: Mesh[]; trees: Placed }
 export interface WorldTextures {
   height: Tex; ctrl: Tex; treeMap: Tex; noise2D: Tex; waves: Tex; normal: Tex; sunHeight: Tex; noise3D: Tex;
   matColor: Tex; matNormal: Tex; fol0: Tex; fol1: Tex;
@@ -18,30 +23,28 @@ export interface WorldTextures {
 /** Obstacles for the camera: a sphere [x, y, z, radius] or a cylinder [x, top, z, -radius] */
 type Obstacle = [number, number, number, number];
 
-export const SIZE = 4096, RES = 2048, MATERIALS = 12;
-const KERNELS = ['gen_noise2d', 'gen_waves', 'gen_cloud_noise', 'gen_normals', 'gen_material_color', 'gen_material_normal', 'gen_foliage', 'foliage_mip', 'gen_sun_height'];
+export const MATERIALS = 12;
+const KERNELS = [...TERRAIN_KERNELS, 'gen_noise2d', 'gen_waves', 'gen_cloud_noise', 'gen_material_color', 'gen_material_normal', 'gen_foliage', 'foliage_mip', 'gen_sun_height'];
 const cell = (x: number, z: number) => Math.floor(x / 8) * 100003 + Math.floor(z / 8);
+/** The species: five broadleaf trees (maples and ginkgos), three cedars, two shrubs */
+const species = (): TreeModel[] => [
+  makeBroadleaf(11, 0, 10, 1.15), makeBroadleaf(23, 0, 8, 1.3), makeBroadleaf(37, 0, 11.5, 1.05), makeBroadleaf(41, 1, 13, 0.92), makeBroadleaf(59, 1, 11, 1.0),
+  makeCedar(61, 21), makeCedar(73, 25), makeCedar(89, 17), makeShrub(98), makeShrub(99)];
+const ROCK_FLATNESS = [0.75, 0.6, 0.95, 0.5, 1.2, 0.7];
 
 export class World {
-  /** terrain heights, RES x RES */
-  readonly h: Float32Array;
-  readonly pier: Vec3; readonly pagoda: Vec3;
-  readonly path: Float32Array; readonly lights: Float32Array;
+  readonly pagoda: Vec3 = [-130, 46, -262];
+  /** set by generate(): terrain heights (RES x RES), the path (x, y, z, half width per point), lanterns (position, radius, colour) */
+  h: Float32Array = new Float32Array(RES * RES); path: Float32Array = new Float32Array(0); lights: Float32Array = new Float32Array(0); pier: Vec3 = [0, 0, 0];
   models: Model[] = []; rocks: { hi: Mesh, lo: Mesh, at: Placed }[] = []; props: { mesh: Mesh, at: Placed }[] = [];
-  /** set by generate() */
   tex!: WorldTextures;
   private readonly colGrid = new Map<number, Vec3[]>(); private readonly camGrid = new Map<number, Obstacle[]>();
-  constructor(readonly gpu: GPU, readonly q: Quality, readonly data: WorldData) {
-    this.h = data.height(); this.pier = data.meta.pier; this.pagoda = data.meta.pagoda;
-    this.path = data.floats('path'); this.lights = data.floats('lights');
-    for (const k of KERNELS) gpu.program(k, { fs: k });
-    this.#collision(); this.#models();
-  }
+  constructor(readonly gpu: GPU, readonly q: Quality) { for (const k of KERNELS) gpu.program(k, { fs: k }); }
 
   // ---------------------------------------------------------------- GPU resources
   /** low: also build simplified versions for distance and for shadows */
-  #mesh(name: string, low = false): Mesh {
-    const g = this.gpu.g, m = this.data.mesh(name), vao = g.createVertexArray();
+  #mesh(name: string, shape: Shape, low = false): Mesh {
+    const g = this.gpu.g, m = shape.build(), vao = g.createVertexArray();
     g.bindVertexArray(vao);
     const vb = this.gpu.buffer('ARRAY_BUFFER', m.vertices); this.gpu.attributes(vb, 40, MESH);
     const ib = this.gpu.buffer('ELEMENT_ARRAY_BUFFER', m.indices), out: Mesh = { name, vao, vb, ib, count: m.indices.length, radius: m.radius };
@@ -53,47 +56,46 @@ export class World {
     g.bindVertexArray(null); return out;
   }
   /** Instances are kept ready to copy: position + scale, quaternion, tint + fade */
-  #placed(name: string, comps: number): Placed {
-    const v = this.data.floats(name), n = v.length / comps, inst = new Float32Array(n * 12), extra = new Float32Array(n * Math.max(1, comps - 11));
+  #placed(v: number[], comps: number): Placed {
+    const n = v.length / comps, inst = new Float32Array(n * 12), extra = new Float32Array(n * Math.max(1, comps - 11));
     for (let i = 0; i < n; i++) {
       for (let k = 0; k < 11; k++) inst[i * 12 + k] = v[i * comps + k];
       for (let k = 11; k < comps; k++) extra[i * (comps - 11) + k - 11] = v[i * comps + k];
     }
     return { n, inst, extra };
   }
-  #models() {
-    const lod = (k: number, part: string) => [0, 1, 2].map(l => this.#mesh(`${part}${k}.${l}`));
-    this.models = this.data.meta.models.map((m, k) => ({ ...m, wood: lod(k, 'wood'), leaf: lod(k, 'leaf'), trees: this.#placed(`trees${k}`, 13) }));
-    this.rocks = [0, 1, 2, 3, 4, 5].map(k => ({ hi: this.#mesh(`rockHi${k}`), lo: this.#mesh(`rockLo${k}`), at: this.#placed(`rocks${k}`, 12) }));
-    this.props = this.data.meta.props.map((_, k) => ({ mesh: this.#mesh(`prop${k}`, true), at: this.#placed(`props${k}`, 11) }));
-  }
-  /** Call after the shaders are compiled */
-  async generate(onProgress?: (part: number) => void) {
-    const G = this.gpu, t: Partial<WorldTextures> = {}, tick = async (p: number) => { onProgress?.(p); await breathe(); };
-    const height = t.height = G.tex('R32F', RES, RES); G.upload(height, 'RED', 'FLOAT', this.h);
-    const ctrl = new Uint8Array(RES * RES * 4), tree = new Uint8Array(1024 * 1024 * 2);
-    for (const [k, n] of [[0, 'x'], [1, 'y'], [3, 'w']] as const) { const s = this.data.u8('ctrl.' + n); for (let i = 0; i < s.length; i++) ctrl[i * 4 + k] = s[i]; }
-    for (let k = 0; k < 2; k++) { const s = this.data.u8('tree.' + k); for (let i = 0; i < s.length; i++) tree[i * 2 + k] = s[i]; }
-    G.upload(t.ctrl = G.tex('RGBA8', RES, RES), 'RGBA', 'UNSIGNED_BYTE', ctrl);
-    G.upload(t.treeMap = G.tex('RG8', 1024, 1024), 'RG', 'UNSIGNED_BYTE', tree);
-    await tick(0.1);
+  /** Call after the shaders are compiled. sunDir: the terrain opens towards the evening sun */
+  async generate(sunDir: Vec3, onProgress?: (text: string, part: number) => void) {
+    const G = this.gpu, t: Partial<WorldTextures> = {}, tick = async (text: string, p: number) => { onProgress?.(text, p); await breathe(); };
+    await tick('Raising the valley', 0);
+    const land = shapeTerrain(G, sunDir, this.pagoda); this.h = land.h; this.path = land.path; t.height = land.height; t.normal = land.normal; t.ctrl = land.ctrl;
+    await tick('Growing trees', 0.1);
+    const kinds = species(), rocks = ROCK_FLATNESS.map((f, k) => [makeRock(100 + k * 7, 5, f), makeRock(100 + k * 7, 3, f)]);
+    const props = [makePagoda(), makeTorii(true), makeTorii(false), makeStep(), makeLantern(), makePier()];
+    await tick('Planting them', 0.15);
+    const at = place(this.h, this.path, kinds, this.pagoda);
+    this.pier = at.pier; this.lights = new Float32Array(at.lights); this.#collision(at.colliders, at.obstacles);
+    this.models = kinds.map((m, k) => ({ kind: m.kind, w: m.size[0], h: m.size[1], wood: m.wood.map((x, l) => this.#mesh(`wood${k}.${l}`, x)), leaf: m.leaf.map((x, l) => this.#mesh(`leaf${k}.${l}`, x)), trees: this.#placed(at.trees[k], 13) }));
+    this.rocks = rocks.map(([hi, lo], k) => ({ hi: this.#mesh(`rockHi${k}`, hi), lo: this.#mesh(`rockLo${k}`, lo), at: this.#placed(at.rocks[k], 12) }));
+    this.props = props.map((m, k) => ({ mesh: this.#mesh(`prop${k}`, m, true), at: this.#placed(at.props[k], 11) }));
+    G.upload(t.treeMap = G.tex('RG8', 1024, 1024), 'RG', 'UNSIGNED_BYTE', at.treeMap);
+    await tick('Painting stone, bark and leaves', 0.25);
 
     const noise2D = t.noise2D = G.tex('RGBA16F', 512, 512, { mips: 10 }); G.pass('gen_noise2d', noise2D); G.mipmaps(noise2D);
     const waves = t.waves = G.tex('RGBA16F', 512, 512, { mips: 10 }); G.pass('gen_waves', waves); G.mipmaps(waves);
-    G.pass('gen_normals', t.normal = G.tex('RG16F', RES, RES), { h: height });
     t.sunHeight = G.tex('R32F', 1024, 1024);
     const noise3D = t.noise3D = G.tex('RGBA8', 128, 128, { depth: 128 });
-    for (let z = 0; z < 128; z++) { G.pass('gen_cloud_noise', [noise3D, z]); if (z % 16 === 15) await tick(0.1 + 0.2 * z / 128); }
+    for (let z = 0; z < 128; z++) { G.pass('gen_cloud_noise', [noise3D, z]); if (z % 16 === 15) await tick('Painting stone, bark and leaves', 0.25 + 0.15 * z / 128); }
 
     const ms = this.q.materialSize, mm = { layers: MATERIALS, mips: this.q.materialMips }, matColor = t.matColor = G.tex('RGBA8', ms, ms, mm), matNormal = t.matNormal = G.tex('RGBA8', ms, ms, mm);
-    for (let l = 0; l < MATERIALS; l++) { G.pass('gen_material_color', [matColor, l], {}, { layer: ['1ui', l] }); await tick(0.3 + 0.3 * l / MATERIALS); }
-    for (let l = 0; l < MATERIALS; l++) { G.pass('gen_material_normal', [matNormal, l], { c: matColor }, { layer: ['1ui', l] }); await tick(0.6 + 0.3 * l / MATERIALS); }
+    for (let l = 0; l < MATERIALS; l++) { G.pass('gen_material_color', [matColor, l], {}, { layer: ['1ui', l] }); await tick('Painting stone, bark and leaves', 0.4 + 0.25 * l / MATERIALS); }
+    for (let l = 0; l < MATERIALS; l++) { G.pass('gen_material_normal', [matNormal, l], { c: matColor }, { layer: ['1ui', l] }); await tick('Painting stone, bark and leaves', 0.65 + 0.25 * l / MATERIALS); }
     G.mipmaps(matColor); G.mipmaps(matNormal);
 
     const fol0 = t.fol0 = G.tex('RGBA8', 1024, 1024, { layers: 4, mips: 8 }), fol1 = t.fol1 = G.tex('RGBA8', 1024, 1024, { layers: 4, mips: 8 });
-    for (let l = 0; l < 4; l++) { G.pass('gen_foliage', [[fol0, l], [fol1, l]], {}, { layer: ['1ui', l] }); await tick(0.9 + 0.02 * l); }
+    for (let l = 0; l < 4; l++) { G.pass('gen_foliage', [[fol0, l], [fol1, l]], {}, { layer: ['1ui', l] }); await tick('Painting stone, bark and leaves', 0.9 + 0.02 * l); }
     G.mipmaps(fol1); this.#foliageMips(fol0);
-    this.tex = t as WorldTextures; await tick(1);
+    this.tex = t as WorldTextures; await tick('Painting stone, bark and leaves', 1);
   }
   /** Coverage-preserving mip chain: every level reads the one above it, so the readable range is narrowed meanwhile */
   #foliageMips(x: Tex) {
@@ -104,18 +106,7 @@ export class World {
   updateSun(dir: Nums) { this.gpu.pass('gen_sun_height', this.tex.sunHeight, { h: this.tex.height }, { sun: ['4f', [dir[0], dir[1], dir[2], 0]] }); }
 
   // ---------------------------------------------------------------- height and collision
-  /** Same cubic B-spline as heightAt() in the shaders */
-  heightAt(x: number, z: number) {
-    const n = RES, sx = (x / SIZE + 0.5) * n - 0.5, sz = (z / SIZE + 0.5) * n - 0.5, ix = Math.floor(sx), iz = Math.floor(sz), fx = sx - ix, fz = sz - iz;
-    let r = 0;
-    for (let j = 0; j < 4; j++) {
-      const row = clamp(iz + j - 1, 0, n - 1) * n;
-      let s = 0;
-      for (let i = 0; i < 4; i++) s += spline(i, fx) * this.h[row + clamp(ix + i - 1, 0, n - 1)];
-      r += s * spline(j, fz);
-    }
-    return r;
-  }
+  heightAt(x: number, z: number) { return heightAt(this.h, x, z); }
   /** Walkable height: terrain, pier deck and pagoda terrace */
   ground(x: number, z: number) {
     let y = this.heightAt(x, z);
@@ -128,11 +119,10 @@ export class World {
   }
   /** Highest walkable surface within a hand's width, never below the water: what the camera has to stay above */
   floorNear(x: number, z: number) { const e = 0.22; return Math.max(this.ground(x, z), this.ground(x + e, z), this.ground(x - e, z), this.ground(x, z + e), this.ground(x, z - e), 0); }
-  #collision() {
+  #collision(c: number[], o: number[]) {
     const push = <T>(m: Map<number, T[]>, k: number, v: T) => { const a = m.get(k); if (a) a.push(v); else m.set(k, [v]); };
-    const c = this.data.floats('colliders'), o = this.data.floats('obstacles');
     for (let i = 0; i < c.length; i += 3) push(this.colGrid, cell(c[i], c[i + 1]), [c[i], c[i + 1], c[i + 2]]);
-    for (let i = 0; i < o.length; i += 4) {                      // spheres: xyz, radius. Cylinders: x, top, z, -radius
+    for (let i = 0; i < o.length; i += 4) {
       const v: Obstacle = [o[i], o[i + 1], o[i + 2], o[i + 3]], r = Math.abs(v[3]) + 0.5;
       for (let x = Math.floor((v[0] - r) / 8); x <= Math.floor((v[0] + r) / 8); x++)
         for (let z = Math.floor((v[2] - r) / 8); z <= Math.floor((v[2] + r) / 8); z++) push(this.camGrid, x * 100003 + z, v);
@@ -155,8 +145,4 @@ export class World {
         if (l < m && l > 1e-4) { p[0] = c[0] + dx / l * m; p[2] = c[1] + dz / l * m; }
       }
   }
-}
-function spline(i: number, f: number) {
-  const g = 1 - f;
-  return (i === 0 ? g * g * g : i === 1 ? 4 - 6 * f * f + 3 * f * f * f : i === 2 ? 4 - 6 * g * g + 3 * g * g * g : f * f * f) / 6;
 }

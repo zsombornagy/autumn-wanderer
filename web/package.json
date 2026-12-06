@@ -3,8 +3,8 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "esbuild src/main.ts src/kit.ts --bundle --outdir=js --format=esm --target=es2022 --sourcemap --log-level=warning",
-    "watch": "esbuild src/main.ts src/kit.ts --bundle --outdir=js --format=esm --target=es2022 --sourcemap --watch",
+    "build": "esbuild main=src/main.ts kit=src/kit.ts body-worker=src/game/body-worker.ts --bundle --outdir=js --format=esm --target=es2022 --sourcemap --log-level=warning",
+    "watch": "esbuild main=src/main.ts kit=src/kit.ts body-worker=src/game/body-worker.ts --bundle --outdir=js --format=esm --target=es2022 --sourcemap --watch",
     "check": "tsc --noEmit",
     "shaders": "python3 tools/msl2glsl.py ../Shaders shaders.js"
   },

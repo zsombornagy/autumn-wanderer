@@ -31,7 +31,7 @@ jobs:
       - run: |
           v="v/${GITHUB_SHA::7}"
           mkdir -p "site/$v"
-          cp web/index.html web/test.html web/bench.html web/world.bin.gz web/preview.jpg site/
+          cp web/index.html web/test.html web/bench.html web/preview.jpg site/
           cp -r web/js web/style.css "site/$v/"
           rm site/$v/js/*.map
           sed -i -e "s#\(src\|href\)=\"\(js/main.js\|style.css\)\"#\1=\"$v/\2\"#" -e "s#'\./js/#'./$v/js/#g" site/index.html site/test.html site/bench.html

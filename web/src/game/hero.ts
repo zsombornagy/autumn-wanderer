@@ -2,8 +2,8 @@
 // feet are planted by a gait function, legs and arms are solved with two-bone IK
 import { UP, add, clamp, cross, damp, dot, fromTo, len, lerp, mad, mix3, mul, norm, qchain, qmul, qrot, quat, sat, slerp, sstep, sub, transform, vnoise, wrapAngle, writeRigid } from '../math.js';
 import { Cape, type Capsule } from './cape.js';
+import { REST } from './body.js';
 import type { Environment } from './environment.js';
-import type { MeshData } from '../world/data.js';
 import type { World } from '../world/world.js';
 import type { Quat, Vec3 } from '../math.js';
 
@@ -13,9 +13,6 @@ interface Foot { p: Vec3; pitch: number; planted: number }
 export type Step = [number, number, number, number];
 
 const BONES = 24, MAX_STEPS = 48, TAU = 2 * Math.PI, X: Vec3 = [1, 0, 0], Z: Vec3 = [0, 0, 1];
-// pelvis, spine, chest, head, left leg, right leg, left arm, right arm
-const REST: Vec3[] = [[0, 0.98, 0], [0, 1.1, 0], [0, 1.28, 0], [0, 1.5, 0.005], [0.095, 0.94, 0], [0.105, 0.5, 0.012], [0.11, 0.085, 0], [-0.095, 0.94, 0], [-0.105, 0.5, 0.012], [-0.11, 0.085, 0],
-  [0.185, 1.425, 0], [0.265, 1.165, -0.01], [0.325, 0.93, 0.03], [-0.185, 1.425, 0], [-0.265, 1.165, -0.01], [-0.325, 0.93, 0.03]];
 const off = (a: number, b: number) => sub(REST[a], REST[b]), rx = (a: number) => quat(a, X), ry = (a: number) => quat(a, UP), rz = (a: number) => quat(a, Z);
 const THIGH = len(off(5, 4)), SHIN = len(off(6, 5));
 
@@ -36,7 +33,8 @@ export class Hero {
   pos: Vec3; slopeY: number;
   turn = 0; lastHeading = Math.PI; fade = 0; run = 0; accel = 0; lastSpeed = 0; gaze = 0; hatHold = 0; bow = 0; side = 0; planted = [false, false]; fresh = true;
 
-  constructor(readonly mesh: MeshData, readonly world: World, x: number, z: number, capeRate: number) { this.cape = new Cape(capeRate); this.pos = [x, world.ground(x, z), z]; this.slopeY = this.pos[1]; }
+  /** Put it in the world with teleport() once the ground exists */
+  constructor(readonly world: World, capeRate: number) { this.cape = new Cape(capeRate); this.pos = [0, 0, 0]; this.slopeY = 0; }
   teleport(x: number, z: number, heading: number) { this.pos = [x, this.world.ground(x, z), z]; this.slopeY = this.pos[1]; this.heading = this.lastHeading = heading; this.speed = 0; this.turn = 0; this.steps = []; this.fresh = true; }
 
   /** move: desired velocity [x, z]. lookYaw: where the player looks, the head follows */

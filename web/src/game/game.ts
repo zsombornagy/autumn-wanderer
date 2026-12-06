@@ -1,11 +1,11 @@
 // Input-independent game state: walking, clock, weather, camera and the cinematic tour
-import { add, breathe, clamp, damp, len, lerp, mad, norm, sat, sstep, sub, type Vec2, type Vec3 } from '../math.js';
-import { Environment, WEATHER } from './environment.js';
+import { add, clamp, damp, len, lerp, mad, norm, sat, sstep, sub, type Vec2, type Vec3 } from '../math.js';
+import { Environment, WEATHER, sunAt } from './environment.js';
 import { Hero } from './hero.js';
+import { buildBodyInBackground } from './body.js';
 import { GPU } from '../render/gl.js';
 import { Renderer, VIEWS } from '../render/renderer.js';
 import type { Camera } from '../render/frame.js';
-import { loadWorld } from '../world/data.js';
 import { World } from '../world/world.js';
 import { quality } from '../quality.js';
 /** One shot of the tour: length in seconds, where the wanderer starts, walking speed, time, weather, lightning [time, x, z], and the camera at local time 0..1 */
@@ -117,12 +117,12 @@ export class Game {
 }
 /** Builds everything. onProgress(text, 0..1) */
 export async function createGame(canvas: HTMLCanvasElement, onProgress: (text: string, part: number) => void, { light = false } = {}) {
-  const gpu = new GPU(canvas, { light }), q = quality(gpu), env = new Environment(), data = await loadWorld('./world.bin.gz', p => onProgress('Downloading the valley', p * 0.4));
-  onProgress('Planting trees', 0.42); await breathe();
-  const world = new World(gpu, q, data), hero = new Hero(data.mesh('hero', true), world, 0.6, 146, q.capeRate), renderer = new Renderer(gpu, q, world, env, hero);
-  await gpu.finish(p => onProgress('Compiling shaders', 0.45 + p * 0.3));
-  await world.generate(p => onProgress('Painting stone, bark and leaves', 0.75 + p * 0.23));
-  onProgress('Lighting the lanterns', 0.99); renderer.init();
+  const gpu = new GPU(canvas, { light }), q = quality(gpu), env = new Environment(), world = new World(gpu, q), hero = new Hero(world, q.capeRate), renderer = new Renderer(gpu, q, world, env, hero);
+  const body = buildBodyInBackground();
+  await gpu.finish(p => onProgress('Compiling shaders', p * 0.1));
+  await world.generate(sunAt(16.39), (text, p) => onProgress(text, 0.1 + p * 0.8));
+  onProgress('Dressing the wanderer', 0.95); renderer.init(await body);
+  onProgress('Lighting the lanterns', 0.99); hero.teleport(0.6, 146, Math.PI);
   return new Game(world, env, hero, renderer);
 }
 export { WEATHER };

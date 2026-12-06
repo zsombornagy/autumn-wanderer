@@ -72,14 +72,42 @@ export function vnoise(px: number, py: number, pz: number) {
   const b = lerp(lerp(hash3(x, y, z + 1), hash3(x + 1, y, z + 1), u), lerp(hash3(x, y + 1, z + 1), hash3(x + 1, y + 1, z + 1), u), v);
   return lerp(a, b, w) * 2 - 1;
 }
+/** Fractal value noise: o octaves */
+export function fbm(x: number, y: number, z: number, o: number) {
+  let s = 0, a = 0.5;
+  for (let k = 0; k < o; k++) { s += a * vnoise(x, y, z); x = x * 2.03 + 7.7; y = y * 2.03 + 7.7; z = z * 2.03 + 7.7; a *= 0.5; }
+  return s;
+}
+
+/** High 32 bits of the product of two unsigned 32-bit numbers */
+function mulHi(a: number, b: number) {
+  const a0 = a & 0xffff, a1 = a >>> 16, b0 = b & 0xffff, b1 = b >>> 16, m1 = a1 * b0, m2 = a0 * b1;
+  const mid = ((a0 * b0) >>> 16) + (m1 & 0xffff) + (m2 & 0xffff);
+  return (a1 * b1 + (m1 >>> 16) + (m2 >>> 16) + (mid >>> 16)) >>> 0;
+}
+/** SplitMix64, kept in two 32-bit halves: the same numbers as the Mac version had, so the valley comes out the same */
 export class RNG {
-  s: number;
-  constructor(seed: number) { this.s = seed >>> 0; }
-  f() {
-    this.s = (this.s + 0x6D2B79F5) >>> 0;
-    let t = this.s; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  private hi: number; private lo: number;
+  constructor(seed: number) {
+    // seed * 0x9E3779B97F4A7C15 + 0x1234567, as 64-bit integers (seeds are small and not negative)
+    const lo = Math.imul(seed, 0x7F4A7C15) >>> 0, hi = (mulHi(seed, 0x7F4A7C15) + Math.imul(seed, 0x9E3779B9)) >>> 0, l = lo + 0x1234567;
+    this.lo = l >>> 0; this.hi = (hi + (l > 0xffffffff ? 1 : 0)) >>> 0;
   }
+  /** The top 32 bits of the next 64-bit number */
+  next() {
+    let l = this.lo + 0x7F4A7C15; this.lo = l >>> 0; this.hi = (this.hi + 0x9E3779B9 + (l > 0xffffffff ? 1 : 0)) >>> 0;
+    let h = this.hi; l = this.lo;
+    // z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9
+    l = (l ^ ((l >>> 30) | (h << 2))) >>> 0; h = (h ^ (h >>> 30)) >>> 0;
+    [h, l] = [(mulHi(l, 0x1CE4E5B9) + Math.imul(l, 0xBF58476D) + Math.imul(h, 0x1CE4E5B9)) >>> 0, Math.imul(l, 0x1CE4E5B9) >>> 0];
+    // z = (z ^ (z >> 27)) * 0x94D049BB133111EB
+    l = (l ^ ((l >>> 27) | (h << 5))) >>> 0; h = (h ^ (h >>> 27)) >>> 0;
+    [h, l] = [(mulHi(l, 0x133111EB) + Math.imul(l, 0x94D049BB) + Math.imul(h, 0x133111EB)) >>> 0, Math.imul(l, 0x133111EB) >>> 0];
+    // z ^ (z >> 31): only the high half is needed
+    return (h ^ (h >>> 31)) >>> 0;
+  }
+  /** 0 <= f < 1, in steps of 2^-24 */
+  f() { return (this.next() >>> 8) / 16777216; }
   r(a: number, b: number) { return a + (b - a) * this.f(); }
   dir(): Vec3 { const z = this.r(-1, 1), a = this.r(0, 2 * Math.PI), s = Math.sqrt(Math.max(0, 1 - z * z)); return [Math.cos(a) * s, z, Math.sin(a) * s]; }
 }

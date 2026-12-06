@@ -16,6 +16,7 @@ import type { Environment } from '../game/environment.js';
 import type { Hero } from '../game/hero.js';
 import type { Quality } from '../quality.js';
 import type { World } from '../world/world.js';
+import type { MeshData } from '../world/mesh.js';
 
 export const VIEWS = ['final', 'albedo', 'normals', 'material', 'depth', 'motion', 'occlusion', 'lighting', 'fog', 'cascades', 'clouds', 'shadowmap', 'sky'];
 const MAX_LIGHTS = 16, MAX_STEPS = 48;
@@ -50,10 +51,11 @@ export class Renderer {
     gpu.program('ssao', { fs: 'ssao' }); gpu.program('lighting', { fs: 'lighting' }); gpu.program('composite', { fs: 'composite', patchFs: this.fog.sized });
     gpu.program('water', { vs: 'water_vs', fs: 'water_fs' }); gpu.program('particles', { vs: 'leaf_part_vs', fs: 'leaf_part_fs' });
   }
-  /** Call after the shaders are compiled and the world is generated */
-  init() {
+  /** Call after the shaders are compiled and the world is generated. body: the wanderer's skinned mesh */
+  init(body: MeshData) {
     this.U = new Block(this.gpu, 'Frame', 0);
-    for (const part of [this.sky, this.fog, this.shadows, this.terrain, this.character, this.effects, this.post, this.scenery]) part.init();
+    for (const part of [this.sky, this.fog, this.shadows, this.terrain, this.effects, this.post, this.scenery]) part.init();
+    this.character.init(body);
   }
   resize(w: number, h: number, scale: number) {
     const G = this.gpu, nw = Math.max(64, Math.floor(w * scale) & ~1), nh = Math.max(64, Math.floor(h * scale) & ~1);
