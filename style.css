@@ -37,6 +37,10 @@ body.touch #toast { top: 20vh; }
 body:not(.touch) #pad, body.touring #pad [data-key], body:not(.touring) #padWalk { display: none; }
 #stick { position: fixed; left: -56px; top: -56px; width: 112px; height: 112px; border: 1px solid rgb(244 236 224 / .4); border-radius: 50%; background: rgb(13 11 10 / .2); opacity: 0; transition: opacity .2s; pointer-events: none; }
 #stick.on { opacity: 1; }
+/* within reach of the right thumb, which also turns the camera */
+#jump { position: fixed; right: max(1.4rem, env(safe-area-inset-right)); bottom: max(1.6rem, env(safe-area-inset-bottom)); width: 76px; height: 76px; padding: 0; border-radius: 50%; font-size: .875rem; background: rgb(13 11 10 / .42); border-color: rgb(244 236 224 / .4); touch-action: none; -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent; }
+#jump:active { background: rgb(200 64 42 / .75); }
+body:not(.touch) #jump, body.touring #jump { display: none; }
 #stick i { position: absolute; left: 32px; top: 32px; width: 46px; height: 46px; border-radius: 50%; background: rgb(244 236 224 / .65); }
 @media (max-height: 480px) { #intro { gap: .7rem; padding-top: 1rem; } h1 { font-size: 2.6rem; } }
 @media (prefers-reduced-motion: reduce) { canvas, #intro, #toast { transition: none; } }

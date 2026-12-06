@@ -53,7 +53,7 @@ export class Cape {
   }
 
   /** caps: [ax, ay, az, bx, by, bz, radius] body capsules. chest: matrix at offset co */
-  step(dt: number, skin: Float32Array, co: number, caps: Capsule[], wind: Nums, time: number, ground: number) {
+  step(dt: number, skin: Float32Array, co: number, caps: Capsule[], wind: Nums, time: number, ground: number, gravity = 9.81) {
     const { p, q, last, rest, conI, conF } = this, xf = (k: number) => transform(skin, co, [rest[k], rest[k + 1], rest[k + 2]]), first = xf(0);
     if (!this.ready || Math.hypot(first[0] - p[0], first[1] - p[1], first[2] - p[2]) > 2) {          // start wide, outside the arms
       for (let i = 0; i < N; i++) { const k = 1 + 0.32 * sstep(0, 6, Math.floor(i / W)), o = i * 3; p.set(transform(skin, co, [rest[o] * k, rest[o + 1], rest[o + 2] * k]), o); }
@@ -75,7 +75,7 @@ export class Cape {
         let rx = wind[0] * gu - mx / h, ry = wind[1] * gu - my / h, rz = wind[2] * gu - mz / h; const lim = Math.min(1, top / Math.max(Math.sqrt(rx * rx + ry * ry + rz * rz), 1e-3)); rx *= lim; ry *= lim * 0.4; rz *= lim;
         const f = (rx * nx + ry * ny + rz * nz) * 1.55, hh = h * h;
         q[k] = x; q[k + 1] = y; q[k + 2] = z;
-        p[k] = x + mx * drag + (nx * f + rx * 0.18) * hh; p[k + 1] = y + my * drag + (ny * f + ry * 0.18 - 9.81) * hh; p[k + 2] = z + mz * drag + (nz * f + rz * 0.18) * hh;
+        p[k] = x + mx * drag + (nx * f + rx * 0.18) * hh; p[k + 1] = y + my * drag + (ny * f + ry * 0.18 - gravity) * hh; p[k + 2] = z + mz * drag + (nz * f + rz * 0.18) * hh;
       }
       const t = (s + 1) / sub;
       for (let k = 0; k < W * 3; k++) q[k] = p[k] = last[k] + (target[k] - last[k]) * t;

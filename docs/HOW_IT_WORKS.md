@@ -225,12 +225,13 @@ The mesh carries shapes only. Lapels, woven crosses, sash pattern, stitching, st
 ### Animation
 There are no keyframes. `src/game/hero.ts` computes the pose from speed, turning, acceleration and weather:
 
-- **Feet first.** A gait function gives each foot a path. While it is on the ground it moves back at exactly walking speed, so it does not slide. It follows the slope, rolls over the toe and swings through
+- **Feet first.** A gait function gives each foot a path. While it is on the ground it moves back at exactly walking speed, so it does not slide. It follows the slope, rolls over the toe and swings through. When running, the swing leg folds, heel towards the hip, before the knee drives forward
 - **Legs** are solved with two-bone inverse kinematics. The hip is lowered if a planted leg could not reach
 - **Pelvis and spine** vault over the standing leg when walking, sink when running, and twist against each other
 - **Arms** swing against the legs with a lagging forearm. The left hand rests on the sword
 - **Head** stays level and looks where the camera looks
 - **Reactions**: leaning into acceleration, turns and wind, bowing in rain, and holding the hat in a storm
+- **Jumping**: a short crouch, then a ballistic arc. Standing, the knees tuck at the top and the arms rise; running, the legs split into a leap and the arms swing against them. The feet reach for the ground before landing, and the legs absorb the impact in proportion to the fall speed. In the air the cape falls with the body
 
 ### Cape
 The cape is a 27 × 26 grid of points simulated with Verlet integration at 240 steps per second. It collides with capsules around body, legs, arms and swords, and wind pushes it according to its angle. A bicubic refinement to 79 × 76 vertices smooths the silhouette, and the shader adds the finest folds.

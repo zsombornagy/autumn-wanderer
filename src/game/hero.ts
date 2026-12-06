@@ -24,6 +24,8 @@ function ik(a: Vec3, target: Vec3, l1: number, l2: number, pole: Vec3): [joint: 
 }
 /** Length of one full cycle (two steps) */
 const stride = (v: number, run: number) => lerp(lerp(0.62, 1.5, sat(v / 1.75)), 3.35, run);
+/** Jumping: gravity (a little more than real, so that jumps feel quick), take-off speed standing and running, crouch before take-off */
+const GRAVITY = 17, LIFT = 4.7, LIFT_RUN = 4.4, CROUCH = 0.15, CROUCH_RUN = 0.04;
 
 export class Hero {
   heading = Math.PI; speed = 0; phase = 0; time = 0; steps: Step[] = [];
@@ -32,27 +34,33 @@ export class Hero {
   readonly cape: Cape;
   pos: Vec3; slopeY: number;
   turn = 0; lastHeading = Math.PI; fade = 0; run = 0; accel = 0; lastSpeed = 0; gaze = 0; hatHold = 0; bow = 0; side = 0; planted = [false, false]; fresh = true;
+  /** jump: time since the key (-1: none), in the air, vertical speed, airborne blend, crouch, landing impact, how much of a running leap, leading leg (1 left, -1 right) */
+  prep = -1; flying = false; vy = 0; air = 0; crouch = 0; impact = 0; leap = 0; lead = 1;
 
   /** Put it in the world with teleport() once the ground exists */
   constructor(readonly world: World, capeRate: number) { this.cape = new Cape(capeRate); this.pos = [0, 0, 0]; this.slopeY = 0; }
-  teleport(x: number, z: number, heading: number) { this.pos = [x, this.world.ground(x, z), z]; this.slopeY = this.pos[1]; this.heading = this.lastHeading = heading; this.speed = 0; this.turn = 0; this.steps = []; this.fresh = true; }
+  teleport(x: number, z: number, heading: number) { this.pos = [x, this.world.ground(x, z), z]; this.slopeY = this.pos[1]; this.heading = this.lastHeading = heading; this.speed = 0; this.turn = 0; this.steps = []; this.fresh = true; this.prep = -1; this.flying = false; this.vy = 0; this.air = 0; this.crouch = 0; this.impact = 0; }
+  jump() { if (!this.flying && this.prep < 0) this.prep = 0; }
 
   /** move: desired velocity [x, z]. lookYaw: where the player looks, the head follows */
   update(dt: number, move: [number, number], env: Environment, lookYaw: number | null) {
     const w = this.world, want = Math.hypot(move[0], move[1]); this.time += dt;
-    if (want > 0.05) this.heading += wrapAngle(Math.atan2(move[0], move[1]) - this.heading) * damp(lerp(8, 5.5, this.run), dt);
-    this.speed += (want - this.speed) * damp(want > this.speed ? 3.6 : 5.5, dt);
+    const grip = this.flying ? 0.12 : 1;                                     // in the air, steering and speed change only a little
+    if (want > 0.05) this.heading += wrapAngle(Math.atan2(move[0], move[1]) - this.heading) * damp(lerp(8, 5.5, this.run) * grip, dt);
+    this.speed += (want - this.speed) * damp((want > this.speed ? 3.6 : 5.5) * grip, dt);
     const old = this.pos, np = mad(old, [Math.sin(this.heading), 0, Math.cos(this.heading)], this.speed * dt); w.collide(np, 0.3);
     const gy = w.ground(np[0], np[2]), span = Math.max(Math.hypot(np[0] - old[0], np[2] - old[2]), 1e-4);
-    const deep = gy < -0.75 && gy < old[1], steep = (gy - old[1]) / span > 1.5 && gy - old[1] > 0.35, far = Math.hypot(np[0], np[2] + 60) > 620;
+    const deep = gy < -0.75 && gy < old[1], steep = this.flying ? gy > old[1] + 0.3 : (gy - old[1]) / span > 1.5 && gy - old[1] > 0.35, far = Math.hypot(np[0], np[2] + 60) > 620;
     if (deep || steep || far) { np[0] = old[0]; np[2] = old[2]; this.speed *= 0.5; }
-    const real = dt > 0 ? Math.hypot(np[0] - old[0], np[2] - old[2]) / dt : 0; this.slopeY += (gy - this.slopeY) * damp(14, dt); this.pos = [np[0], this.slopeY, np[2]];
+    const real = dt > 0 ? Math.hypot(np[0] - old[0], np[2] - old[2]) / dt : 0;
+    this.#jumpStep(dt, w.ground(np[0], np[2]));
+    if (!this.flying) this.slopeY += (gy - this.slopeY) * damp(14, dt); this.pos = [np[0], this.slopeY, np[2]];
     const dh = wrapAngle(this.heading - this.lastHeading); this.lastHeading = this.heading;
     if (dt > 0) { this.turn += (dh / dt - this.turn) * damp(6, dt); this.accel += ((this.speed - this.lastSpeed) / dt - this.accel) * damp(6, dt); } this.lastSpeed = this.speed;
 
     // turning on the spot makes the feet step too
     const v = Math.max(Math.min(real, this.speed + 0.5), Math.min(0.75, Math.abs(this.turn) * 0.22)); this.fade += (sstep(0.08, 0.85, v) - this.fade) * damp(8, dt); this.run = sstep(2.6, 4.6, v);
-    this.phase += v / stride(v, this.run) * dt; this.phase -= Math.floor(this.phase);
+    if (!this.flying) { this.phase += v / stride(v, this.run) * dt; this.phase -= Math.floor(this.phase); }
     // slow layers: gaze, reaction to the weather
     let lk = 0; if (lookYaw !== null) { lk = wrapAngle(Math.PI - lookYaw - this.heading); lk = Math.abs(lk) > 2.2 ? 0 : clamp(lk, -0.75, 0.75); } this.gaze += (lk - this.gaze) * damp(3, dt);
     const wx = env.now, wind = env.wind; this.hatHold += (sstep(1.8, 2.3, wx.wind) - this.hatHold) * damp(2.2, dt); this.bow += (Math.max(wx.rain * 0.16, wx.snow * 0.14) + sstep(1.6, 2.6, wx.wind) * 0.1 - this.bow) * damp(1.5, dt);
@@ -65,18 +73,41 @@ export class Hero {
     const caps = [cap(P(0, [0, 0.95, 0]), P(1, [0, 1.15, 0]), 0.178), cap(P(1, [0, 1.15, 0]), P(2, [0, 1.36, -0.01]), 0.17), cap(P(2, [-0.15, 1.402, -0.012]), P(2, [0.15, 1.402, -0.012]), 0.082),
       limb(4, 5, 0.168), limb(5, 6, 0.168), limb(7, 8, 0.168), limb(8, 9, 0.168), limb(10, 11, 0.102), limb(11, 12, 0.102), limb(13, 14, 0.102), limb(14, 15, 0.102),
       cap(P(0, [0.185, 1.045, 0.1]), P(0, [0.31, 0.64, -0.42]), 0.055), cap(P(0, [0.175, 1.075, 0.12]), P(0, [0.28, 0.82, -0.2]), 0.055)];
-    if (dt > 0) this.cape.step(Math.min(dt, 0.05), this.skin, 32, caps, wind, this.time, w.ground(this.pos[0], this.pos[2]));
+    if (dt > 0) this.cape.step(Math.min(dt, 0.05), this.skin, 32, caps, wind, this.time, w.ground(this.pos[0], this.pos[2]), this.flying ? GRAVITY : 9.81);      // in the air the cloth falls with the body
+  }
+
+  /** Crouch, take-off, flight and landing. slopeY is the height of the feet in the air */
+  #jumpStep(dt: number, gy: number) {
+    if (this.prep >= 0 && (this.prep += dt) >= lerp(CROUCH, CROUCH_RUN, this.run)) {
+      this.prep = -1; this.flying = true; this.leap = sstep(0.2, 0.8, this.run); this.vy = lerp(LIFT, LIFT_RUN, this.leap);
+      this.lead = this.planted[0] ? -1 : 1;                                                       // the foot on the ground pushes off, the other leads
+    }
+    if (this.flying) {
+      this.slopeY += this.vy * dt - GRAVITY * dt * dt / 2; this.vy -= GRAVITY * dt;
+      if (this.vy < 0 && this.slopeY <= gy) {
+        this.flying = false; this.impact = Math.max(this.impact, clamp(-this.vy / 7, 0.35, 1)); this.slopeY = gy;
+        this.phase = this.lead > 0 ? 0.02 : 0.52;                                                // a running landing goes on with the leading foot
+        const qH = ry(this.heading); for (const s of [1, -1]) this.steps.push([...add(this.pos, qrot(qH, [s * 0.1, 0, s === this.lead ? 0.12 : -0.1])), this.heading]);
+        while (this.steps.length > MAX_STEPS) this.steps.shift();
+      }
+    }
+    this.air += (+this.flying - this.air) * damp(16, dt);
+    this.impact *= Math.exp(-dt * 4.5);
+    const want = Math.max(this.prep >= 0 ? sstep(0, lerp(CROUCH, CROUCH_RUN, this.run), this.prep) * lerp(1, 0.35, this.run) : 0, this.impact * lerp(1, 0.6, this.leap));
+    this.crouch += (want - this.crouch) * damp(want > this.crouch || this.flying ? 30 : 9, dt);                    // the legs push off at once
   }
 
   /** Foot path in the body frame. During stance it moves back at exactly walking speed, so it never slides */
   #foot(ph0: number, s: number, v: number): Foot {
-    const { run, fade } = this, ph = ph0 - Math.floor(ph0), duty = lerp(0.61, 0.34, run), sl = stride(v, run) * duty, z0 = sl * lerp(0.42, 0.4, run), z1 = z0 - sl, strike = lerp(-0.34, -0.06, run), lift = lerp(0.92, 1.05, run);
+    const { run, fade } = this, ph = ph0 - Math.floor(ph0), duty = lerp(0.61, 0.36, run), sl = stride(v, run) * duty, z0 = sl * lerp(0.42, 0.3, run), z1 = z0 - sl, strike = lerp(-0.34, -0.12, run), lift = lerp(0.92, 1.1, run);
     let z: number, y = 0, pitch: number, pl = 1;
     if (ph < duty) { const t = ph / duty; z = lerp(z0, z1, t); pitch = strike * (1 - sstep(0, 0.16, t)) + lift * sstep(0.5, 1.02, t) ** 1.35; }
     else {
-      const t = (ph - duty) / (1 - duty), m = -sl / duty * (1 - duty) * 0.75, t2 = t * t, t3 = t2 * t; pl = 0;
-      z = (2 * t3 - 3 * t2 + 1) * z1 + (t3 - 2 * t2 + t) * m + (3 * t2 - 2 * t3) * z0 + (t3 - t2) * m;                        // leaves and meets the ground at matching speed
-      y = lerp(0.045, 0.22, run) * Math.max(0, Math.sin(Math.PI * t ** lerp(0.85, 0.75, run))) ** 1.2; pitch = lerp(lift + 0.25 * run * Math.sin(Math.PI * t), strike, sstep(0.08, 0.88, t));
+      // walking: a low arc. Running: the heel folds up behind first, then the knee drives forward and the shin opens out before landing
+      const t = (ph - duty) / (1 - duty), u = lerp(t, sstep(0.12, 1, t) ** 0.85, run), m = -sl / duty * (1 - duty) * lerp(0.75, 0.3, run), t2 = u * u, t3 = t2 * u; pl = 0;
+      z = (2 * t3 - 3 * t2 + 1) * z1 + (t3 - 2 * t2 + u) * m + (3 * t2 - 2 * t3) * z0 + (t3 - t2) * m;                        // leaves and meets the ground at matching speed
+      const walkY = 0.045 * Math.max(0, Math.sin(Math.PI * t ** 0.85)) ** 1.2, runY = 0.48 * Math.max(0, Math.sin(Math.PI * t ** 0.55)) ** 1.5 + 0.05 * Math.sin(Math.PI * t) * sstep(0.4, 0.7, t);
+      y = lerp(walkY, runY, run); pitch = lerp(lift + 0.6 * run * Math.sin(Math.PI * t ** 0.7), strike, sstep(lerp(0.08, 0.45, run), 0.92, t));
     }
     const w = lerp(0.105, lerp(0.078, 0.045, run), fade); return { p: [s * w, y * fade, z * fade + (1 - fade) * (s > 0 ? 0.055 : -0.045)], pitch: pitch * fade, planted: Math.max(pl, 1 - fade) };
   }
@@ -84,14 +115,22 @@ export class Hero {
   #pose(v: number, brace: number) {
     const { run, phase, time, turn, gaze, world: w, pos } = this, { sin, cos, max, min } = Math, qH = ry(this.heading), amp = this.fade, idle = 1 - amp, duty = lerp(0.61, 0.34, run);
     const breath = sin(time * 1.55) * lerp(1, 1.6, run), shift = sin(time * 0.42) * idle, fL = this.#foot(phase, 1, v), fR = this.#foot(phase + 0.5, -1, v);
-    const gnd = (p: Vec3, dz = 0) => { const q = add(pos, qrot(qH, [p[0], 0, p[2] + dz])); return clamp(w.ground(q[0], q[2]) - pos[1], -0.4, 0.4); }, gL = gnd(fL.p), gR = gnd(fR.p); fL.p[1] += gL; fR.p[1] += gR;
+    const { air, crouch, leap, lead } = this, ground = 1 - air;
+    const gnd = (p: Vec3, dz = 0) => { const q = add(pos, qrot(qH, [p[0], 0, p[2] + dz])); return clamp(w.ground(q[0], q[2]) - pos[1], -0.4, 0.4) * ground; }, gL = gnd(fL.p), gR = gnd(fR.p); fL.p[1] += gL; fR.p[1] += gR;
+    // in the air: knees tuck at the top of the arc and the feet reach for the ground before landing. A running leap splits the legs
+    const tuck = this.flying ? 1 - (this.vy / lerp(LIFT, LIFT_RUN, leap)) ** 2 : 0;
+    if (air > 0.001) for (const [f, s] of [[fL, 1], [fR, -1]] as const) {
+      const front = s === lead, standing: Foot = { p: [s * 0.1, 0.06 + 0.3 * tuck, 0.06 + 0.06 * tuck], pitch: 0.45 - 0.5 * tuck, planted: 0 };
+      const leaping: Foot = front ? { p: [s * 0.08, 0.16 + 0.12 * tuck, 0.58 - 0.12 * (1 - tuck)], pitch: -0.3, planted: 0 } : { p: [s * 0.08, 0.3 + 0.12 * tuck, -0.6], pitch: 1.1, planted: 0 };
+      const t = mix3(standing.p, leaping.p, leap); f.p = mix3(f.p, t, air); f.pitch = lerp(f.pitch, lerp(standing.pitch, leaping.pitch, leap), air); f.planted *= ground;
+    }
     [fL, fR].forEach((f, i) => {
       const pl = f.planted > 0.5 && amp > 0.4; if (pl && !this.planted[i]) { this.steps.push([...add(pos, qrot(qH, [f.p[0], f.p[1], f.p[2] - 0.02])), this.heading]); if (this.steps.length > MAX_STEPS) this.steps.shift(); } this.planted[i] = pl;
     });
     // pelvis: vaults over the planted leg when walking, drops into it when running
-    const mid = (phase - duty * 0.5) * 2 * TAU, bobW = 0.021 * cos(mid) - 0.034, bobR = -0.04 * cos(mid) - 0.052, side1 = cos((phase - duty * 0.5) * TAU);
-    const hip: Vec3 = [side1 * lerp(0.026, 0.012, run) * amp + shift * 0.028, 0.98 + lerp(bobW, bobR, run) * amp - idle * 0.012 + min(gL, gR) * 0.8 + (max(gL, gR) - min(gL, gR)) * 0.1 + breath * 0.0015, -0.01 * idle];
-    const lean = 0.015 + 0.035 * amp + 0.17 * run + clamp(this.accel * 0.03, -0.1, 0.16) + brace, roll = clamp(-turn * lerp(0.03, 0.06, run) * amp, -0.2, 0.2) - this.side;
+    const mid = (phase - duty * 0.5) * 2 * TAU, bobW = 0.021 * cos(mid) - 0.034, bobR = -0.05 * cos(mid) - 0.06, side1 = cos((phase - duty * 0.5) * TAU);
+    const hip: Vec3 = [side1 * lerp(0.026, 0.012, run) * amp * ground + shift * 0.028, 0.98 - crouch * 0.24 + lerp(bobW, bobR, run) * amp * ground - idle * 0.012 + min(gL, gR) * 0.8 + (max(gL, gR) - min(gL, gR)) * 0.1 + breath * 0.0015, -0.01 * idle];
+    const lean = 0.015 + 0.035 * amp + 0.22 * run + clamp(this.accel * 0.03, -0.1, 0.16) * ground + brace + crouch * lerp(0.3, 0.12, run) + air * lerp(0.12 * tuck, 0.08, leap), roll = clamp(-turn * lerp(0.03, 0.06, run) * amp, -0.2, 0.2) - this.side;
     const tw = cos(phase * TAU) * lerp(0.11, 0.17, run) * amp, list = side1 * lerp(0.05, 0.035, run) * amp + shift * 0.045;
     const qP = qchain(ry(-tw), rx(lean * 0.35 + 0.03 * run), rz(roll * 0.4 + list)), qS = qchain(ry(-tw * 0.2), rx(lean * 0.75), rz(roll * 0.8 - list * 0.4));
     const qC = qchain(ry(tw * 1.05 + gaze * 0.18), rx(lean * 1.05 - 0.02 + breath * 0.009 + 0.012 * cos(mid) * amp), rz(roll - list * 0.7));
@@ -111,14 +150,16 @@ export class Hero {
     for (const [t, a, s] of [[4, aL, 1], [7, aR, -1]] as const) { P[t] = child(t, 0, qP); const [k, e] = ik(P[t], a[0], THIGH, SHIN, [s * (0.1 + 0.1 * idle), 0.1, 1]); P[t + 1] = k; P[t + 2] = e; Q[t] = aim(t, t + 1, P[t], k); Q[t + 1] = aim(t + 1, t + 2, k, e); Q[t + 2] = a[1]; }
     // arms: pendulum swing against the legs, the forearm lags behind. Then goals: left hand on the sword, right hand on the hat in a storm
     for (const [u, s] of [[10, 1], [13, -1]] as const) {
-      const ph = phase * TAU + (s > 0 ? Math.PI : 0), sw = cos(ph), lag = cos(ph - 0.55), swing = sw * lerp(0.4, 0.8, run) * amp + lerp(0.04, -0.12, run) + breath * 0.008 * idle, el = lerp(0.16 + 0.1 * amp, 1.5, run) + lerp(0.2, 0.28, run) * lag * amp;
+      const ph = phase * TAU + (s > 0 ? Math.PI : 0), sw = cos(ph), lag = cos(ph - 0.55), swingG = sw * lerp(0.4, 0.8, run) * amp + lerp(0.04, -0.12, run) + breath * 0.008 * idle - crouch * 0.9 * (1 - air);
+      // in the air: both arms come up from a standing jump, a leap swings them against the legs
+      const swingA = lerp(1.15 - 0.35 * tuck, s === lead ? -0.7 : 1.0, leap), swing = lerp(swingG, swingA, air), el = lerp(lerp(0.16 + 0.1 * amp, 1.5, run) + lerp(0.2, 0.28, run) * lag * amp, lerp(0.5, 1.1, leap), air);
       const qu = qchain(qC, rx(-swing), rz(s * (-0.06 + 0.1 * run))), qf = qchain(qu, rx(-max(0.08, el)), rz(-s * (0.1 + 0.4 * run)));
       P[u] = child(u, 2, qC); P[u][1] += 0.004 * breath * idle; P[u + 1] = child(u + 1, u, qu); P[u + 2] = child(u + 2, u + 1, qf); Q[u] = qu; Q[u + 1] = qf; Q[u + 2] = qmul(qf, rx(-0.06 * lag * amp));
       const down = norm(off(u + 2, u + 1)), reach = (target: Vec3, hand: Quat, pole: Vec3, k: number) => {
         if (k < 0.001) return;
         const [j, e] = ik(P[u], mix3(P[u + 2], target, k), len(off(u + 1, u)), len(off(u + 2, u + 1)), mix3(sub(P[u + 1], P[u]), pole, k)); P[u + 1] = j; P[u + 2] = e; Q[u] = aim(u, u + 1, P[u], j); Q[u + 1] = aim(u + 1, u + 2, j, e); Q[u + 2] = slerp(Q[u + 2], hand, k);
       };
-      if (s > 0) reach(add(P[0], qrot(qP, sub([0.205, 1.135, 0.085], REST[0]))), qmul(qP, fromTo(down, norm([-0.22, -0.62, 0.62]))), qrot(qC, [0.3, -0.75, -0.6]), sstep(0.75, 0.15, run) * 0.96);
+      if (s > 0) reach(add(P[0], qrot(qP, sub([0.205, 1.135, 0.085], REST[0]))), qmul(qP, fromTo(down, norm([-0.22, -0.62, 0.62]))), qrot(qC, [0.3, -0.75, -0.6]), sstep(0.75, 0.15, run) * 0.96 * (1 - air) * (1 - crouch * 0.6));
       else reach(add(P[3], qrot(qN, sub([-0.205, 1.605, 0.185], REST[3]))), qmul(qN, fromTo(down, norm([0.1, 0.8, 0.4]))), qrot(qC, [-0.75, -0.75, 0.35]), this.hatHold * (1 - 0.75 * run));
     }
     for (let b = 0; b < 16; b++) writeRigid(this.skin, b * 16, qmul(qH, Q[b]), add(pos, qrot(qH, P[b])), REST[b]);

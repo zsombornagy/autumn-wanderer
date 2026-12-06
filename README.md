@@ -23,6 +23,7 @@ Video: [media/tour.mp4](media/tour.mp4), the cinematic tour.
 |---|---|
 | Click / Esc | capture the mouse / open the menu |
 | WASD or arrows, Shift | walk, run |
+| Space | jump |
 | Mouse, scroll | look, zoom |
 | Q and E | move the clock: tap for ten minutes, hold to run |
 | T, N | next time of day, night on/off |
@@ -32,7 +33,7 @@ Video: [media/tour.mp4](media/tour.mp4), the cinematic tour.
 | C | cinematic tour |
 | F, H | fullscreen, hide the text |
 
-On a phone or tablet, the left side of the screen is a thumb stick, the right side turns the camera, and two fingers there zoom.
+On a phone or tablet, the left side of the screen is a thumb stick, the right side turns the camera, two fingers there zoom, and the round button jumps.
 
 ## How it works
 
@@ -46,7 +47,7 @@ TypeScript drives WebGL 2 directly. There are no libraries at run time: TypeScri
 
 **Character**
 - Body and clothes modelled as signed distance fields, meshed with surface nets and skinned automatically
-- Procedural full-body animation with leg and arm IK: walking, running, turning, and reactions to wind and rain
+- Procedural full-body animation with leg and arm IK: walking, running, jumping, turning, and reactions to wind and rain
 - Garment patterns, stitching and wrinkles painted per pixel
 - Verlet cloth cape that collides with the body and reacts to the wind
 
@@ -89,6 +90,7 @@ Touch devices (all the settings are in `src/quality.ts`) get fewer and wider gra
 - `test.html?cam=3,2,150,0,-3` fixed camera: x, height above ground, z, yaw, pitch
 - `test.html?walk=1.75&follow=10,-4,4&weather=rain&time=15` walking, with the camera at yaw, pitch, distance
 - `test.html?tour=33&frames=200` a moment of the tour
+- `&press=jump@60` a key at a frame, `&orbit=90,4.2` the camera at an angle and distance from the wanderer, `&strip=16,3` a filmstrip of 16 pictures 3 frames apart, `&trace=crouch,vy` values of the wanderer per picture
 - `&view=normals` a rendering pass, `&profile` time per pass, `&light` the phone quality
 - `&noclip`, `&nolinear`, `&mrt4` the paths for devices without `EXT_clip_control`, without float texture filtering, or with only four draw buffers
 

@@ -79,6 +79,7 @@ export class Game {
     if (k === 'l') { const a = this.rig.yaw + 0.18, p = this.camera.pos; this.strike(p[0] + Math.sin(a) * 230, p[2] - Math.cos(a) * 230); }
     if (k === 'v') { r.debugView = (r.debugView + 1) % VIEWS.length; say('View: ' + VIEWS[r.debugView]); }
     if (k === 'c') this.tour(!this.touring);
+    if (k === 'jump' && !this.touring) this.hero.jump();
   }
   tour(on: boolean) {
     if (on === this.touring) return; this.touring = on; this.tourT = 0; this.shot = -1;

@@ -7,17 +7,17 @@ const $ = <T extends HTMLElement = HTMLElement>(id: string) => { const e = docum
 const canvas = $<HTMLCanvasElement>('view'), phone = matchMedia('(pointer: coarse)').matches;
 const SCALES = [0.34, 0.42, 0.5, 0.6, 0.72, 0.85, 1];
 const KEYS: Record<string, string> = { KeyW: 'w', ArrowUp: 'w', KeyS: 's', ArrowDown: 's', KeyA: 'a', ArrowLeft: 'a', KeyD: 'd', ArrowRight: 'd', ShiftLeft: 'shift', ShiftRight: 'shift',
-  KeyQ: 'q', KeyE: 'e', BracketLeft: 'q', BracketRight: 'e', KeyT: 't', KeyN: 'n', KeyR: 'r', KeyL: 'l', KeyV: 'v', KeyC: 'c', KeyF: 'f', KeyH: 'h' };       // by position, so any layout works
+  KeyQ: 'q', KeyE: 'e', BracketLeft: 'q', BracketRight: 'e', KeyT: 't', KeyN: 'n', KeyR: 'r', KeyL: 'l', KeyV: 'v', KeyC: 'c', KeyF: 'f', KeyH: 'h', Space: 'jump' };       // by position, so any layout works
 // the published site keeps the code in v/<commit>/, so a page never mixes old and new files
 const VERSION = import.meta.url.match(/\/v\/(\w+)\//)?.[1] ?? 'dev';
 let game: Game | null = null, touch = phone, letGo = () => {}, menu = true, showText = true, toastTimer = 0;
 
 function progress(text: string, p: number) { $('step').textContent = text; ($('bar').firstElementChild as HTMLElement).style.width = `${Math.round(p * 100)}%`; }
-function fail(message: string) { $('loading').textContent = message; canvas.classList.remove('on'); $('intro').classList.remove('off'); $('actions').hidden = true; $('pad').hidden = true; document.body.classList.remove('ready'); $('loading').hidden = false; }
+function fail(message: string) { $('loading').textContent = message; canvas.classList.remove('on'); $('intro').classList.remove('off'); $('actions').hidden = true; $('pad').hidden = true; $('jump').hidden = true; document.body.classList.remove('ready'); $('loading').hidden = false; }
 function toast(text: string) { if (!showText) return; const t = $('toast'); t.textContent = text; t.classList.add('on'); clearTimeout(toastTimer); toastTimer = window.setTimeout(() => t.classList.remove('on'), 1500); }
 
 function setMenu(on: boolean) {
-  menu = on; $('intro').classList.toggle('off', !on); $('hud').hidden = on || !showText; $('pad').hidden = on; game?.keys.clear(); letGo(); if (on) { void awake?.release(); awake = null; } else void stayAwake();
+  menu = on; $('intro').classList.toggle('off', !on); $('hud').hidden = on || !showText; $('pad').hidden = on; $('jump').hidden = on; game?.keys.clear(); letGo(); if (on) { void awake?.release(); awake = null; } else void stayAwake();
   if (on && document.pointerLockElement) document.exitPointerLock();
 }
 /** Without a mouse lock (some browsers refuse it) dragging still turns the camera */
@@ -39,6 +39,7 @@ function listen(game: Game) {
   addEventListener('pointerdown', e => useTouch(e.pointerType === 'touch'), true);
   letGo = touchControls(canvas, $('stick'), { active: () => !menu && !game.touring, stick: v => { game.stick = v; }, look: (x, y) => game.rig.look(x * 1.7, y * 1.7), zoom: d => zoom(game, d * 0.02) });
   for (const b of document.querySelectorAll<HTMLElement>('#pad [data-key]')) b.onclick = () => game.press(b.dataset.key ?? '');
+  $('jump').addEventListener('pointerdown', e => { e.preventDefault(); game.press('jump'); });      // on press, not release: a jump must not wait
   $('padWalk').onclick = () => walk(game); $('padMenu').onclick = () => setMenu(true);
   $('walk').onclick = () => walk(game); $('tour').onclick = () => tour(game);
   canvas.onclick = () => { if (!menu && !game.touring && !document.pointerLockElement) lock(); };
