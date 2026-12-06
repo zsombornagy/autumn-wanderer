@@ -1,7 +1,15 @@
 // Input-independent game state: walking, clock, weather, camera and the cinematic tour
-import { add, breathe, clamp, damp, len, lerp, mad, norm, sat, sstep, sub } from './math.js';
+import { add, breathe, clamp, damp, len, lerp, mad, norm, sat, sstep, sub, type Vec2, type Vec3 } from '../math.js';
 import { Environment, WEATHER } from './environment.js';
-import { VIEWS } from './renderer.js';
+import { Hero } from './hero.js';
+import { GPU } from '../render/gl.js';
+import { Renderer, VIEWS } from '../render/renderer.js';
+import type { Camera } from '../render/frame.js';
+import { loadWorld } from '../world/data.js';
+import { World } from '../world/world.js';
+import { quality } from '../quality.js';
+/** One shot of the tour: length in seconds, where the wanderer starts, walking speed, time, weather, lightning [time, x, z], and the camera at local time 0..1 */
+interface Shot { len: number; start: Vec2; walk?: number; head?: number; hour?: number; weather?: number; bolts?: Vec3[]; cam: (g: Game, t: number) => Camera }
 
 /** Over-the-shoulder camera on a boom. In order of priority:
  *  1. never closer than MARGIN to terrain, decks, rocks, trunks or walls
@@ -9,15 +17,15 @@ import { VIEWS } from './renderer.js';
  *  3. anything bigger shortens the boom at once, and the boom grows back slowly */
 const MARGIN = 0.34;
 class CameraRig {
-  yaw = 0.1; pitch = -0.045; dist = 4.2; focus = [0, 0, 0]; boom = 4.2; lift = 0; t = 0; side = 0.6;
-  reset(p) { this.focus = add(p, [0, 1.45, 0]); this.boom = this.dist; this.lift = 0; }
-  look(dx, dy) { this.yaw += dx * 0.0026; this.pitch = clamp(this.pitch - dy * 0.0026, -1.1, 0.75); }
-  update(dt, hero, world) {
+  yaw = 0.1; pitch = -0.045; dist = 4.2; focus: Vec3 = [0, 0, 0]; boom = 4.2; lift = 0; t = 0; side = 0.6;
+  reset(p: Vec3) { this.focus = add(p, [0, 1.45, 0]); this.boom = this.dist; this.lift = 0; }
+  look(dx: number, dy: number) { this.yaw += dx * 0.0026; this.pitch = clamp(this.pitch - dy * 0.0026, -1.1, 0.75); }
+  update(dt: number, hero: Hero, world: World): Camera {
     this.t += dt; const tgt = add(hero.pos, [0, 1.45, 0]), d = sub(tgt, this.focus); this.focus = len(d) > 8 ? tgt : mad(this.focus, d, damp(12, dt));
-    const { sin, cos, max, min } = Math, cp = cos(this.pitch), fw = [sin(this.yaw) * cp, sin(this.pitch), -cos(this.yaw) * cp], rt = [cos(this.yaw), 0, sin(this.yaw)], lifted = (q, n) => [q[0], q[1] + max(n, 0), q[2]];
+    const { sin, cos, max, min } = Math, cp = cos(this.pitch), fw: Vec3 = [sin(this.yaw) * cp, sin(this.pitch), -cos(this.yaw) * cp], rt: Vec3 = [cos(this.yaw), 0, sin(this.yaw)], lifted = (q: Vec3, n: number): Vec3 => [q[0], q[1] + max(n, 0), q[2]];
     // the shoulder offset shrinks next to walls and trunks
     let s = 0.62 * min(1, this.dist / 4); while (s > 0 && world.blocked(mad(this.focus, rt, s), MARGIN)) s -= 0.1; s = max(s, 0); this.side = s < this.side ? s : this.side + (s - this.side) * damp(4, dt);
-    const root = mad(this.focus, rt, this.side), want = this.dist + hero.speed * 0.12, need = p => world.floorNear(p[0], p[2]) + MARGIN - p[1], at = k => mad(root, fw, -k), risen = k => { const q = at(k); return lifted(q, need(q)); };
+    const root = mad(this.focus, rt, this.side), want = this.dist + hero.speed * 0.12, need = (p: Vec3) => world.floorNear(p[0], p[2]) + MARGIN - p[1], at = (k: number) => mad(root, fw, -k), risen = (k: number) => { const q = at(k); return lifted(q, need(q)); };
     let free = 0.5;
     for (let k = 0.5; k <= want; k += 0.1) { const q = at(k), n = need(q); if (n > 1.1 || world.blocked(lifted(q, n), MARGIN, false)) break; free = k; }
     while (free > 0.6 && world.blocked(risen(free), MARGIN)) free -= 0.1;
@@ -34,9 +42,9 @@ class CameraRig {
 }
 
 // ---------------------------------------------------------------- hand-keyed camera moves, each a function of its local time 0..1
-const look = (p, at, fov, dof = 0) => ({ pos: p, fwd: norm(sub(at, p)), fov: fov * Math.PI / 180, focus: len(sub(at, p)), dof });
-const above = (g, x, z, h) => [x, Math.max(g.world.heightAt(x, z), 0) + h, z], ease = t => sstep(0, 1, t), slow = t => sstep(-0.1, 1.1, t);
-const SHOTS = [
+const look = (p: Vec3, at: Vec3, fov: number, dof = 0): Camera => ({ pos: p, fwd: norm(sub(at, p)), fov: fov * Math.PI / 180, focus: len(sub(at, p)), dof });
+const above = (g: Game, x: number, z: number, h: number): Vec3 => [x, Math.max(g.world.heightAt(x, z), 0) + h, z], ease = (t: number) => sstep(0, 1, t), slow = (t: number) => sstep(-0.1, 1.1, t);
+const SHOTS: Shot[] = [
   { len: 9, start: [2.5, 176], walk: 1.55, cam: (g, t) => { const e = ease(t), h = g.hero.pos; return look(above(g, lerp(-1.5, 0.2, e), h[2] + lerp(3.4, 6.5, e), lerp(0.45, 2.1, e)), add(h, [0.5, lerp(1.15, 1.9, e), -6]), 46, 0.25 * (1 - e)); } },
   { len: 7, start: [-1, 150], walk: 1.55, cam: (g, t) => { const h = g.hero.pos; return look(add(h, [lerp(3, 2.2, t), lerp(0.9, 1.35, t), lerp(-2.6, -3.1, t)]), add(h, [0, 1.3, 0]), 36, 0.5); } },
   { len: 8, start: [-6, 100], cam: (g, t) => { const e = slow(t); return look(above(g, lerp(-15, 9, e), lerp(91, 81, e), lerp(1.5, 1.9, e)), [lerp(4, 14, e), lerp(5, 7, e), 44], 48); } },
@@ -51,14 +59,19 @@ const SHOTS = [
 export const TOUR_LENGTH = SHOTS.reduce((a, s) => a + s.len, 0);
 
 export class Game {
-  keys = new Set(); touring = false; tourT = 0; shot = -1; held = 0; stick = null; rig = new CameraRig(); onNotice = null; autoWalk = 0;
-  camera = { pos: [0, 20, 150], fwd: [0, 0, -1], fov: 0.87, focus: 12, dof: 0 };
-  constructor(world, env, hero, renderer) { Object.assign(this, { world, env, hero, renderer }); this.rig.reset(hero.pos); }
+  /** keys held down, lower case */
+  keys = new Set<string>(); touring = false; tourT = 0; shot = -1; held = 0;
+  /** thumb stick, -1..1 on each axis, or null */
+  stick: Vec2 | null = null;
+  rig = new CameraRig(); onNotice: ((text: string) => void) | null = null; autoWalk = 0;
+  camera: Camera = { pos: [0, 20, 150], fwd: [0, 0, -1], fov: 0.87, focus: 12, dof: 0 };
+  private saved: { hour: number, weather: number, pos: Vec3, heading: number } | null = null;
+  constructor(readonly world: World, readonly env: Environment, readonly hero: Hero, readonly renderer: Renderer) { this.rig.reset(hero.pos); }
 
-  ground = (x, z) => this.world.ground(x, z);
-  strike(x, z) { this.env.lightning([x, Math.max(this.ground(x, z), 0), z]); }
-  press(k) {
-    const { env, renderer: r } = this, say = s => this.onNotice?.(s);
+  ground = (x: number, z: number) => this.world.ground(x, z);
+  strike(x: number, z: number) { this.env.lightning([x, Math.max(this.ground(x, z), 0), z]); }
+  press(k: string) {
+    const { env, renderer: r } = this, say = (s: string) => this.onNotice?.(s);
     if (k === 'q' || k === 'e') { env.shift(k === 'e' ? 1 / 6 : -1 / 6); this.held = 0; say(env.clock); }
     if (k === 't') say(env.nextTime());
     if (k === 'n') say(env.toggleNight());
@@ -67,33 +80,33 @@ export class Game {
     if (k === 'v') { r.debugView = (r.debugView + 1) % VIEWS.length; say('View: ' + VIEWS[r.debugView]); }
     if (k === 'c') this.tour(!this.touring);
   }
-  tour(on) {
+  tour(on: boolean) {
     if (on === this.touring) return; this.touring = on; this.tourT = 0; this.shot = -1;
     if (on) { this.saved = { hour: this.env.hour, weather: this.env.index, pos: [...this.hero.pos], heading: this.hero.heading }; return; }
-    const s = this.saved; this.env.setHour(s.hour); this.env.setWeather(s.weather); this.env.holdStorm = false; this.hero.teleport(s.pos[0], s.pos[2], s.heading); this.renderer.cut(); this.rig.reset(this.hero.pos);
+    const s = this.saved; if (!s) return; this.env.setHour(s.hour); this.env.setWeather(s.weather); this.env.holdStorm = false; this.hero.teleport(s.pos[0], s.pos[2], s.heading); this.renderer.cut(); this.rig.reset(this.hero.pos);
   }
-  update(dt) {
+  update(dt: number) {
     const { env, hero, keys, rig } = this, back = keys.has('q'), fore = keys.has('e');
     if (back !== fore && !this.touring) { this.held += dt; if (this.held > 0.3) { env.shift((fore ? 1.1 : -1.1) * dt); this.onNotice?.(env.clock); } }          // tap for ten minutes, hold to run the clock
     env.update(dt, this.camera, this.ground);
     if (this.touring) this.#tourStep(dt);
     else {
-      const f = keys.has('w') - keys.has('s'), r = keys.has('d') - keys.has('a'), c = Math.cos(rig.yaw), s = Math.sin(rig.yaw), k = Math.hypot(f, r), st = k ? null : this.stick, m = st ? Math.min(1, Math.hypot(...st)) : 0;
+      const has = (k: string) => +keys.has(k), f = has('w') - has('s'), r = has('d') - has('a'), c = Math.cos(rig.yaw), s = Math.sin(rig.yaw), k = Math.hypot(f, r), st = k ? null : this.stick, m = st ? Math.min(1, Math.hypot(st[0], st[1])) : 0;
       const v = this.autoWalk || (k ? (keys.has('shift') ? 5.6 : 1.75) : m > 0.12 ? lerp(1.75 * Math.min(1, m / 0.6), 5.6, sstep(0.82, 0.98, m)) : 0);       // a thumb stick pushed to its edge runs
-      const [F, R] = k ? [f / k, r / k] : m > 0.12 ? [st[1] / Math.hypot(...st), st[0] / Math.hypot(...st)] : [1, 0]; hero.update(dt, [(s * F + c * R) * v, (-c * F + s * R) * v], env, rig.yaw); this.camera = rig.update(dt, hero, this.world);
+      const [F, R] = k ? [f / k, r / k] : st && m > 0.12 ? [st[1] / Math.hypot(st[0], st[1]), st[0] / Math.hypot(st[0], st[1])] : [1, 0]; hero.update(dt, [(s * F + c * R) * v, (-c * F + s * R) * v], env, rig.yaw); this.camera = rig.update(dt, hero, this.world);
     }
     hero.cape.write();
   }
-  #tourStep(dt) {
+  #tourStep(dt: number) {
     let t = this.tourT % TOUR_LENGTH, i = 0; while (i < SHOTS.length - 1 && t >= SHOTS[i].len) t -= SHOTS[i++].len;
     const s = SHOTS[i], { env, hero } = this;
-    if (this.shot !== i) { this.shot = i; env.setHour(s.hour ?? 16.39); env.setWeather(s.weather ?? 0); env.holdStorm = true; this.renderer.cut(); hero.teleport(...s.start, Math.PI + (s.head ?? 0)); for (let k = 0; k < 90; k++) this.#follow(s, 1 / 60); env.update(0, this.camera, this.ground); }
+    if (this.shot !== i) { this.shot = i; env.setHour(s.hour ?? 16.39); env.setWeather(s.weather ?? 0); env.holdStorm = true; this.renderer.cut(); hero.teleport(s.start[0], s.start[1], Math.PI + (s.head ?? 0)); for (let k = 0; k < 90; k++) this.#follow(s, 1 / 60); env.update(0, this.camera, this.ground); }
     for (const [when, x, z] of s.bolts ?? []) if (t < when && t + dt >= when) this.strike(x, z);
     this.#follow(s, dt); const c = this.camera = s.cam(this, t / s.len); c.pos[1] = Math.max(c.pos[1], this.ground(c.pos[0], c.pos[2]) + 0.35, 0.3); this.tourT += dt;
   }
   /** Walks along the path */
-  #follow(s, dt) {
-    let m = [0, 0];
+  #follow(s: Shot, dt: number) {
+    let m: Vec2 = [0, 0];
     if (s.walk) {
       const P = this.world.path, n = P.length / 4, [x, , z] = this.hero.pos; let b = 0, bd = 1e9;
       for (let k = 0; k < n; k++) { const d = Math.hypot(P[k * 4] - x, P[k * 4 + 2] - z); if (d < bd) { bd = d; b = k; } }
@@ -103,11 +116,13 @@ export class Game {
   }
 }
 /** Builds everything. onProgress(text, 0..1) */
-export async function createGame(canvas, onProgress, { light = false } = {}) {
-  const [{ GPU }, { loadWorld }, { World }, { Renderer }, { Hero }] = await Promise.all([import('./gl.js'), import('./data.js'), import('./world.js'), import('./renderer.js'), import('./hero.js')]);
-  const gpu = new GPU(canvas, { light }), env = new Environment(), data = await loadWorld('./world.bin.gz', p => onProgress('Downloading the valley', p * 0.4));
-  onProgress('Planting trees', 0.42); await breathe(); const world = new World(gpu, data), renderer = new Renderer(gpu, world, env), hero = new Hero(data.mesh('hero', true), world, 0.6, 146, gpu.light ? 90 : 240);
-  await gpu.finish(p => onProgress('Compiling shaders', 0.45 + p * 0.3)); await world.generate(p => onProgress('Painting stone, bark and leaves', 0.75 + p * 0.23)); onProgress('Lighting the lanterns', 0.99); renderer.init(); renderer.setHero(hero);
+export async function createGame(canvas: HTMLCanvasElement, onProgress: (text: string, part: number) => void, { light = false } = {}) {
+  const gpu = new GPU(canvas, { light }), q = quality(gpu), env = new Environment(), data = await loadWorld('./world.bin.gz', p => onProgress('Downloading the valley', p * 0.4));
+  onProgress('Planting trees', 0.42); await breathe();
+  const world = new World(gpu, q, data), hero = new Hero(data.mesh('hero', true), world, 0.6, 146, q.capeRate), renderer = new Renderer(gpu, q, world, env, hero);
+  await gpu.finish(p => onProgress('Compiling shaders', 0.45 + p * 0.3));
+  await world.generate(p => onProgress('Painting stone, bark and leaves', 0.75 + p * 0.23));
+  onProgress('Lighting the lanterns', 0.99); renderer.init();
   return new Game(world, env, hero, renderer);
 }
 export { WEATHER };

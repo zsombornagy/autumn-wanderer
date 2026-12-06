@@ -1,34 +1,47 @@
 // The wanderer: locomotion and fully procedural animation. There are no keyframes:
 // feet are planted by a gait function, legs and arms are solved with two-bone IK
-import { UP, add, clamp, cross, damp, dot, fromTo, len, lerp, mad, mix3, mul, norm, qchain, qmul, qrot, quat, sat, slerp, sstep, sub, transform, vnoise, wrapAngle, writeRigid } from './math.js';
-import { Cape } from './cape.js';
+import { UP, add, clamp, cross, damp, dot, fromTo, len, lerp, mad, mix3, mul, norm, qchain, qmul, qrot, quat, sat, slerp, sstep, sub, transform, vnoise, wrapAngle, writeRigid } from '../math.js';
+import { Cape, type Capsule } from './cape.js';
+import type { Environment } from './environment.js';
+import type { MeshData } from '../world/data.js';
+import type { World } from '../world/world.js';
+import type { Quat, Vec3 } from '../math.js';
 
-const BONES = 24, MAX_STEPS = 48, TAU = 2 * Math.PI, X = [1, 0, 0], Z = [0, 0, 1];
+/** A foot in the body frame: position, toe pitch, and how firmly it stands (1 planted, 0 swinging) */
+interface Foot { p: Vec3; pitch: number; planted: number }
+/** A footprint: world position and the heading at the time */
+export type Step = [number, number, number, number];
+
+const BONES = 24, MAX_STEPS = 48, TAU = 2 * Math.PI, X: Vec3 = [1, 0, 0], Z: Vec3 = [0, 0, 1];
 // pelvis, spine, chest, head, left leg, right leg, left arm, right arm
-const REST = [[0, 0.98, 0], [0, 1.1, 0], [0, 1.28, 0], [0, 1.5, 0.005], [0.095, 0.94, 0], [0.105, 0.5, 0.012], [0.11, 0.085, 0], [-0.095, 0.94, 0], [-0.105, 0.5, 0.012], [-0.11, 0.085, 0],
+const REST: Vec3[] = [[0, 0.98, 0], [0, 1.1, 0], [0, 1.28, 0], [0, 1.5, 0.005], [0.095, 0.94, 0], [0.105, 0.5, 0.012], [0.11, 0.085, 0], [-0.095, 0.94, 0], [-0.105, 0.5, 0.012], [-0.11, 0.085, 0],
   [0.185, 1.425, 0], [0.265, 1.165, -0.01], [0.325, 0.93, 0.03], [-0.185, 1.425, 0], [-0.265, 1.165, -0.01], [-0.325, 0.93, 0.03]];
-const off = (a, b) => sub(REST[a], REST[b]), rx = a => quat(a, X), ry = a => quat(a, UP), rz = a => quat(a, Z);
+const off = (a: number, b: number) => sub(REST[a], REST[b]), rx = (a: number) => quat(a, X), ry = (a: number) => quat(a, UP), rz = (a: number) => quat(a, Z);
 const THIGH = len(off(5, 4)), SHIN = len(off(6, 5));
 
 /** Returns joint and end position. Close to full reach the target is eased in, which avoids knee snapping */
-function ik(a, target, l1, l2, pole) {
+function ik(a: Vec3, target: Vec3, l1: number, l2: number, pole: Vec3): [joint: Vec3, end: Vec3] {
   const v = sub(target, a), D = len(v), full = l1 + l2, soft = full * 0.955, rest = full * 0.998 - soft, L = D > soft ? soft + rest * (1 - Math.exp(-(D - soft) / rest)) : D, d = mul(v, 1 / Math.max(D, 1e-5));
   const ca = (l1 * l1 + L * L - l2 * l2) / (2 * l1 * L), sa = Math.sqrt(Math.max(0, 1 - ca * ca)), pn = norm(mad(pole, d, -dot(pole, d)));
   return [add(mad(a, d, l1 * ca), mul(pn, l1 * sa)), mad(a, d, L)];
 }
 /** Length of one full cycle (two steps) */
-const stride = (v, run) => lerp(lerp(0.62, 1.5, sat(v / 1.75)), 3.35, run);
+const stride = (v: number, run: number) => lerp(lerp(0.62, 1.5, sat(v / 1.75)), 3.35, run);
 
 export class Hero {
-  heading = Math.PI; speed = 0; phase = 0; time = 0; steps = []; skin = new Float32Array(BONES * 32); cape;
+  heading = Math.PI; speed = 0; phase = 0; time = 0; steps: Step[] = [];
+  /** bone matrices this frame, then last frame */
+  readonly skin = new Float32Array(BONES * 32);
+  readonly cape: Cape;
+  pos: Vec3; slopeY: number;
   turn = 0; lastHeading = Math.PI; fade = 0; run = 0; accel = 0; lastSpeed = 0; gaze = 0; hatHold = 0; bow = 0; side = 0; planted = [false, false]; fresh = true;
 
-  constructor(mesh, world, x, z, capeRate) { this.cape = new Cape(capeRate); this.mesh = mesh; this.world = world; this.pos = [x, world.ground(x, z), z]; this.slopeY = this.pos[1]; }
-  teleport(x, z, heading) { this.pos = [x, this.world.ground(x, z), z]; this.slopeY = this.pos[1]; this.heading = this.lastHeading = heading; this.speed = 0; this.turn = 0; this.steps = []; this.fresh = true; }
+  constructor(readonly mesh: MeshData, readonly world: World, x: number, z: number, capeRate: number) { this.cape = new Cape(capeRate); this.pos = [x, world.ground(x, z), z]; this.slopeY = this.pos[1]; }
+  teleport(x: number, z: number, heading: number) { this.pos = [x, this.world.ground(x, z), z]; this.slopeY = this.pos[1]; this.heading = this.lastHeading = heading; this.speed = 0; this.turn = 0; this.steps = []; this.fresh = true; }
 
   /** move: desired velocity [x, z]. lookYaw: where the player looks, the head follows */
-  update(dt, move, env, lookYaw) {
-    const w = this.world, want = Math.hypot(...move); this.time += dt;
+  update(dt: number, move: [number, number], env: Environment, lookYaw: number | null) {
+    const w = this.world, want = Math.hypot(move[0], move[1]); this.time += dt;
     if (want > 0.05) this.heading += wrapAngle(Math.atan2(move[0], move[1]) - this.heading) * damp(lerp(8, 5.5, this.run), dt);
     this.speed += (want - this.speed) * damp(want > this.speed ? 3.6 : 5.5, dt);
     const old = this.pos, np = mad(old, [Math.sin(this.heading), 0, Math.cos(this.heading)], this.speed * dt); w.collide(np, 0.3);
@@ -45,12 +58,12 @@ export class Hero {
     // slow layers: gaze, reaction to the weather
     let lk = 0; if (lookYaw !== null) { lk = wrapAngle(Math.PI - lookYaw - this.heading); lk = Math.abs(lk) > 2.2 ? 0 : clamp(lk, -0.75, 0.75); } this.gaze += (lk - this.gaze) * damp(3, dt);
     const wx = env.now, wind = env.wind; this.hatHold += (sstep(1.8, 2.3, wx.wind) - this.hatHold) * damp(2.2, dt); this.bow += (Math.max(wx.rain * 0.16, wx.snow * 0.14) + sstep(1.6, 2.6, wx.wind) * 0.1 - this.bow) * damp(1.5, dt);
-    const c = Math.cos(this.heading), s = Math.sin(this.heading), wl = [wind[0] * c - wind[2] * s, 0, wind[0] * s + wind[2] * c], l = len(wl), gust = 1 + 0.35 * vnoise(this.time * 0.8, 3, 5);      // wind in the body frame
+    const c = Math.cos(this.heading), s = Math.sin(this.heading), wl: Vec3 = [wind[0] * c - wind[2] * s, 0, wind[0] * s + wind[2] * c], l = len(wl), gust = 1 + 0.35 * vnoise(this.time * 0.8, 3, 5);      // wind in the body frame
     this.side += (clamp((wl[0] - wl[0] / Math.max(l, 0.1) * 3.4 * Math.min(1, l / 3.4)) * 0.03, -0.16, 0.16) * gust - this.side) * damp(3, dt);
     const brace = clamp(-wl[2] * 0.013 * sstep(1.5, 2.4, wx.wind), -0.05, 0.14) * gust;
 
     this.skin.copyWithin(BONES * 16, 0, BONES * 16); this.#pose(v, brace); if (this.fresh) { this.skin.copyWithin(BONES * 16, 0, BONES * 16); this.fresh = false; }
-    const P = (b, q) => transform(this.skin, b * 16, q), cap = (a, b, r) => [...a, ...b, r], limb = (a, b, r) => cap(P(a, REST[a]), P(a, REST[b]), r);
+    const P = (b: number, q: Vec3) => transform(this.skin, b * 16, q), cap = (a: Vec3, b: Vec3, r: number): Capsule => [...a, ...b, r], limb = (a: number, b: number, r: number) => cap(P(a, REST[a]), P(a, REST[b]), r);
     const caps = [cap(P(0, [0, 0.95, 0]), P(1, [0, 1.15, 0]), 0.178), cap(P(1, [0, 1.15, 0]), P(2, [0, 1.36, -0.01]), 0.17), cap(P(2, [-0.15, 1.402, -0.012]), P(2, [0.15, 1.402, -0.012]), 0.082),
       limb(4, 5, 0.168), limb(5, 6, 0.168), limb(7, 8, 0.168), limb(8, 9, 0.168), limb(10, 11, 0.102), limb(11, 12, 0.102), limb(13, 14, 0.102), limb(14, 15, 0.102),
       cap(P(0, [0.185, 1.045, 0.1]), P(0, [0.31, 0.64, -0.42]), 0.055), cap(P(0, [0.175, 1.075, 0.12]), P(0, [0.28, 0.82, -0.2]), 0.055)];
@@ -58,9 +71,9 @@ export class Hero {
   }
 
   /** Foot path in the body frame. During stance it moves back at exactly walking speed, so it never slides */
-  #foot(ph0, s, v) {
+  #foot(ph0: number, s: number, v: number): Foot {
     const { run, fade } = this, ph = ph0 - Math.floor(ph0), duty = lerp(0.61, 0.34, run), sl = stride(v, run) * duty, z0 = sl * lerp(0.42, 0.4, run), z1 = z0 - sl, strike = lerp(-0.34, -0.06, run), lift = lerp(0.92, 1.05, run);
-    let z, y = 0, pitch, pl = 1;
+    let z: number, y = 0, pitch: number, pl = 1;
     if (ph < duty) { const t = ph / duty; z = lerp(z0, z1, t); pitch = strike * (1 - sstep(0, 0.16, t)) + lift * sstep(0.5, 1.02, t) ** 1.35; }
     else {
       const t = (ph - duty) / (1 - duty), m = -sl / duty * (1 - duty) * 0.75, t2 = t * t, t3 = t2 * t; pl = 0;
@@ -70,40 +83,40 @@ export class Hero {
     const w = lerp(0.105, lerp(0.078, 0.045, run), fade); return { p: [s * w, y * fade, z * fade + (1 - fade) * (s > 0 ? 0.055 : -0.045)], pitch: pitch * fade, planted: Math.max(pl, 1 - fade) };
   }
 
-  #pose(v, brace) {
+  #pose(v: number, brace: number) {
     const { run, phase, time, turn, gaze, world: w, pos } = this, { sin, cos, max, min } = Math, qH = ry(this.heading), amp = this.fade, idle = 1 - amp, duty = lerp(0.61, 0.34, run);
     const breath = sin(time * 1.55) * lerp(1, 1.6, run), shift = sin(time * 0.42) * idle, fL = this.#foot(phase, 1, v), fR = this.#foot(phase + 0.5, -1, v);
-    const gnd = (p, dz = 0) => { const q = add(pos, qrot(qH, [p[0], 0, p[2] + dz])); return clamp(w.ground(q[0], q[2]) - pos[1], -0.4, 0.4); }, gL = gnd(fL.p), gR = gnd(fR.p); fL.p[1] += gL; fR.p[1] += gR;
+    const gnd = (p: Vec3, dz = 0) => { const q = add(pos, qrot(qH, [p[0], 0, p[2] + dz])); return clamp(w.ground(q[0], q[2]) - pos[1], -0.4, 0.4); }, gL = gnd(fL.p), gR = gnd(fR.p); fL.p[1] += gL; fR.p[1] += gR;
     [fL, fR].forEach((f, i) => {
       const pl = f.planted > 0.5 && amp > 0.4; if (pl && !this.planted[i]) { this.steps.push([...add(pos, qrot(qH, [f.p[0], f.p[1], f.p[2] - 0.02])), this.heading]); if (this.steps.length > MAX_STEPS) this.steps.shift(); } this.planted[i] = pl;
     });
     // pelvis: vaults over the planted leg when walking, drops into it when running
     const mid = (phase - duty * 0.5) * 2 * TAU, bobW = 0.021 * cos(mid) - 0.034, bobR = -0.04 * cos(mid) - 0.052, side1 = cos((phase - duty * 0.5) * TAU);
-    const hip = [side1 * lerp(0.026, 0.012, run) * amp + shift * 0.028, 0.98 + lerp(bobW, bobR, run) * amp - idle * 0.012 + min(gL, gR) * 0.8 + (max(gL, gR) - min(gL, gR)) * 0.1 + breath * 0.0015, -0.01 * idle];
+    const hip: Vec3 = [side1 * lerp(0.026, 0.012, run) * amp + shift * 0.028, 0.98 + lerp(bobW, bobR, run) * amp - idle * 0.012 + min(gL, gR) * 0.8 + (max(gL, gR) - min(gL, gR)) * 0.1 + breath * 0.0015, -0.01 * idle];
     const lean = 0.015 + 0.035 * amp + 0.17 * run + clamp(this.accel * 0.03, -0.1, 0.16) + brace, roll = clamp(-turn * lerp(0.03, 0.06, run) * amp, -0.2, 0.2) - this.side;
     const tw = cos(phase * TAU) * lerp(0.11, 0.17, run) * amp, list = side1 * lerp(0.05, 0.035, run) * amp + shift * 0.045;
     const qP = qchain(ry(-tw), rx(lean * 0.35 + 0.03 * run), rz(roll * 0.4 + list)), qS = qchain(ry(-tw * 0.2), rx(lean * 0.75), rz(roll * 0.8 - list * 0.4));
     const qC = qchain(ry(tw * 1.05 + gaze * 0.18), rx(lean * 1.05 - 0.02 + breath * 0.009 + 0.012 * cos(mid) * amp), rz(roll - list * 0.7));
     // the head stays level, leads into turns and follows the camera
     const qN = qchain(ry(gaze * 0.75 + clamp(turn * 0.1, -0.35, 0.35) + sin(time * 0.31) * 0.16 * idle), rx(0.05 + lean * 0.3 + this.bow + sin(time * 0.5) * 0.02 - 0.01 * cos(mid) * amp), rz(roll * 0.35));
-    const ankle = (f, s) => {
-      const slope = f.planted > 0.5 ? -Math.atan2(gnd(f.p, 0.1) - gnd(f.p, -0.08), 0.18) : 0, pivot = [0, -0.072, f.pitch > 0 ? 0.115 : -0.045];
+    const ankle = (f: Foot, s: number): [Vec3, Quat] => {
+      const slope = f.planted > 0.5 ? -Math.atan2(gnd(f.p, 0.1) - gnd(f.p, -0.08), 0.18) : 0, pivot: Vec3 = [0, -0.072, f.pitch > 0 ? 0.115 : -0.045];
       return [add(add(f.p, [0, 0.085, 0]), sub(pivot, qrot(rx(f.pitch), pivot))), qmul(rx(f.pitch + slope * 0.8), ry(s * (0.09 + 0.1 * idle)))];
     }, aL = ankle(fL, 1), aR = ankle(fR, -1);
     // never ask a planted leg for more than its length
-    for (const [f, a, t] of [[fL, aL[0], 4], [fR, aR[0], 7]]) if (f.planted > 0.5) {
+    for (const [f, a, t] of [[fL, aL[0], 4], [fR, aR[0], 7]] as const) if (f.planted > 0.5) {
       const h = add(hip, qrot(qP, off(t, 0))), dx = a[0] - h[0], dz = a[2] - h[2], r = (THIGH + SHIN) * 0.992, top = a[1] + Math.sqrt(max(0.05, r * r - dx * dx - dz * dz)); if (h[1] > top) hip[1] -= (h[1] - top) * 0.85;
     }
-    const P = [], Q = [], child = (b, parent, q) => add(P[parent], qrot(q, off(b, parent)));
+    const P: Vec3[] = [], Q: Quat[] = [], child = (b: number, parent: number, q: Quat) => add(P[parent], qrot(q, off(b, parent)));
     P[0] = hip; Q[0] = qP; P[1] = child(1, 0, qP); Q[1] = qS; P[2] = child(2, 1, qS); Q[2] = qC; P[3] = child(3, 2, qC); Q[3] = qN;
-    const aim = (a, b, from, to) => fromTo(norm(off(b, a)), norm(sub(to, from)));
-    for (const [t, a, s] of [[4, aL, 1], [7, aR, -1]]) { P[t] = child(t, 0, qP); const [k, e] = ik(P[t], a[0], THIGH, SHIN, [s * (0.1 + 0.1 * idle), 0.1, 1]); P[t + 1] = k; P[t + 2] = e; Q[t] = aim(t, t + 1, P[t], k); Q[t + 1] = aim(t + 1, t + 2, k, e); Q[t + 2] = a[1]; }
+    const aim = (a: number, b: number, from: Vec3, to: Vec3) => fromTo(norm(off(b, a)), norm(sub(to, from)));
+    for (const [t, a, s] of [[4, aL, 1], [7, aR, -1]] as const) { P[t] = child(t, 0, qP); const [k, e] = ik(P[t], a[0], THIGH, SHIN, [s * (0.1 + 0.1 * idle), 0.1, 1]); P[t + 1] = k; P[t + 2] = e; Q[t] = aim(t, t + 1, P[t], k); Q[t + 1] = aim(t + 1, t + 2, k, e); Q[t + 2] = a[1]; }
     // arms: pendulum swing against the legs, the forearm lags behind. Then goals: left hand on the sword, right hand on the hat in a storm
-    for (const [u, s] of [[10, 1], [13, -1]]) {
+    for (const [u, s] of [[10, 1], [13, -1]] as const) {
       const ph = phase * TAU + (s > 0 ? Math.PI : 0), sw = cos(ph), lag = cos(ph - 0.55), swing = sw * lerp(0.4, 0.8, run) * amp + lerp(0.04, -0.12, run) + breath * 0.008 * idle, el = lerp(0.16 + 0.1 * amp, 1.5, run) + lerp(0.2, 0.28, run) * lag * amp;
       const qu = qchain(qC, rx(-swing), rz(s * (-0.06 + 0.1 * run))), qf = qchain(qu, rx(-max(0.08, el)), rz(-s * (0.1 + 0.4 * run)));
       P[u] = child(u, 2, qC); P[u][1] += 0.004 * breath * idle; P[u + 1] = child(u + 1, u, qu); P[u + 2] = child(u + 2, u + 1, qf); Q[u] = qu; Q[u + 1] = qf; Q[u + 2] = qmul(qf, rx(-0.06 * lag * amp));
-      const down = norm(off(u + 2, u + 1)), reach = (target, hand, pole, k) => {
+      const down = norm(off(u + 2, u + 1)), reach = (target: Vec3, hand: Quat, pole: Vec3, k: number) => {
         if (k < 0.001) return;
         const [j, e] = ik(P[u], mix3(P[u + 2], target, k), len(off(u + 1, u)), len(off(u + 2, u + 1)), mix3(sub(P[u + 1], P[u]), pole, k)); P[u + 1] = j; P[u + 2] = e; Q[u] = aim(u, u + 1, P[u], j); Q[u + 1] = aim(u + 1, u + 2, j, e); Q[u + 2] = slerp(Q[u + 2], hand, k);
       };

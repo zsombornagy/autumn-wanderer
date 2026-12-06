@@ -1,19 +1,37 @@
 // Verlet cloth: 27 x 26 points, refined to 79 x 76 vertices for drawing
-import { lerp, sstep, transform, vnoise } from './math.js';
+import { lerp, sstep, transform, vnoise, type Nums } from '../math.js';
+
+/** A body capsule: [ax, ay, az, bx, by, bz, radius] */
+export type Capsule = number[];
+/** Catmull-Rom weights for each refined column or row: the first source point and four weights */
+interface Weights { I: Int32Array; K: Float32Array }
 
 const W = 27, H = 26, SUB = 3, RW = (W - 1) * SUB + 1, RH = (H - 1) * SUB + 1, N = W * H, CLOTH = 8;
 
 export class Cape {
+  /** rest shape, relative to the chest bone */
+  readonly rest = new Float32Array(N * 3);
+  readonly conI: Uint16Array; readonly conF: Float32Array;
+  /** positions now, one step ago, and at the start of this frame */
+  readonly p: Float32Array; readonly q: Float32Array; readonly last: Float32Array;
+  ready = false;
+  readonly indices: Uint32Array;
+  /** 40-byte drawing vertices, and the previous positions for motion vectors */
+  readonly vertices = new Float32Array(RW * RH * 10); readonly previous = new Float32Array(RW * RH * 4);
+  private readonly mid = new Float32Array(RW * H * 3); private readonly a = new Float32Array(RW * RH * 3); private readonly b = new Float32Array(RW * RH * 3);
+  private readonly gust = new Float32Array(N);
+  private readonly across: Weights; private readonly down: Weights; private readonly colour: Uint32Array;
+  private caps: Float32Array | null = null;
+
   /** rate: simulation steps per second */
-  constructor(rate = 240) {
-    this.rate = rate;
-    const rest = this.rest = new Float32Array(N * 3), cons = [];
+  constructor(readonly rate = 240) {
+    const rest = this.rest, cons: [number, number, number, number][] = [];
     for (let j = 0, k = 0; j < H; j++) for (let i = 0; i < W; i++, k += 3) {
       const u = i / (W - 1), v = j / (H - 1), a = (u - 0.5) * 4.7, s = v * 1.12 * (1 - 0.16 * Math.abs(u - 0.5) ** 3 * 8), o = Math.min(s, 0.19), dn = Math.max(s - 0.19, 0);
       const rx = 0.098 + o * 0.86 + dn * 0.30, rz = 0.088 + o * 0.52 + dn * 0.32, wav = Math.sin(a * 7.5) * 0.07 * sstep(0.12, 0.8, v);
       rest[k] = Math.sin(a) * (rx + wav); rest[k + 1] = 1.512 - o * 0.42 - dn * 0.93; rest[k + 2] = -Math.cos(a) * (rz + wav) - 0.014;
     }
-    const join = (a, b, stiff) => cons.push([a * 3, b * 3, Math.hypot(rest[a * 3] - rest[b * 3], rest[a * 3 + 1] - rest[b * 3 + 1], rest[a * 3 + 2] - rest[b * 3 + 2]), stiff]);
+    const join = (a: number, b: number, stiff: number) => cons.push([a * 3, b * 3, Math.hypot(rest[a * 3] - rest[b * 3], rest[a * 3 + 1] - rest[b * 3 + 1], rest[a * 3 + 2] - rest[b * 3 + 2]), stiff]);
     for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) {
       const k = j * W + i;
       if (i + 1 < W) join(k, k + 1, 1);
@@ -24,26 +42,25 @@ export class Cape {
       if (j + 5 < H) join(k, k + 5 * W, 0.22);
     }
     this.conI = new Uint16Array(cons.flatMap(c => [c[0], c[1]])); this.conF = new Float32Array(cons.flatMap(c => [c[2], c[3]]));
-    this.p = rest.slice(); this.q = rest.slice(); this.last = rest.slice(); this.ready = false;
-    const idx = [];
+    this.p = rest.slice(); this.q = rest.slice(); this.last = rest.slice();
+    const idx: number[] = [];
     for (let j = 0; j < RH - 1; j++) for (let i = 0; i < RW - 1; i++) { const a = j * RW + i; idx.push(a, a + RW, a + RW + 1, a, a + RW + 1, a + 1); }
-    this.indices = new Uint32Array(idx); this.vertices = new Float32Array(RW * RH * 10); this.previous = new Float32Array(RW * RH * 4);
-    this.mid = new Float32Array(RW * H * 3); this.a = new Float32Array(RW * RH * 3); this.b = new Float32Array(RW * RH * 3); this.gust = new Float32Array(N);
+    this.indices = new Uint32Array(idx);
     // Catmull-Rom weights for each refined column and row, and the cloth colour of each refined row
-    const weights = (n, m) => { const I = new Int32Array(m), K = new Float32Array(m * 4); for (let x = 0; x < m; x++) { const i = Math.min(Math.floor(x / SUB), n - 2), t = (x - i * SUB) / SUB; I[x] = i; K.set([-0.5 * t + t * t - 0.5 * t ** 3, 1 - 2.5 * t * t + 1.5 * t ** 3, 0.5 * t + 2 * t * t - 1.5 * t ** 3, -0.5 * t * t + 0.5 * t ** 3], x * 4); } return { I, K }; };
+    const weights = (n: number, m: number): Weights => { const I = new Int32Array(m), K = new Float32Array(m * 4); for (let x = 0; x < m; x++) { const i = Math.min(Math.floor(x / SUB), n - 2), t = (x - i * SUB) / SUB; I[x] = i; K.set([-0.5 * t + t * t - 0.5 * t ** 3, 1 - 2.5 * t * t + 1.5 * t ** 3, 0.5 * t + 2 * t * t - 1.5 * t ** 3, -0.5 * t * t + 0.5 * t ** 3], x * 4); } return { I, K }; };
     this.across = weights(W, RW); this.down = weights(H, RH);
-    this.colour = Uint32Array.from({ length: RH }, (_, y) => { const v = y / (RH - 1), c = (p, q) => Math.round(lerp(p, q, v) * 255); return (c(0.29, 0.19) | c(0.021, 0.016) << 8 | c(0.015, 0.014) << 16 | 255 << 24) >>> 0; });
+    this.colour = Uint32Array.from({ length: RH }, (_, y) => { const v = y / (RH - 1), c = (p: number, q: number) => Math.round(lerp(p, q, v) * 255); return (c(0.29, 0.19) | c(0.021, 0.016) << 8 | c(0.015, 0.014) << 16 | 255 << 24) >>> 0; });
   }
 
   /** caps: [ax, ay, az, bx, by, bz, radius] body capsules. chest: matrix at offset co */
-  step(dt, skin, co, caps, wind, time, ground) {
-    const { p, q, last, rest, conI, conF } = this, xf = k => transform(skin, co, [rest[k], rest[k + 1], rest[k + 2]]), first = xf(0);
+  step(dt: number, skin: Float32Array, co: number, caps: Capsule[], wind: Nums, time: number, ground: number) {
+    const { p, q, last, rest, conI, conF } = this, xf = (k: number) => transform(skin, co, [rest[k], rest[k + 1], rest[k + 2]]), first = xf(0);
     if (!this.ready || Math.hypot(first[0] - p[0], first[1] - p[1], first[2] - p[2]) > 2) {          // start wide, outside the arms
       for (let i = 0; i < N; i++) { const k = 1 + 0.32 * sstep(0, 6, Math.floor(i / W)), o = i * 3; p.set(transform(skin, co, [rest[o] * k, rest[o + 1], rest[o + 2] * k]), o); }
       q.set(p); this.ready = true;
     }
     last.set(p); const C = this.#pack(caps);
-    const sub = Math.max(1, Math.min(this.rate / 30, Math.round(dt * this.rate))), h = dt / sub, drag = Math.exp(-1.9 * h), top = 3.3 + Math.max(0, Math.hypot(...wind) - 3.4) * 0.22;
+    const sub = Math.max(1, Math.min(this.rate / 30, Math.round(dt * this.rate))), h = dt / sub, drag = Math.exp(-1.9 * h), top = 3.3 + Math.max(0, Math.hypot(wind[0], wind[1], wind[2]) - 3.4) * 0.22;
     const target = new Float32Array(W * 5 * 3); for (let i = 0; i < W * 5; i++) target.set(xf(i * 3), i * 3);
     // the gusts change slowly: work them out once per frame, not in every substep
     const gust = this.gust; for (let i = W, k = W * 3; i < N; i++, k += 3) { const x = p[k], y = p[k + 1], z = p[k + 2]; gust[i] = 0.75 + 0.55 * vnoise(x * 0.9 - time * 2.2, y * 1.4, z * 0.9 + time * 1.5) + 0.35 * vnoise(x * 3.5 + time * 4, y * 3.5, z * 3.5); }
@@ -66,7 +83,7 @@ export class Cape {
       for (let it = 0; it < 5; it++) { this.#constrain(p, conI, conF); this.#collide(p, q, C, ground + 0.03); }
     }
   }
-  #constrain(p, I, F) {
+  #constrain(p: Float32Array, I: Uint16Array, F: Float32Array) {
     for (let c = 0; c < I.length; c += 2) {
       const a = I[c], b = I[c + 1], dx = p[b] - p[a], dy = p[b + 1] - p[a + 1], dz = p[b + 2] - p[a + 2], l = Math.sqrt(dx * dx + dy * dy + dz * dz), w0 = a < W * 3 ? 0 : 1, w1 = b < W * 3 ? 0 : 1;
       if (l < 1e-6 || w0 + w1 === 0) continue;
@@ -76,7 +93,7 @@ export class Cape {
     }
   }
   /* Capsules in a flat array with a bounding sphere each: most points are far from most capsules, and the sphere test is cheap */
-  #pack(caps) {
+  #pack(caps: Capsule[]) {
     const C = this.caps ??= new Float32Array(caps.length * 12); let o = 0;
     for (const c of caps) {
       const ax = c[3] - c[0], ay = c[4] - c[1], az = c[5] - c[2], R = Math.sqrt(ax * ax + ay * ay + az * az) / 2 + c[6];
@@ -85,7 +102,7 @@ export class Cape {
     }
     return C;
   }
-  #collide(p, q, C, floor) {
+  #collide(p: Float32Array, q: Float32Array, C: Float32Array, floor: number) {
     for (let k = W * 3; k < N * 3; k += 3) {
       for (let o = 0; o < C.length; o += 12) {
         const sx = p[k] - C[o + 8], sy = p[k + 1] - C[o + 9], sz = p[k + 2] - C[o + 10]; if (sx * sx + sy * sy + sz * sz >= C[o + 11]) continue;
@@ -102,8 +119,8 @@ export class Cape {
   }
 
   /** Bicubic (Catmull-Rom) refinement: smooth silhouettes without simulating more points */
-  #refine(src, out) {
-    const pass = (from, to, n, m, stepIn, stepOut, lines, lineIn, lineOut, { I, K }) => {
+  #refine(src: Float32Array, out: Float32Array) {
+    const pass = (from: Float32Array, to: Float32Array, n: number, m: number, stepIn: number, stepOut: number, lines: number, lineIn: number, lineOut: number, { I, K }: Weights) => {
       for (let x = 0; x < m; x++) {
         const i = I[x], k0 = K[x * 4], k1 = K[x * 4 + 1], k2 = K[x * 4 + 2], k3 = K[x * 4 + 3];
         for (let r = 0; r < lines; r++) for (let c = 0; c < 3; c++) {

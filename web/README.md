@@ -1,18 +1,21 @@
 # Autumn Wanderer in the browser
 
-The same valley, character, weather and tour as the Mac app, in WebGL 2 and plain JavaScript modules. There are no libraries and there is no bundler.
+The same valley, character, weather and tour as the Mac app, in WebGL 2 and TypeScript. There are no libraries at run time: TypeScript and esbuild are the only tools.
 
 ```sh
+npm install
+npm run watch               # or npm run build: bundles src/ into js/main.js (the demo) and js/kit.js (the test pages)
+npm run check               # type check
 python3 tools/serve.py      # then open http://localhost:8765
 ```
 
-`.github/workflows/pages.yml` publishes this folder to GitHub Pages on every push to `main` that changes it. Any other static web host works too. The download is about 9 MB.
+`.github/workflows/pages.yml` type-checks, builds and publishes this folder to GitHub Pages on every push to `main` that changes it. Any other static web host works too. The download is about 9 MB.
 
 ## How it relates to the Mac app
 
 - **Shaders** are written once, in `../Shaders/*.metal`. `tools/msl2glsl.py` translates them to GLSL. Compute kernels become full-screen passes, and grass placement becomes transform feedback, run once per tile of ground.
 - **The world** (terrain, models, placements, character mesh) is exported by the Mac app to `world.bin.gz`. Textures, clouds, sky and tree impostors are generated in the browser.
-- **The game code** (animation, cloth, camera, clock, weather, tour) is ported by hand from `../Sources` to `js/`. A change on one side has to be repeated on the other.
+- **The game code** (animation, cloth, camera, clock, weather, tour) is ported by hand from `../Sources` to `src/`. A change on one side has to be repeated on the other.
 
 Rebuild the generated files from the repository root after changing a shader or the world:
 
@@ -32,9 +35,11 @@ Rebuild the generated files from the repository root after changing a shader or 
 - `&view=normals` a rendering pass, `&profile` time per pass, `&light` the phone quality
 - `&noclip`, `&nolinear`, `&mrt4` the paths for devices without `EXT_clip_control`, without float texture filtering, or with only four draw buffers
 
+`tools/scenes.sh <folder>` renders seven fixed scenes through the test page in WebKit, for comparing pictures before and after a change with `tools/bin/image-diff` (the Swift tools in `tools/` build into `tools/bin/` on first use).
+
 ## Phones and tablets
 
-The left side of the screen is a thumb stick, the right side turns the camera, and two fingers there zoom. Touch devices get fewer and wider grass blades, smaller textures and shadow maps, a coarser fog volume and terrain grid, distant shadows updated in turns, fog, sky and clouds renewed every fourth frame, simpler trees, a lower output resolution and a steady 30 fps. After some seconds of drawing, iOS slows the whole chip to about half speed (a processor-only load does not set this off, and resting does not reliably undo it), so when that happens the page settles at a steady 20 fps with the resolution one step lower, instead of stuttering. The line at the top left also shows the JavaScript time per frame.
+The left side of the screen is a thumb stick, the right side turns the camera, and two fingers there zoom. Touch devices (all the settings are in `src/quality.ts`) get fewer and wider grass blades, smaller textures and shadow maps, a coarser fog volume and terrain grid, distant shadows updated in turns, fog, sky and clouds renewed every fourth frame, simpler trees, a lower output resolution and a steady 30 fps. After some seconds of drawing, iOS slows the whole chip to about half speed (a processor-only load does not set this off, and resting does not reliably undo it), so when that happens the page settles at a steady 20 fps with the resolution one step lower, instead of stuttering. The line at the top left also shows the JavaScript time per frame.
 
 `bench.html` measures what each part of the picture costs on the device that opens it.
 
@@ -43,14 +48,13 @@ The published site keeps the code in `v/<commit>/`. The menu and, on phones, the
 ## Files
 
 ```
-js/main.js         page, menu, input, automatic resolution
-js/touch.js        thumb stick, look and pinch
-js/game.js         controls, camera rig, tour, loading order
-js/hero.js cape.js animation and cloth
-js/environment.js  clock, weather, lightning
-js/world.js        ground, collision, generated textures
-js/grass.js        plants, placed once per tile of ground
-js/simplify.js     cheaper meshes for shadows and distance
-js/renderer.js     every rendering pass
-js/gl.js data.js math.js
+src/main.ts           page, menu, input, automatic resolution
+src/touch.ts          thumb stick, look and pinch
+src/quality.ts        everything that differs on phones
+src/kit.ts            what the test pages use
+src/math.ts           vectors, matrices, quaternions, noise
+src/game/             game.ts (controls, camera rig, tour, loading), hero.ts cape.ts (animation, cloth), environment.ts (clock, weather, lightning)
+src/world/            world.ts (ground, collision, generated textures), data.ts (world.bin), simplify.ts (cheaper meshes)
+src/render/           renderer.ts (the frame, in order) and its parts: frame, sky, fog, shadows, terrain, scenery (trees, rocks, props, impostors),
+                      grass, character, effects (lightning, rain, snow), post (anti-aliasing, depth of field, bloom, exposure); gl.ts wraps WebGL
 ```

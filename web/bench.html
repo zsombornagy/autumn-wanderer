@@ -3,7 +3,7 @@
 <h1>Speed test</h1><p id="p">Takes about five minutes. Put the phone down and don't touch it until it says Done.</p><button id="go">Start</button> <button id="copy" hidden>Copy result</button><pre id="out"></pre><canvas id="c"></canvas>
 <script type="module">
 // Measures what each part of the picture costs on this device: the frame is drawn with and without it, next to a normal frame for comparison
-import { createGame } from './js/game.js';
+import { createGame } from './js/kit.js';
 const $ = id => document.getElementById(id), lines = [], say = s => { lines.push(s); $('out').textContent = lines.join('\n'); window.webkit?.messageHandlers?.log?.postMessage(s); }, next = () => new Promise(r => requestAnimationFrame(r));
 const PARTS = { 'fog': 'froxel_inject integrate', 'sky and clouds': 'atm_skyview render_clouds scatter sky_sh', 'shadows': 'shMesh shTree shLeaf shHero shCape', 'grass': 'grass plume', 'trees': 'tree leaf impostor', 'props and rocks': 'mesh', 'character': 'hero cape', 'terrain': 'terrain', 'occlusion': 'ssao', 'lighting': 'lighting', 'water': 'water', 'composite': 'composite', 'anti-aliasing': 'taa', 'bloom': 'bloom_down bloom_up auto_exposure', 'falling leaves': 'particles' };
 async function test() {

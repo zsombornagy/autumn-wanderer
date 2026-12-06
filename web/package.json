@@ -1,0 +1,15 @@
+{
+  "name": "autumn-wanderer",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "esbuild src/main.ts src/kit.ts --bundle --outdir=js --format=esm --target=es2022 --sourcemap --log-level=warning",
+    "watch": "esbuild src/main.ts src/kit.ts --bundle --outdir=js --format=esm --target=es2022 --sourcemap --watch",
+    "check": "tsc --noEmit",
+    "shaders": "python3 tools/msl2glsl.py ../Shaders shaders.js"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2",
+    "typescript": "7.0.2"
+  }
+}
