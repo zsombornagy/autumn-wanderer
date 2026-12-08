@@ -90,11 +90,17 @@ Touch devices (all the settings are in `src/quality.ts`) get fewer and wider gra
 - `test.html?cam=3,2,150,0,-3` fixed camera: x, height above ground, z, yaw, pitch
 - `test.html?walk=1.75&follow=10,-4,4&weather=rain&time=15` walking, with the camera at yaw, pitch, distance
 - `test.html?tour=33&frames=200` a moment of the tour
-- `&press=jump@60` a key at a frame, `&orbit=90,4.2` the camera at an angle and distance from the wanderer, `&strip=16,3` a filmstrip of 16 pictures 3 frames apart, `&trace=crouch,vy` values of the wanderer per picture
+- `&press=jump@60` a key at a frame, `&orbit=90,4.2` the camera at an angle and distance from the wanderer, `&look=x,y,z,x,y,z` the camera from one point to another, `&strip=16,3` a filmstrip of 16 pictures 3 frames apart, `&trace=crouch,vy` values of the wanderer per picture
 - `&view=normals` a rendering pass, `&profile` time per pass, `&light` the phone quality
 - `&noclip`, `&nolinear`, `&mrt4` the paths for devices without `EXT_clip_control`, without float texture filtering, or with only four draw buffers
 
 `tools/scenes.sh <folder>` renders seven fixed scenes through the test page in WebKit, for comparing pictures before and after a change with `tools/bin/image-diff` (the Swift tools in `tools/` build into `tools/bin/` on first use).
+
+`tools/zfight.ts` looks for z-fighting in the buildings: faces of different parts that share a plane and overlap. It lists them by line in `buildings.ts` and fails if it finds any:
+
+```sh
+npx esbuild tools/zfight.ts --bundle --platform=node --format=esm --sourcemap --outfile=/tmp/zfight.mjs && node --enable-source-maps /tmp/zfight.mjs
+```
 
 ## Layout
 
@@ -113,7 +119,7 @@ src/shaders/          the GLSL: common, worldgen, atmosphere, weather, terrain, 
 src/render/           renderer.ts (the frame, in order) and its parts: frame, sky, fog, shadows, terrain, scenery (trees, rocks, props, impostors),
                       grass, character, effects (lightning, rain, snow), post (anti-aliasing, depth of field, bloom, exposure); gl.ts wraps WebGL,
                       shaders.ts assembles the programs
-tools/                serve.py (local server), scenes.sh and the Swift helpers for comparing pictures
+tools/                serve.py (local server), scenes.sh, zfight.ts and the Swift helpers for comparing pictures
 docs/                 how it works, with pictures of every pass
 ```
 

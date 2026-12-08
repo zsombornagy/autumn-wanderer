@@ -53,7 +53,7 @@ export function makeTorii(fourLegged: boolean) {
   m.tube(pts, rad, 10, { color: [1, 0.95, 0.8], mat: MAT.STRAW, uv: [0.2, 0.5] });
   for (const x of [-0.62, -0.22, 0.22, 0.62]) {
     let y = H - 2.95 - 0.85 * (1 - x * x);
-    for (let z = 0; z < 4; z++) { m.box([x * (W - 0.45) + (z % 2 === 0 ? 0.07 : -0.07), y - 0.14, 0.24], [0.11, 0.16, 0.006], undefined, { color: [0.80, 0.78, 0.72], mat: MAT.CLOTH | SKIN, bevel: 0.002 }); y -= 0.25; }
+    for (let z = 0; z < 4; z++) { m.box([x * (W - 0.45) + (z % 2 === 0 ? 0.07 : -0.07), y - 0.14, 0.24 + (z % 2) * 0.008], [0.11, 0.16, 0.006], undefined, { color: [0.80, 0.78, 0.72], mat: MAT.CLOTH | SKIN, bevel: 0.002 }); y -= 0.25; }
   }
   return m;
 }
@@ -107,7 +107,9 @@ export function makePagoda() {
     for (let s = 0; s < 4; s++) {
       const q = quat(s * Math.PI / 2, UP), T = (p: Nums) => add(qrot(q, p), [0, y, 0]), box = (c: Nums, size: Nums, o: { color: Nums, mat: number, bevel?: number, ao?: number }) => m.box(T(c), size, q, o);
       for (let c = 0; c < 3; c++) m.lathe(T([(c / 3 * 2 - 1) * hw, 0, hw]), [[0.24, 0], [0.23, h]], 16, { color: vermilion, mat: WOOD, uv: [0.8, 0.4] });
-      for (const yy of [0.16, h * 0.62, h - 0.2]) box([0, yy, hw], [hw, 0.14, 0.13], { color: vermilion, mat: WOOD });
+      // parts that meet at a corner: on odd sides they stop short, or are 5 mm thinner so their faces stay inside the even side's, never on them
+      const odd = s % 2, thin = odd * 0.005;
+      for (const yy of [0.16, h * 0.62, h - 0.2]) box([0, yy, hw], [hw, 0.14 - thin, 0.13], { color: vermilion, mat: WOOD });
       // doors and latticed windows
       const dh = h * 0.28;
       for (const d of [-1, 1]) {
@@ -122,17 +124,18 @@ export function makePagoda() {
       for (let c = 0; c < 4; c++) {
         const x = (c / 3 * 2 - 1) * hw;
         for (let t = 0; t < 3; t++) {
-          box([x, h + 0.10 + t * 0.27, hw + 0.12 + t * 0.42], [0.52 + t * 0.1, 0.085, 0.11], { color: vermilion, mat: WOOD, ao: 0.75 });
-          box([x, h - 0.02 + t * 0.27, hw + 0.25 + t * 0.36], [0.10, 0.08, 0.40], { color: mul(vermilion, 0.9), mat: WOOD, ao: 0.7 });
-          for (const e of [-1, 0, 1]) box([x + e * (0.42 + t * 0.1), h + 0.21 + t * 0.27, hw + 0.12 + t * 0.42], [0.11, 0.055, 0.13], { color: [0.75, 0.62, 0.36], mat: WOOD, ao: 0.75 });
+          box([x, h + 0.10 + t * 0.27, hw + 0.12 + t * 0.42], [0.52 + t * 0.1, 0.085 - thin, 0.11], { color: vermilion, mat: WOOD, ao: 0.75 });
+          box([x, h - 0.02 + t * 0.27, hw + 0.25 + t * 0.36], [0.10 - thin, 0.08 - thin, 0.40], { color: mul(vermilion, 0.9), mat: WOOD, ao: 0.7 });
+          for (const e of [-1, 0, 1]) box([x + e * (0.42 + t * 0.1), h + 0.21 + t * 0.27, hw + 0.12 + t * 0.42], [0.11 - thin, 0.055 - thin, 0.13 - thin], { color: [0.75, 0.62, 0.36], mat: WOOD, ao: 0.75 });
         }
       }
       // balcony with railing
-      const bw = hw + (f === 0 ? 1.6 : 0.95); box([0, 0.02, bw - 0.45], [bw, 0.09, 0.5], { color: mul(darkWood, 1.6), mat: WOOD });
-      if (f > 0 || s !== 0) for (const r of [0.38, 0.80]) box([0, r, bw - 0.06], [bw + 0.18, 0.045, 0.045], { color: vermilion, mat: WOOD, bevel: 0.012 });
+      const bw = hw + (f === 0 ? 1.6 : 0.95); box([0, 0.02, bw - 0.45], [odd ? bw - 0.952 : bw, 0.09, 0.5], { color: mul(darkWood, 1.6), mat: WOOD });
+      // odd rails sit above the post tops and inside the rail they cross
+      if (f > 0 || s !== 0) for (const r of [0.38, 0.80]) box([0, r + odd * 0.002, bw - 0.06], [bw + 0.18, 0.045 - odd * 0.004, 0.045 - thin], { color: vermilion, mat: WOOD, bevel: 0.012 });
       for (let p = 0; p < 9; p++) {
         if (f === 0 && s === 0 && Math.abs(p - 4) < 2) continue;
-        const x = (p / 8 * 2 - 1) * (bw - 0.06); box([x, 0.42, bw - 0.06], [0.05, 0.42, 0.05], { color: vermilion, mat: WOOD, bevel: 0.01 });
+        const x = (p / 8 * 2 - 1) * (bw - 0.06); if (!odd || p % 8) box([x, 0.41, bw - 0.06], [0.05, 0.41, 0.05], { color: vermilion, mat: WOOD, bevel: 0.01 });
         if (p === 0) m.lathe(T([x, 0.84, bw - 0.06]), [[0.06, 0], [0.10, 0.08], [0.07, 0.18], [0, 0.27]], 10, { color: [0.6, 0.45, 0.18], mat: WOOD | METAL });
       }
     }
@@ -146,7 +149,7 @@ export function makePagoda() {
   for (let k = 0; k < 9; k++) {
     const r = 0.62 - k * 0.032;
     m.lathe([0, y + 1.5 + k * 0.58, 0], [[r - 0.08, 0], [r, 0.05], [r, 0.14], [r - 0.08, 0.19], [r - 0.08, 0]], 20, { color: gold, mat: G });
-    for (let a = 0; a < 4; a++) m.box([0, y + 1.6 + k * 0.58, 0], [r - 0.04, 0.03, 0.03], quat(a * Math.PI / 4, UP), { color: gold, mat: G, bevel: 0.005 });
+    for (let a = 0; a < 4; a++) m.box([0, y + 1.6 + k * 0.58, 0], [r - 0.04, 0.03 - a * 0.004, 0.03], quat(a * Math.PI / 4, UP), { color: gold, mat: G, bevel: 0.005 });
   }
   m.lathe([0, y + 7.6, 0], [[0, 0], [0.25, 0.14], [0.3, 0.35], [0.16, 0.6], [0, 0.85]], 16, { color: gold, mat: G });
   return m;

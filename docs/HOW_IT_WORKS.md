@@ -278,6 +278,8 @@ test.html?tour=33&frames=200                             a moment of the cinemat
 
 `tools/scenes.sh <folder>` renders seven fixed scenes through the test page, for comparing pictures before and after a change.
 
+The pagoda is built side by side: each of the four sides draws its own beams, balcony, rails and corner brackets, so where two sides meet at a corner their parts overlap. Overlapping faces in one plane z-fight, flickering between the two as the camera moves. So on odd sides those parts stop short or are 5 mm thinner, keeping their faces inside the even side's. `tools/zfight.ts` checks every building mesh for faces that share a plane.
+
 ---
 
 ## 10. Where to find things
