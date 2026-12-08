@@ -39,7 +39,10 @@ function listen(game: Game) {
   addEventListener('pointerdown', e => useTouch(e.pointerType === 'touch'), true);
   letGo = touchControls(canvas, $('stick'), { active: () => !menu && !game.touring, stick: v => { game.stick = v; }, look: (x, y) => game.rig.look(x * 1.7, y * 1.7), zoom: d => zoom(game, d * 0.02) });
   for (const b of document.querySelectorAll<HTMLElement>('#pad [data-key]')) b.onclick = () => game.press(b.dataset.key ?? '');
-  $('jump').addEventListener('pointerdown', e => { e.preventDefault(); game.press('jump'); });      // on press, not release: a jump must not wait
+  // on press, not release: a jump must not wait. Held down, it glides
+  const jumpButton = $('jump');
+  jumpButton.addEventListener('pointerdown', e => { e.preventDefault(); jumpButton.setPointerCapture(e.pointerId); game.keys.add('jump'); game.press('jump'); });
+  for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) jumpButton.addEventListener(t, () => game.keys.delete('jump'));
   $('padWalk').onclick = () => walk(game); $('padMenu').onclick = () => setMenu(true);
   $('walk').onclick = () => walk(game); $('tour').onclick = () => tour(game);
   canvas.onclick = () => { if (!menu && !game.touring && !document.pointerLockElement) lock(); };

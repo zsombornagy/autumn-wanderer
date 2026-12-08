@@ -232,6 +232,7 @@ There are no keyframes. `src/game/hero.ts` computes the pose from speed, turning
 - **Head** stays level and looks where the camera looks
 - **Reactions**: leaning into acceleration, turns and wind, bowing in rain, and holding the hat in a storm
 - **Jumping**: a short crouch, then a ballistic arc. Standing, the knees tuck at the top and the arms rise; running, the legs split into a leap and the arms swing against them. The feet reach for the ground before landing, and the legs absorb the impact in proportion to the fall speed. In the air the cape falls with the body
+- **Gliding**: holding jump with room below (1.2 m, here or where the wanderer will be in a moment) opens the cape. The fall settles at 1.7 m/s and the speed at 7.5 m/s; steering grips much better than in a jump. The whole skeleton tips forward about the chest and banks into turns, the arms spread and the cape's front edges are held in the hands, so the cloth simulation stretches it into a wing. In the last 0.9 m it flares upright and the feet come under it. Over deep water the cape always opens and levels out a metre above the surface, so the wanderer skims to the shore instead of landing in the lake. The camera rises and looks down while gliding
 
 ### Cape
 The cape is a 27 × 26 grid of points simulated with Verlet integration at 240 steps per second. It collides with capsules around body, legs, arms and swords, and wind pushes it according to its angle. A bicubic refinement to 79 × 76 vertices smooths the silhouette, and the shader adds the finest folds.

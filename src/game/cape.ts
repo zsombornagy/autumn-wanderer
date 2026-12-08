@@ -6,7 +6,8 @@ export type Capsule = number[];
 /** Catmull-Rom weights for each refined column or row: the first source point and four weights */
 interface Weights { I: Int32Array; K: Float32Array }
 
-const W = 27, H = 26, SUB = 3, RW = (W - 1) * SUB + 1, RH = (H - 1) * SUB + 1, N = W * H, CLOTH = 8;
+/** HELD: the row of the front edges that the hands hold when gliding */
+const HELD = 18, W = 27, H = 26, SUB = 3, RW = (W - 1) * SUB + 1, RH = (H - 1) * SUB + 1, N = W * H, CLOTH = 8;
 
 export class Cape {
   /** rest shape, relative to the chest bone */
@@ -53,7 +54,8 @@ export class Cape {
   }
 
   /** caps: [ax, ay, az, bx, by, bz, radius] body capsules. chest: matrix at offset co */
-  step(dt: number, skin: Float32Array, co: number, caps: Capsule[], wind: Nums, time: number, ground: number, gravity = 9.81) {
+  /** hold: the front edges held in the hands (world positions), and how firmly */
+  step(dt: number, skin: Float32Array, co: number, caps: Capsule[], wind: Nums, time: number, ground: number, gravity = 9.81, hold?: { left: Nums, right: Nums, k: number }) {
     const { p, q, last, rest, conI, conF } = this, xf = (k: number) => transform(skin, co, [rest[k], rest[k + 1], rest[k + 2]]), first = xf(0);
     if (!this.ready || Math.hypot(first[0] - p[0], first[1] - p[1], first[2] - p[2]) > 2) {          // start wide, outside the arms
       for (let i = 0; i < N; i++) { const k = 1 + 0.32 * sstep(0, 6, Math.floor(i / W)), o = i * 3; p.set(transform(skin, co, [rest[o] * k, rest[o + 1], rest[o + 2] * k]), o); }
@@ -80,8 +82,12 @@ export class Cape {
       const t = (s + 1) / sub;
       for (let k = 0; k < W * 3; k++) q[k] = p[k] = last[k] + (target[k] - last[k]) * t;
       for (let j = 1; j < 5; j++) for (let k = j * W * 3; k < (j + 1) * W * 3; k++) { const d = (target[k] - p[k]) * (0.5 - 0.1 * j); p[k] += d; q[k] += d * 0.8; }      // keeps the collar on the shoulders
-      for (let it = 0; it < 5; it++) { this.#constrain(p, conI, conF); this.#collide(p, q, C, ground + 0.03); }
+      for (let it = 0; it < 5; it++) { this.#constrain(p, conI, conF); this.#collide(p, q, C, ground + 0.03); if (hold) this.#hold(p, q, hold.left, hold.right, hold.k); }
     }
+  }
+  /** Pulls one point of each front edge to a hand: the first column hangs on the right side, the last on the left */
+  #hold(p: Float32Array, q: Float32Array, left: Nums, right: Nums, k: number) {
+    for (const [i, to] of [[HELD * W, right], [HELD * W + W - 1, left]] as const) for (let c = 0; c < 3; c++) { const o = i * 3 + c, d = (to[c] - p[o]) * k; p[o] += d; q[o] += d * 0.8; }
   }
   #constrain(p: Float32Array, I: Uint16Array, F: Float32Array) {
     for (let c = 0; c < I.length; c += 2) {
