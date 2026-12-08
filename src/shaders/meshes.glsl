@@ -53,6 +53,12 @@ GBuf shadeMesh(MeshOut in_, sampler2DArray C, sampler2DArray Nn, sampler2D noise
     if ((in_.mat & MATF_METAL) != 0u) { metal = 0.48; s.rough = 0.34 + 0.2 * s.h; s.alb = in_.col.rgb; }
     if ((in_.mat & MATF_SKIN) != 0u) { s.alb = in_.col.rgb; s.rough = .46; transl = .22; N = normalize(in_.n); s.ao = 1.0; }
     else if (l == MAT_CLOTH) transl = 0.10;
+    // window lattice: the real bars dither out once a pixel is wider than half a bar; the glowing panel draws them with filtered coverage,
+    // which settles to their average from afar instead of flickering between bar and glow
+    if ((in_.mat & MATF_LATTICE) != 0u) {
+        if ((in_.mat & MATF_EMISSIVE) == 0u) lodFade(max(1.0 - smoothstep(0.03, 0.06, length(fwidth(in_.wp))), 0.001), in_.pos.xy);
+        else { float w = max(fwidth(in_.uv.x), 1e-4), hb = in_.uv.y, d = abs(fract(in_.uv.x + .5) - .5), c = saturate((hb - d) / w + .5); c = mix(c, 2.0 * hb, smoothstep(0.3, 0.9, w)); in_.col.rgb *= 1.0 - 0.95 * c; }
+    }
     if ((in_.mat & MATF_EMISSIVE) != 0u) { metal = 1.0; s.alb = in_.col.rgb; } else weatherSurface(s.alb, s.rough, N, transl, in_.wp, normalize(in_.n), l == MAT_TILE || ((in_.mat & MATF_METAL) != 0u) ? 0.4 : 0.9, l == MAT_CLOTH ? (in_.mat >> 16 == 4u ? 0.06 : 0.26) : (l == MAT_STRAW ? 0.62 : 1.0), noise);
     GBuf o; o.albedo = vec4(sqrt(saturate(s.alb)), s.ao * in_.col.a); o.normal = octEnc(N); o.mat = vec4(saturate(s.rough), transl, metal, 0.5); o.motion = motionVec(in_.cur, in_.prev); return o;
 }

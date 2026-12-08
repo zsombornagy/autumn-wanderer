@@ -40,6 +40,7 @@
 #define MATF_EMISSIVE 0x400u
 #define MATF_METAL 0x800u
 #define MATF_SKIN 0x1000u
+#define MATF_LATTICE 0x2000u
 
 // everything that changes once per frame (src/render/frame.ts)
 layout(std140) uniform FrameBlock {

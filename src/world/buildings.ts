@@ -1,6 +1,6 @@
 // Buildings, from boxes, lathes and tubes: torii gates, the pagoda, stone lanterns, path steps and the pier
-import { RNG, UP, add, cross, fromTo, len, lerp, mul, norm, qrot, quat, sub, type Nums, type Quat, type Vec2, type Vec3 } from '../math.js';
-import { EMISSIVE, MAT, METAL, MOSSY, Mesh, SKIN, TRIPLANAR, rgba } from './mesh.js';
+import { RNG, UP, add, cross, dot, fromTo, len, lerp, mul, norm, qrot, quat, sub, type Nums, type Quat, type Vec2, type Vec3 } from '../math.js';
+import { EMISSIVE, LATTICE, MAT, METAL, MOSSY, Mesh, SKIN, TRIPLANAR, rgba } from './mesh.js';
 
 const vermilion: Vec3 = [0.62, 0.085, 0.028], darkWood: Vec3 = [0.085, 0.052, 0.034], plaster: Vec3 = [0.78, 0.74, 0.65], ink: Vec3 = [0.045, 0.045, 0.05];
 const WOOD = MAT.WOOD, STONE = MAT.MASONRY | TRIPLANAR, STONEM = STONE | MOSSY, TILE = MAT.TILE, CARVED = MAT.ROCK | TRIPLANAR | MOSSY;
@@ -116,9 +116,13 @@ export function makePagoda() {
         box([d * hw / 6.4, dh + 0.25, hw + 0.02], [hw / 6.8, dh, 0.06], { color: darkWood, mat: WOOD });
         for (let r = 0; r < 4; r++) box([d * hw / 6.4, 0.45 + r * dh * 0.55, hw + 0.085], [hw / 7.4, 0.035, 0.02], { color: [0.55, 0.38, 0.13], mat: WOOD | METAL, bevel: 0.006 });
       }
+      // From afar the bars are thinner than a pixel and would flicker against the glow: the panel also draws them, antialiased (u counts bars, v is
+      // the bar's half-width in those units), and the real bars dither away once a pixel is wider than about half of one
       for (const d of [-1, 1]) {
-        box([d * hw * 0.667, dh + 0.25, hw - 0.02], [hw / 4.4, dh * 0.8, 0.03], { color: [0.95, 0.50, 0.16], mat: WOOD | EMISSIVE, bevel: 0.004 });
-        for (let b = 0; b < 11; b++) box([d * hw * 0.667 + (b / 10 - 0.5) * hw / 2.25, dh + 0.25, hw + 0.05], [0.045, dh * 0.82, 0.045], { color: [0.07, 0.10, 0.065], mat: WOOD, bevel: 0.008 });
+        const c: Vec3 = [d * hw * 0.667, dh + 0.25, hw - 0.02], pitch = hw / 22.5, first = m.count, o = T(c), ax = qrot(q, [1, 0, 0]);
+        box(c, [hw / 4.4, dh * 0.8, 0.03], { color: [0.95, 0.50, 0.16], mat: WOOD | EMISSIVE | LATTICE, bevel: 0.004 });
+        for (let k = first; k < m.count; k++) { const p = m.f.slice(k * 8, k * 8 + 3); m.f[k * 8 + 6] = dot(sub(p, o), ax) / pitch; m.f[k * 8 + 7] = 0.045 / pitch; }
+        for (let b = 0; b < 11; b++) box([c[0] + (b - 5) * pitch, dh + 0.25, hw + 0.05], [0.045, dh * 0.82, 0.045], { color: [0.07, 0.10, 0.065], mat: WOOD | LATTICE, bevel: 0.008 });
       }
       // bracket clusters (tokyō) under the eaves
       for (let c = 0; c < 4; c++) {

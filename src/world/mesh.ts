@@ -3,7 +3,7 @@ import { UP, add, cross, fromTo, len, mad, mul, norm, qrot, sub, type Nums, type
 
 // materials (texture layers) and flags, as in src/shaders/common.glsl
 export const MAT = { SOIL: 0, PATH: 1, ROCK: 2, SNOW: 3, PEBBLE: 4, BARK: 5, WOOD: 6, TILE: 7, CLOTH: 8, MASONRY: 9, MOSS: 10, STRAW: 11 } as const;
-export const TRIPLANAR = 0x100, MOSSY = 0x200, EMISSIVE = 0x400, METAL = 0x800, SKIN = 0x1000;
+export const TRIPLANAR = 0x100, MOSSY = 0x200, EMISSIVE = 0x400, METAL = 0x800, SKIN = 0x1000, LATTICE = 0x2000;
 
 /** 40-byte vertices (48 when skinned), as the shaders read them */
 export interface MeshData { vertices: Float32Array; indices: Uint32Array; radius: number }
