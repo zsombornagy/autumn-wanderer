@@ -1,4 +1,6 @@
 # Builds the site and publishes it to GitHub Pages (Settings > Pages > Source: GitHub Actions)
+# If only the deploy step fails (GitHub hiccup), start a new run (Actions > Pages > Run workflow) rather than re-running the failed one:
+# a re-run uploads a second github-pages artifact next to the first, and deploy-pages refuses to choose between them.
 name: Pages
 on:
   push:
