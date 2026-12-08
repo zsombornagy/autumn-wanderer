@@ -23,7 +23,8 @@ function ik(a: Vec3, target: Vec3, l1: number, l2: number, pole: Vec3): [joint: 
   return [add(mad(a, d, l1 * ca), mul(pn, l1 * sa)), mad(a, d, L)];
 }
 /** Length of one full cycle (two steps) */
-const stride = (v: number, run: number) => lerp(lerp(0.62, 1.5, sat(v / 1.75)), 3.35, run);
+/** Length of a full gait cycle, two steps. Runners mostly lengthen their stride to go faster: about 2.5 m at a jog, 3.35 m at a sprint */
+const stride = (v: number, run: number) => lerp(lerp(0.62, 1.5, sat(v / 1.75)), lerp(2.5, 3.35, sat((v - 3) / 2.6)), run);
 /** Jumping: gravity (a little more than real, so that jumps feel quick), take-off speed standing and running, crouch before take-off */
 const GRAVITY = 17, LIFT = 4.7, LIFT_RUN = 4.4, CROUCH = 0.15, CROUCH_RUN = 0.04;
 
@@ -99,21 +100,23 @@ export class Hero {
 
   /** Foot path in the body frame. During stance it moves back at exactly walking speed, so it never slides */
   #foot(ph0: number, s: number, v: number): Foot {
-    const { run, fade } = this, ph = ph0 - Math.floor(ph0), duty = lerp(0.61, 0.36, run), sl = stride(v, run) * duty, z0 = sl * lerp(0.42, 0.3, run), z1 = z0 - sl, strike = lerp(-0.34, -0.12, run), lift = lerp(0.92, 1.1, run);
+    const { run, fade } = this, ph = ph0 - Math.floor(ph0), duty = lerp(0.61, 0.28, run), sl = stride(v, run) * duty, z0 = sl * lerp(0.42, 0.36, run), z1 = z0 - sl, strike = lerp(-0.34, -0.12, run), lift = lerp(0.92, 1.1, run);
     let z: number, y = 0, pitch: number, pl = 1;
-    if (ph < duty) { const t = ph / duty; z = lerp(z0, z1, t); pitch = strike * (1 - sstep(0, 0.16, t)) + lift * sstep(0.5, 1.02, t) ** 1.35; }
+    if (ph < duty) { const t = ph / duty; z = lerp(z0, z1, t); pitch = strike * (1 - sstep(0, 0.16, t)) + lift * lerp(sstep(0.5, 1.02, t) ** 1.35, Math.max(0, (t - 0.4) / 0.6) ** 1.2, run); }   // a runner's heel is still rising as the toe leaves
     else {
-      // walking: a low arc. Running: the heel folds up behind first, then the knee drives forward and the shin opens out before landing
-      const t = (ph - duty) / (1 - duty), u = lerp(t, sstep(0.12, 1, t) ** 0.85, run), m = -sl / duty * (1 - duty) * lerp(0.75, 0.3, run), t2 = u * u, t3 = t2 * u; pl = 0;
-      z = (2 * t3 - 3 * t2 + 1) * z1 + (t3 - 2 * t2 + u) * m + (3 * t2 - 2 * t3) * z0 + (t3 - t2) * m;                        // leaves and meets the ground at matching speed
-      const walkY = 0.045 * Math.max(0, Math.sin(Math.PI * t ** 0.85)) ** 1.2, runY = 0.48 * Math.max(0, Math.sin(Math.PI * t ** 0.55)) ** 1.5 + 0.05 * Math.sin(Math.PI * t) * sstep(0.4, 0.7, t);
-      y = lerp(walkY, runY, run); pitch = lerp(lift + 0.6 * run * Math.sin(Math.PI * t ** 0.7), strike, sstep(lerp(0.08, 0.45, run), 0.92, t));
+      // walking: a low arc. Running: the foot carries on back after push-off while the heel folds up, the knee drives forward,
+      // and the foot reaches past its landing spot and sweeps back to meet the ground nearly at rest
+      const t = (ph - duty) / (1 - duty), m = -sl / duty * (1 - duty) * lerp(0.75, 1, run), t2 = t * t, t3 = t2 * t; pl = 0;
+      z = (2 * t3 - 3 * t2 + 1) * z1 + (t3 - 2 * t2 + t) * m + (3 * t2 - 2 * t3) * z0 + (t3 - t2) * m;                        // leaves and meets the ground at (nearly) its speed
+      const early = (k: number) => 1 - (1 - t) ** k;                                                                          // fast at first, but never a jump
+      const walkY = 0.045 * Math.max(0, Math.sin(Math.PI * t ** 0.85)) ** 1.2, runY = 0.48 * Math.sin(Math.PI * early(1.9)) ** 1.6 + 0.1 * Math.sin(Math.PI * t) ** 0.8 * sstep(0.3, 0.65, t);
+      y = lerp(walkY, runY, run); pitch = lerp(lift + 0.6 * run * Math.sin(Math.PI * early(1.6)), strike, sstep(lerp(0.08, 0.45, run), 0.92, t));
     }
     const w = lerp(0.105, lerp(0.078, 0.045, run), fade); return { p: [s * w, y * fade, z * fade + (1 - fade) * (s > 0 ? 0.055 : -0.045)], pitch: pitch * fade, planted: Math.max(pl, 1 - fade) };
   }
 
   #pose(v: number, brace: number) {
-    const { run, phase, time, turn, gaze, world: w, pos } = this, { sin, cos, max, min } = Math, qH = ry(this.heading), amp = this.fade, idle = 1 - amp, duty = lerp(0.61, 0.34, run);
+    const { run, phase, time, turn, gaze, world: w, pos } = this, { sin, cos, max, min } = Math, qH = ry(this.heading), amp = this.fade, idle = 1 - amp, duty = lerp(0.61, 0.27, run);
     const breath = sin(time * 1.55) * lerp(1, 1.6, run), shift = sin(time * 0.42) * idle, fL = this.#foot(phase, 1, v), fR = this.#foot(phase + 0.5, -1, v);
     const { air, crouch, leap, lead } = this, ground = 1 - air;
     const gnd = (p: Vec3, dz = 0) => { const q = add(pos, qrot(qH, [p[0], 0, p[2] + dz])); return clamp(w.ground(q[0], q[2]) - pos[1], -0.4, 0.4) * ground; }, gL = gnd(fL.p), gR = gnd(fR.p); fL.p[1] += gL; fR.p[1] += gR;
@@ -128,7 +131,7 @@ export class Hero {
       const pl = f.planted > 0.5 && amp > 0.4; if (pl && !this.planted[i]) { this.steps.push([...add(pos, qrot(qH, [f.p[0], f.p[1], f.p[2] - 0.02])), this.heading]); if (this.steps.length > MAX_STEPS) this.steps.shift(); } this.planted[i] = pl;
     });
     // pelvis: vaults over the planted leg when walking, drops into it when running
-    const mid = (phase - duty * 0.5) * 2 * TAU, bobW = 0.021 * cos(mid) - 0.034, bobR = -0.05 * cos(mid) - 0.06, side1 = cos((phase - duty * 0.5) * TAU);
+    const mid = (phase - duty * 0.5) * 2 * TAU, bobW = 0.021 * cos(mid) - 0.034, bobR = -0.05 * cos(mid) - 0.08, side1 = cos((phase - duty * 0.5) * TAU);
     const hip: Vec3 = [side1 * lerp(0.026, 0.012, run) * amp * ground + shift * 0.028, 0.98 - crouch * 0.24 + lerp(bobW, bobR, run) * amp * ground - idle * 0.012 + min(gL, gR) * 0.8 + (max(gL, gR) - min(gL, gR)) * 0.1 + breath * 0.0015, -0.01 * idle];
     const lean = 0.015 + 0.035 * amp + 0.22 * run + clamp(this.accel * 0.03, -0.1, 0.16) * ground + brace + crouch * lerp(0.3, 0.12, run) + air * lerp(0.12 * tuck, 0.08, leap), roll = clamp(-turn * lerp(0.03, 0.06, run) * amp, -0.2, 0.2) - this.side;
     const tw = cos(phase * TAU) * lerp(0.11, 0.17, run) * amp, list = side1 * lerp(0.05, 0.035, run) * amp + shift * 0.045;

@@ -1,7 +1,7 @@
 <!doctype html><meta charset=utf-8><style>html,body{margin:0;background:#000}canvas{display:block;width:1280px;height:720px}</style><canvas id=c width=1280 height=720></canvas><script type=module>
 const log = s => window.webkit?.messageHandlers?.log ? window.webkit.messageHandlers.log.postMessage(String(s)) : console.log(s);
 try {
-  const q = new URLSearchParams(location.search), { createGame, WEATHER, VIEWS, breathe } = await import('./js/kit.js'), rad = Math.PI / 180;
+  const q = new URLSearchParams(location.search), { createGame, WEATHER, VIEWS, breathe, B, REST } = await import('./js/kit.js'), rad = Math.PI / 180;
   const game = await createGame(document.getElementById('c'), () => {}), { env, hero, world, renderer: r, rig } = game, g = r.gpu.g;
   if (q.get('time')) env.setHour(+q.get('time')); if (q.get('weather')) env.setWeather(WEATHER.findIndex(w => w.name.toLowerCase().startsWith(q.get('weather')))); if (q.get('view')) r.debugView = VIEWS.indexOf(q.get('view'));
   if (q.get('pos')) { const p = q.get('pos').split(',').map(Number); hero.teleport(p[0], p[1], Math.PI); rig.reset(hero.pos); } if (q.get('follow')) { const f = q.get('follow').split(',').map(Number); rig.yaw = f[0] * rad; rig.pitch = f[1] * rad; rig.dist = f[2]; rig.reset(hero.pos); }
@@ -14,6 +14,8 @@ try {
     if (orbit) { const a = hero.heading + orbit[0] * rad, at = [hero.pos[0], world.ground(hero.pos[0], hero.pos[2]) + 0.95, hero.pos[2]], p = [at[0] + Math.sin(a) * orbit[1], at[1] + (orbit[2] ?? 0), at[2] + Math.cos(a) * orbit[1]], d = [at[0] - p[0], at[1] - p[1], at[2] - p[2]], l = Math.hypot(...d);
       game.camera = { pos: p, fwd: d.map(x => x / l), fov: 40 * rad, focus: l, dof: 0 }; }
   };
+  // a joint in the world, and its height above the ground: trace=footL,footR
+  const joint = b => { const m = hero.skin.subarray(b * 16), [x, y, z] = REST[b], w = [0, 1, 2].map(i => m[i] * x + m[4 + i] * y + m[8 + i] * z + m[12 + i]); return `${w[0].toFixed(3)},${w[2].toFixed(3)} up ${(w[1] - world.ground(w[0], w[2])).toFixed(3)}`; };
   const presses = (q.get('press') ?? '').split(',').filter(Boolean).map(p => p.split('@'));
   const prof = {}; let pt = 0, px = new Uint8Array(4), tiny = g.createFramebuffer(), tt = g.createTexture();
   r.gpu.unit0({ target: g.TEXTURE_2D, t: tt }); g.texStorage2D(g.TEXTURE_2D, 1, g.RGBA8, 1, 1); g.bindFramebuffer(g.FRAMEBUFFER, tiny); g.framebufferTexture2D(g.FRAMEBUFFER, g.COLOR_ATTACHMENT0, g.TEXTURE_2D, tt, 0); let tick = 0;
@@ -33,7 +35,7 @@ try {
     bc.fillStyle = '#000'; bc.fillRect(0, 0, 1280, 720);
     for (let f = 0; f < n; f++) {
       for (let k = 0; k < every; k++) { game.update(1 / 60); place(); for (const [key, at] of presses) if (+at === N + f * every + k) game.press(key); r.render(game.camera, 1 / 60); }
-      if (q.has('trace')) log(`${f}: ${q.get('trace').split(',').map(k => k + ' ' + (+hero[k]).toFixed(3)).join('  ')}`);
+      if (q.has('trace')) log(`${f}: ${q.get('trace').split(',').map(k => k + ' ' + (k in B ? joint(B[k]) : (+hero[k]).toFixed(3))).join('  ')}`);
       g.readPixels(0, 0, 1, 1, g.RGBA, g.UNSIGNED_BYTE, new Uint8Array(4)); bc.drawImage(src, (src.width - sw) / 2, (src.height - sh) / 2, sw, sh, (f % cols) * w, Math.floor(f / cols) * h, w, h);
     }
   } else bc.drawImage(document.getElementById('c'), 0, 0, 1280, 720);

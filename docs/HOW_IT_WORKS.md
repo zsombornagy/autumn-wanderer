@@ -225,7 +225,7 @@ The mesh carries shapes only. Lapels, woven crosses, sash pattern, stitching, st
 ### Animation
 There are no keyframes. `src/game/hero.ts` computes the pose from speed, turning, acceleration and weather:
 
-- **Feet first.** A gait function gives each foot a path. While it is on the ground it moves back at exactly walking speed, so it does not slide. It follows the slope, rolls over the toe and swings through. When running, the swing leg folds, heel towards the hip, before the knee drives forward
+- **Feet first.** A gait function gives each foot a path. While it is on the ground it moves back at exactly walking speed, so it does not slide. It follows the slope, rolls over the toe and swings through. When running, the foot carries on back after push-off while the heel folds up towards the hip, the knee drives forward, and the foot reaches past its landing spot and sweeps back to touch down nearly at rest. Contact is short and starts under the body, within the leg's reach: a planted foot out of reach would pull the hips down, and they would spring back up when it lifts. Faster running lengthens the stride more than it quickens the steps
 - **Legs** are solved with two-bone inverse kinematics. The hip is lowered if a planted leg could not reach
 - **Pelvis and spine** vault over the standing leg when walking, sink when running, and twist against each other
 - **Arms** swing against the legs with a lagging forearm. The left hand rests on the sword

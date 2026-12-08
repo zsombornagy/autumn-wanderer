@@ -90,7 +90,7 @@ Touch devices (all the settings are in `src/quality.ts`) get fewer and wider gra
 - `test.html?cam=3,2,150,0,-3` fixed camera: x, height above ground, z, yaw, pitch
 - `test.html?walk=1.75&follow=10,-4,4&weather=rain&time=15` walking, with the camera at yaw, pitch, distance
 - `test.html?tour=33&frames=200` a moment of the tour
-- `&press=jump@60` a key at a frame, `&orbit=90,4.2` the camera at an angle and distance from the wanderer, `&look=x,y,z,x,y,z` the camera from one point to another, `&strip=16,3` a filmstrip of 16 pictures 3 frames apart, `&trace=crouch,vy` values of the wanderer per picture
+- `&press=jump@60` a key at a frame, `&orbit=90,4.2` the camera at an angle and distance from the wanderer, `&look=x,y,z,x,y,z` the camera from one point to another, `&strip=16,3` a filmstrip of 16 pictures 3 frames apart, `&trace=crouch,vy,footL` values of the wanderer per picture (a bone name gives its place and height above the ground)
 - `&view=normals` a rendering pass, `&profile` time per pass, `&light` the phone quality
 - `&noclip`, `&nolinear`, `&mrt4` the paths for devices without `EXT_clip_control`, without float texture filtering, or with only four draw buffers
 
