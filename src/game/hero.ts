@@ -2,7 +2,7 @@
 // feet are planted by a gait function, legs and arms are solved with two-bone IK
 import { UP, add, clamp, cross, damp, dot, fromTo, len, lerp, mad, mix3, mul, norm, qchain, qmul, qrot, quat, sat, slerp, sstep, sub, transform, vnoise, wrapAngle, writeRigid } from '../math.js';
 import { Cape, type Capsule } from './cape.js';
-import { REST } from './body.js';
+import { REST, SWORD } from './body.js';
 import type { Environment } from './environment.js';
 import type { World } from '../world/world.js';
 import type { Quat, Vec3 } from '../math.js';
@@ -15,6 +15,8 @@ export type Step = [number, number, number, number];
 const BONES = 24, MAX_STEPS = 48, TAU = 2 * Math.PI, X: Vec3 = [1, 0, 0], Z: Vec3 = [0, 0, 1];
 const off = (a: number, b: number) => sub(REST[a], REST[b]), rx = (a: number) => quat(a, X), ry = (a: number) => quat(a, UP), rz = (a: number) => quat(a, Z);
 const THIGH = len(off(5, 4)), SHIN = len(off(6, 5));
+/** The middle of the right palm in the rest pose, where it holds the sword */
+const PALM: Vec3 = [-0.337, 0.875, 0.04];
 
 /** Returns joint and end position. Close to full reach the target is eased in, which avoids knee snapping */
 function ik(a: Vec3, target: Vec3, l1: number, l2: number, pole: Vec3): [joint: Vec3, end: Vec3] {
@@ -31,6 +33,25 @@ const GRAVITY = 17, LIFT = 4.7, LIFT_RUN = 4.4, CROUCH = 0.15, CROUCH_RUN = 0.04
 const SINK = 1.7, GLIDE = 7.5, GLIDE_TILT = 1.2;
 /** Rolling: how long a forward roll takes, s, and its speed, m/s */
 const ROLL = 0.72, ROLL_SPEED = 5.2;
+/** Sword: drawing it out of the scabbard, the wind-up, the cut itself and the recovery, s; idle time before it goes back, and sheathing */
+const DRAW = 0.22, WIND = 0.1, CUT = 0.16, RECOVER = 0.3, SHEATHE_AFTER = 2.8, SHEATHE = 0.55;
+/** How long a point of the sword's trail lasts, s */
+export const TRAIL = 0.15;
+/** Each cut is an arc of the right hand around the chest, through three directions (body frame: x the body's left, z forward).
+ *  The blade points outwards along the radius and its edge leads; each ends out to the side, where it can be seen from behind, and holds there a moment. 0 is the draw cut out of the scabbard; then 1, 2, 3 in turn */
+const CUTS: Vec3[][] = [[[0.8, -0.45, 0.4], [0, -0.1, 1], [-0.95, 0.2, 0.15]], [[-0.6, 0.7, 0.4], [0, 0.15, 1], [0.75, -0.6, 0.15]],
+  [[-0.9, 0, 0.35], [0, -0.05, 1], [0.95, -0.15, 0.15]], [[0.65, -0.6, 0.45], [0, 0, 1], [-0.7, 0.7, 0.15]]].map(c => c.map(v => norm(v)));
+/** Where the right hand holds the sword: the palm, which way the blade points, its edge, how much the arm follows (k), and whether it is in hand */
+interface Grip { palm: Vec3; b: Vec3; e: Vec3; k: number; held: boolean }
+/** The rotation taking a1 to b1, and a2 as close as it can to b2 */
+function align(a1: Vec3, a2: Vec3, b1: Vec3, b2: Vec3): Quat {
+  const n = norm(b1), q1 = fromTo(norm(a1), n), flat = (v: Vec3) => norm(mad(v, n, -dot(v, n))), x = flat(qrot(q1, a2)), y = flat(b2);
+  return qmul(quat(Math.atan2(dot(cross(x, y), n), dot(x, y)), n), q1);
+}
+const blend = (a: Grip, b: Grip, t: number): Grip => {
+  const bb = norm(mix3(a.b, b.b, t)), e = norm(mad(mix3(a.e, b.e, t), bb, -dot(mix3(a.e, b.e, t), bb)));
+  return { palm: mix3(a.palm, b.palm, t), b: bb, e, k: lerp(a.k, b.k, t), held: t < 0.5 ? a.held : b.held };
+};
 
 export class Hero {
   heading = Math.PI; speed = 0; phase = 0; time = 0; steps: Step[] = [];
@@ -45,12 +66,49 @@ export class Hero {
   hold = false; gliding = false; glide = 0; height = 0;
   /** roll: time since it began (-1: none), and whether it still has to turn to the way the player steers */
   rollT = -1; rollTurn = false;
+  /** sword: what it is doing and for how long, which cut, whether it is out, another cut asked for, time since the last one, the grip last frame */
+  act: 'none' | 'draw' | 'cut' | 'sheathe' = 'none'; actT = 0; cut = 0; drawn = false; queued = false; idle = 0; grip: Grip = { palm: [0, 1, 0], b: [0, 0, 1], e: [0, -1, 0], k: 0, held: false }; from = this.grip;
+  /** the blade during a cut, for its trail: [base xyz, tip xyz, time] samples, newest last */
+  trail: number[][] = [];
 
   /** Put it in the world with teleport() once the ground exists */
   constructor(readonly world: World, capeRate: number) { this.cape = new Cape(capeRate); this.pos = [0, 0, 0]; this.slopeY = 0; }
-  teleport(x: number, z: number, heading: number) { this.pos = [x, this.world.ground(x, z), z]; this.slopeY = this.pos[1]; this.heading = this.lastHeading = heading; this.speed = 0; this.turn = 0; this.steps = []; this.fresh = true; this.prep = -1; this.flying = false; this.vy = 0; this.air = 0; this.crouch = 0; this.impact = 0; this.gliding = false; this.glide = 0; this.height = 0; this.rollT = -1; }
+  teleport(x: number, z: number, heading: number) { this.pos = [x, this.world.ground(x, z), z]; this.slopeY = this.pos[1]; this.heading = this.lastHeading = heading; this.speed = 0; this.turn = 0; this.steps = []; this.fresh = true; this.prep = -1; this.flying = false; this.vy = 0; this.air = 0; this.crouch = 0; this.impact = 0; this.gliding = false; this.glide = 0; this.height = 0; this.rollT = -1; this.act = 'none'; this.drawn = false; this.queued = false; this.grip.k = 0; this.grip.held = false; this.trail = []; }
   jump() { if (!this.flying && this.prep < 0 && this.rollT < 0) this.prep = 0; }
   roll() { if (!this.flying && this.prep < 0 && this.rollT < 0) { this.rollT = 0; this.rollTurn = true; } }
+  /** A cut: the first draws the sword with it, more presses chain cuts. Not in the air or in a roll */
+  slash() {
+    if (this.flying || this.rollT >= 0) return;
+    if (this.act === 'none') this.#start(this.drawn ? 'cut' : 'draw'); else this.queued = true;
+  }
+  #start(act: 'draw' | 'cut' | 'sheathe') { this.from = this.grip; this.act = act; this.actT = 0; this.queued = false; if (act === 'draw') this.cut = 0; else if (act === 'cut') this.cut = this.cut % 3 + 1; if (act !== 'sheathe') this.drawn = true; }
+  /** The sword's timeline: chained cuts start as soon as the one before has struck, an idle sword goes back into its scabbard */
+  #swordStep(dt: number) {
+    this.actT += dt; const t = this.actT, len = this.act === 'draw' ? DRAW + 0.05 + CUT + RECOVER : this.act === 'cut' ? WIND + CUT + RECOVER : SHEATHE, struck = len - RECOVER + 0.06;
+    if ((this.act === 'draw' || this.act === 'cut') && this.queued && t >= struck) this.#start('cut');
+    else if (this.act !== 'none' && t >= len) { if (this.act === 'sheathe') this.drawn = false; this.act = 'none'; this.idle = 0; if (this.queued) this.#start(this.drawn ? 'cut' : 'draw'); }
+    else if (this.act === 'none' && this.drawn && (this.idle += dt) > SHEATHE_AFTER && !this.flying && this.rollT < 0) this.#start('sheathe');
+  }
+  /** The right hand's grip this frame, in the body frame: keyframes, eased, between the scabbard (S), the blade just out of it (O),
+   *  the arcs of the cuts and the guard, held out in front (G). hip and qP place the scabbard */
+  #gripPose(hip: Vec3, qP: Quat): Grip {
+    const S: Grip = { palm: add(hip, qrot(qP, sub(SWORD.grip, REST[0]))), b: qrot(qP, SWORD.dir), e: qrot(qP, SWORD.edge), k: 1, held: true };
+    const O: Grip = { ...S, palm: mad(S.palm, S.b, -0.6) }, G: Grip = { palm: add(hip, [-0.1, 0.1, 0.42]), b: norm([0.08, 0.42, 0.9]), e: norm([0, -0.9, 0.42]), k: 1, held: true };
+    const C = add(hip, [-0.06, 0.32, 0.14]), arc = (c: number, u: number): Grip => {
+      const [a, m, z] = CUTS[c], dir = (v: number) => v < 0.5 ? norm(mix3(a, m, v * 2)) : norm(mix3(m, z, v * 2 - 1)), r = dir(u), e = sub(dir(Math.min(1, u + 0.02)), dir(Math.max(0, u - 0.02)));
+      return { palm: mad(C, r, 0.48), b: r, e: norm(mad(e, r, -dot(e, r))), k: 1, held: true };
+    };
+    const go = (a: Grip, b: Grip) => (f: number) => blend(a, b, f), from = this.from, c = this.cut;
+    const keys: [number, (f: number) => Grip, boolean][] = this.act === 'draw' ? [[0.1, go(from, S), false], [0.12, go(S, O), true], [0.05, go(O, arc(0, 0)), true], [CUT, f => arc(0, f), true], [RECOVER, f => blend(arc(0, 1), G, sstep(0.3, 1, f)), true]]
+      : this.act === 'cut' ? [[WIND, go(from, arc(c, 0)), true], [CUT, f => arc(c, f), true], [RECOVER, f => blend(arc(c, 1), G, sstep(0.3, 1, f)), true]]
+      : this.act === 'sheathe' ? [[0.2, go(from, O), true], [0.2, go(O, S), true], [0.15, go(S, { ...S, k: 0 }), false]]
+      : [[1, () => this.drawn ? G : { ...S, k: 0, held: false }, this.drawn]];
+    let t = this.actT, g = keys[keys.length - 1][1](1), held = keys[keys.length - 1][2];
+    for (const [d, f, h] of keys) { if (t < d) { g = f(sstep(0, 1, t / d)); held = h; break; } t -= d; }
+    return this.grip = { ...g, held };
+  }
+  /** True while a cut is under way: the wanderer slows down to strike */
+  get striking() { return this.act === 'draw' || this.act === 'cut' && this.actT < WIND + CUT + 0.1; }
 
   /** move: desired velocity [x, z]. lookYaw: where the player looks, the head follows */
   update(dt: number, move: [number, number], env: Environment, lookYaw: number | null) {
@@ -60,10 +118,11 @@ export class Hero {
       if (this.rollTurn) { if (want > 0.05) this.heading = this.lastHeading = Math.atan2(move[0], move[1]); this.speed = Math.max(this.speed, ROLL_SPEED * 0.8); this.rollTurn = false; }
       if ((this.rollT += dt) >= ROLL) this.rollT = -1;
     }
+    this.#swordStep(dt);
     const rolling = this.rollT >= 0 && this.rollT < ROLL * 0.8;
     const grip = this.flying ? (this.gliding ? 0.5 : 0.12) : rolling ? 0.15 : 1;             // a jump steers only a little, a glide banks into turns
     if (want > 0.05) this.heading += wrapAngle(Math.atan2(move[0], move[1]) - this.heading) * damp(lerp(8, 5.5, this.run) * grip, dt);
-    const goal = this.gliding ? GLIDE * (want > 0.05 ? 1 : 0.85) : rolling ? ROLL_SPEED : want;      // a glide keeps going forward
+    const goal = this.gliding ? GLIDE * (want > 0.05 ? 1 : 0.85) : rolling ? ROLL_SPEED : this.striking ? Math.min(want, 1.2) : want;      // a glide keeps going forward, a cut slows to a step
     this.speed += (goal - this.speed) * damp(rolling ? 10 : (goal > this.speed ? 3.6 : 5.5) * grip, dt);
     const old = this.pos, np = mad(old, [Math.sin(this.heading), 0, Math.cos(this.heading)], this.speed * dt); w.collide(np, 0.3);
     const gy = w.ground(np[0], np[2]), span = Math.max(Math.hypot(np[0] - old[0], np[2] - old[2]), 1e-4);
@@ -167,8 +226,10 @@ export class Hero {
     const hip: Vec3 = [side1 * lerp(0.026, 0.012, run) * amp * ground + shift * 0.028, 0.98 - crouch * 0.24 - curl * 0.42 + lerp(bobW, bobR, run) * amp * ground - idle * 0.012 + min(gL, gR) * 0.8 + (max(gL, gR) - min(gL, gR)) * 0.1 + breath * 0.0015, -0.01 * idle];
     const lean = (0.015 + 0.035 * amp + 0.22 * run + clamp(this.accel * 0.03, -0.1, 0.16) * ground + brace + crouch * lerp(0.3, 0.12, run) + air * lerp(0.12 * tuck, 0.08, leap)) * (1 - 0.7 * this.glide) + curl * 1.05, roll = clamp(-turn * lerp(0.03, 0.06, run) * amp, -0.2, 0.2) - this.side;
     const tw = cos(phase * TAU) * lerp(0.11, 0.17, run) * amp, list = side1 * lerp(0.05, 0.035, run) * amp + shift * 0.045;
-    const qP = qchain(ry(-tw), rx(lean * 0.35 + 0.03 * run), rz(roll * 0.4 + list)), qS = qchain(ry(-tw * 0.2), rx(lean * 0.75), rz(roll * 0.8 - list * 0.4));
-    const qC = qchain(ry(tw * 1.05 + gaze * 0.18), rx(lean * 1.05 - 0.02 + breath * 0.009 + 0.012 * cos(mid) * amp), rz(roll - list * 0.7));
+    // the sword: the chest turns after the hand and leans into a cut
+    const g = this.#gripPose(hip, qchain(ry(-tw), rx(lean * 0.35 + 0.03 * run), rz(roll * 0.4 + list))), sTw = g.k * clamp((g.palm[0] - hip[0]) * 0.9, -0.5, 0.5), sLean = this.act === 'cut' || this.act === 'draw' ? 0.12 * g.k : 0;
+    const qP = qchain(ry(-tw), rx(lean * 0.35 + 0.03 * run), rz(roll * 0.4 + list)), qS = qchain(ry(-tw * 0.2 + sTw * 0.4), rx(lean * 0.75 + sLean * 0.5), rz(roll * 0.8 - list * 0.4));
+    const qC = qchain(ry(tw * 1.05 + gaze * 0.18 + sTw * 0.6), rx(lean * 1.05 + sLean - 0.02 + breath * 0.009 + 0.012 * cos(mid) * amp), rz(roll - list * 0.7));
     // the head stays level, leads into turns and follows the camera
     const qN = qchain(ry(gaze * 0.75 + clamp(turn * 0.1, -0.35, 0.35) + sin(time * 0.31) * 0.16 * idle), rx(0.05 + curl * 0.55 - tilt * GLIDE_TILT * 0.75 + lean * 0.3 + this.bow + sin(time * 0.5) * 0.02 - 0.01 * cos(mid) * amp), rz(roll * 0.35));
     const ankle = (f: Foot, s: number): [Vec3, Quat] => {
@@ -197,12 +258,23 @@ export class Hero {
         const [j, e] = ik(P[u], mix3(P[u + 2], target, k), len(off(u + 1, u)), len(off(u + 2, u + 1)), mix3(sub(P[u + 1], P[u]), pole, k)); P[u + 1] = j; P[u + 2] = e; Q[u] = aim(u, u + 1, P[u], j); Q[u + 1] = aim(u + 1, u + 2, j, e); Q[u + 2] = slerp(Q[u + 2], hand, k);
       };
       if (s > 0) reach(add(P[0], qrot(qP, sub([0.205, 1.135, 0.085], REST[0]))), qmul(qP, fromTo(down, norm([-0.22, -0.62, 0.62]))), qrot(qC, [0.3, -0.75, -0.6]), sstep(0.75, 0.15, run) * 0.96 * (1 - air) * (1 - crouch * 0.6) * (1 - glide) * (1 - curl));
-      else reach(add(P[3], qrot(qN, sub([-0.205, 1.605, 0.185], REST[3]))), qmul(qN, fromTo(down, norm([0.1, 0.8, 0.4]))), qrot(qC, [-0.75, -0.75, 0.35]), this.hatHold * (1 - 0.75 * run) * (1 - glide) * (1 - curl));
+      else {
+        reach(add(P[3], qrot(qN, sub([-0.205, 1.605, 0.185], REST[3]))), qmul(qN, fromTo(down, norm([0.1, 0.8, 0.4]))), qrot(qC, [-0.75, -0.75, 0.35]), this.hatHold * (1 - 0.75 * run) * (1 - glide) * (1 - curl) * (1 - g.k));
+        // the sword hand: the fist closes round the grip, fingers towards the edge and the thumb along the blade
+        reach(mad(g.palm, g.e, -0.075), align(down, Z, g.e, g.b), qrot(qC, [-0.6, -0.6, -0.4]), g.k * (1 - curl) * (1 - glide));
+      }
     }
     // gliding tips the whole body forward about the chest, and banks it into turns; a roll turns it over about the middle of the ball.
     // Rolling, the lowest joint is kept a hand's width above the ground, so the back and shoulders roll along it, and the hat's crown just above it
     const qT = qmul(rz(clamp(-turn * 0.3, -0.5, 0.5) * tilt), rx(tilt * GLIDE_TILT + spin)), pivot: Vec3 = this.rollT >= 0 ? [0, 0.52, 0.08] : [0, 1.05, 0];
     const at = P.slice(0, 16).map(p => add(pivot, qrot(qT, sub(p, pivot)))), hat = add(pivot, qrot(qT, sub(add(P[3], qrot(Q[3], [0, 0.3, 0.04])), pivot))), rest = (Math.max(0.11 - Math.min(...at.map(p => p[1])), 0.03 - hat[1])) * sstep(0, 0.18, r) * (1 - sstep(0.82, 1, r));
     for (let b = 0; b < 16; b++) writeRigid(this.skin, b * 16, qmul(qH, qmul(qT, Q[b])), add(pos, qrot(qH, add(at[b], [0, rest, 0]))), REST[b]);
+    // the sword in hand follows the palm; sheathed, it is part of the pelvis
+    if (g.held) writeRigid(this.skin, 16 * 16, qmul(qH, qmul(qT, align(SWORD.dir, SWORD.edge, g.b, g.e))), transform(this.skin, 15 * 16, PALM), SWORD.grip);
+    else this.skin.copyWithin(16 * 16, 0, 16);
+    // the trail: the outer two thirds of the blade, while it is cutting
+    const t = this.actT, slicing = g.held && (this.act === 'draw' ? t > DRAW + 0.05 && t < DRAW + 0.05 + CUT + 0.03 : this.act === 'cut' && t > WIND && t < WIND + CUT + 0.03);
+    if (slicing) this.trail.push([...transform(this.skin, 16 * 16, mad(SWORD.grip, SWORD.dir, 0.3)), ...transform(this.skin, 16 * 16, SWORD.tip), this.time]);
+    this.trail = this.trail.filter(s => this.time - s[6] < TRAIL);
   }
 }

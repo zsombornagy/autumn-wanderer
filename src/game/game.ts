@@ -82,6 +82,7 @@ export class Game {
     if (k === 'c') this.tour(!this.touring);
     if (k === 'jump' && !this.touring) this.hero.jump();
     if (k === 'roll' && !this.touring) this.hero.roll();
+    if (k === 'slash' && !this.touring) this.hero.slash();
   }
   tour(on: boolean) {
     if (on === this.touring) return; this.touring = on; this.tourT = 0; this.shot = -1;

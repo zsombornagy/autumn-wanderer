@@ -4,7 +4,11 @@ import { UP, add, cross, mad, mul, norm, qrot, quat, sat, sstep, sub, vnoise, le
 import { MAT, METAL, Mesh, TRIPLANAR, rgba, type MeshData } from '../world/mesh.js';
 
 /** Bones */
-export const B = { pelvis: 0, spine: 1, chest: 2, head: 3, thighL: 4, shinL: 5, footL: 6, thighR: 7, shinR: 8, footR: 9, uarmL: 10, foreL: 11, handL: 12, uarmR: 13, foreR: 14, handR: 15 } as const;
+export const B = { pelvis: 0, spine: 1, chest: 2, head: 3, thighL: 4, shinL: 5, footL: 6, thighR: 7, shinR: 8, footR: 9, uarmL: 10, foreL: 11, handL: 12, uarmR: 13, foreR: 14, handR: 15, sword: 16 } as const;
+/** The katana in the rest pose, sheathed at the left hip: where the right hand grips it, which way the blade points (to the tip) and its edge.
+ *  The hilt and blade follow their own bone, which copies the pelvis while sheathed */
+const KATANA = (() => { const off: Vec3 = [0.185, 1.045, 0.10], d = norm([0.17, -0.60, -0.78]), x = norm(cross(d, UP)), y = cross(x, d); return { off, d, y, guard: mad(off, d, -0.004) }; })();
+export const SWORD = { grip: mad(KATANA.guard, KATANA.d, -0.075), dir: KATANA.d, edge: mul(KATANA.y, -1), tip: add(mad(KATANA.off, KATANA.d, 0.72 * 15 / 16), mul(KATANA.y, 0.06 * (15 / 16) ** 2 * 0.72 * 1.3)) };
 /** Where each bone starts in the rest pose */
 export const REST: Vec3[] = [[0, 0.98, 0], [0, 1.1, 0], [0, 1.28, 0], [0, 1.5, 0.005], [0.095, 0.94, 0], [0.105, 0.5, 0.012], [0.11, 0.085, 0], [-0.095, 0.94, 0], [-0.105, 0.5, 0.012], [-0.11, 0.085, 0],
   [0.185, 1.425, 0], [0.265, 1.165, -0.01], [0.325, 0.93, 0.03], [-0.185, 1.425, 0], [-0.265, 1.165, -0.01], [-0.325, 0.93, 0.03]];
@@ -201,11 +205,25 @@ export function buildBody(): MeshData {
     const k = new Mesh(), d = norm([0.17 + roll, -0.60, -0.78]), x = norm(cross(d, UP)), y = cross(x, d), pts: Vec3[] = [], rr: number[] = [], brass: Vec3 = [0.34, 0.25, 0.11];
     for (let j = 0; j <= 16; j++) { const t = j / 16; pts.push(add(mad(off, d, t * length), mul(y, 0.06 * t * t * length * 1.3))); rr.push(0.0165 * (t > 0.97 ? 0.7 : 1)); }
     k.tube(pts, rr, 12, { color: [0.035, 0.030, 0.034], mat: MAT.WOOD }); k.tube([mad(pts[0], d, 0.12), mad(pts[0], d, 0.17)], [0.0195, 0.0195], 12, { color: [0.45, 0.32, 0.10], mat: MAT.CLOTH });
-    const g = mad(off, d, -0.004); k.tube([mad(g, d, -0.004), mad(g, d, -0.0039), mad(g, d, 0.0039), mad(g, d, 0.004)], [0.001, 0.040, 0.040, 0.001], 24, { color: brass, mat: MAT.WOOD | METAL });
+    if (roll === 0) m.rigid(k, B.pelvis);
+    // the katana's hilt and blade can be drawn: they get the sword bone. The blade follows the scabbard's curve inside it, edge on the outside
+    const katana = roll === 0, h = katana ? new Mesh() : k, g = mad(off, d, -0.004);
+    if (katana) {
+      const at = (t: number, w: number, th: number): Vec3 => add(pts[Math.round(t * 16)], add(mul(y, w), mul(x, th)));
+      const steel = { color: [0.62, 0.64, 0.68], mat: MAT.WOOD | METAL };
+      // it stops 4.5 cm short of the scabbard's open end, so no steel shows there while sheathed
+      const w = (t: number) => 0.0135 * (t > 0.85 ? 1 - (t - 0.85) / 0.0875 * 0.9 : 1);
+      for (let j = 0; j < 15; j++) {
+        const t0 = j / 16, t1 = (j + 1) / 16, w0 = w(t0), w1 = w(t1);
+        // spine (+y side, 3 mm thick) and edge (-y side, a sharp line): four long faces
+        const s0 = at(t0, w0, 0), s1 = at(t1, w1, 0), e0 = at(t0, -w0, 0), e1 = at(t1, -w1, 0), a0 = at(t0, w0 * 0.3, 0.003), a1 = at(t1, w1 * 0.3, 0.003), b0 = at(t0, w0 * 0.3, -0.003), b1 = at(t1, w1 * 0.3, -0.003);
+        for (const [p0, p1, q0, q1] of [[s0, s1, a0, a1], [a0, a1, e0, e1], [e0, e1, b0, b1], [b0, b1, s0, s1]]) h.face([p0, q0, q1, p1], steel.color, steel.mat);
+      }
+    } k.tube([mad(g, d, -0.004), mad(g, d, -0.0039), mad(g, d, 0.0039), mad(g, d, 0.004)], [0.001, 0.040, 0.040, 0.001], 24, { color: brass, mat: MAT.WOOD | METAL });
     const hl = length * 0.36, hp: Vec3[] = [], hr: number[] = [];
     for (let j = 0; j <= 28; j++) { const t = j / 28; hp.push(add(mad(g, d, -(0.005 + t * hl)), mul(y, -0.02 * t * t))); hr.push(0.0155 + 0.0022 * Math.abs(Math.sin(t * 34))); }
-    k.tube(hp, hr, 10, { color: [0.10, 0.085, 0.10], mat: MAT.CLOTH }); k.tube([hp[28], mad(hp[28], d, -0.014)], [0.0185, 0.012], 10, { color: brass, mat: MAT.WOOD | METAL });
-    m.rigid(k, B.pelvis);
+    h.tube(hp, hr, 10, { color: [0.10, 0.085, 0.10], mat: MAT.CLOTH }); h.tube([hp[28], mad(hp[28], d, -0.014)], [0.0185, 0.012], 10, { color: brass, mat: MAT.WOOD | METAL });
+    if (katana) m.rigid(h, B.sword); else m.rigid(k, B.pelvis);
   }
   return m.build();
 }
