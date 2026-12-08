@@ -29,6 +29,8 @@ const stride = (v: number, run: number) => lerp(lerp(0.62, 1.5, sat(v / 1.75)), 
 const GRAVITY = 17, LIFT = 4.7, LIFT_RUN = 4.4, CROUCH = 0.15, CROUCH_RUN = 0.04;
 /** Gliding on the cape: steady sink rate and forward speed, m/s, and how far the body tips forward, radians */
 const SINK = 1.7, GLIDE = 7.5, GLIDE_TILT = 1.2;
+/** Rolling: how long a forward roll takes, s, and its speed, m/s */
+const ROLL = 0.72, ROLL_SPEED = 5.2;
 
 export class Hero {
   heading = Math.PI; speed = 0; phase = 0; time = 0; steps: Step[] = [];
@@ -41,19 +43,28 @@ export class Hero {
   prep = -1; flying = false; vy = 0; air = 0; crouch = 0; impact = 0; leap = 0; lead = 1;
   /** glide: jump held down (set by the game), gliding now, its blend, height of the feet above the ground */
   hold = false; gliding = false; glide = 0; height = 0;
+  /** roll: time since it began (-1: none), and whether it still has to turn to the way the player steers */
+  rollT = -1; rollTurn = false;
 
   /** Put it in the world with teleport() once the ground exists */
   constructor(readonly world: World, capeRate: number) { this.cape = new Cape(capeRate); this.pos = [0, 0, 0]; this.slopeY = 0; }
-  teleport(x: number, z: number, heading: number) { this.pos = [x, this.world.ground(x, z), z]; this.slopeY = this.pos[1]; this.heading = this.lastHeading = heading; this.speed = 0; this.turn = 0; this.steps = []; this.fresh = true; this.prep = -1; this.flying = false; this.vy = 0; this.air = 0; this.crouch = 0; this.impact = 0; this.gliding = false; this.glide = 0; this.height = 0; }
-  jump() { if (!this.flying && this.prep < 0) this.prep = 0; }
+  teleport(x: number, z: number, heading: number) { this.pos = [x, this.world.ground(x, z), z]; this.slopeY = this.pos[1]; this.heading = this.lastHeading = heading; this.speed = 0; this.turn = 0; this.steps = []; this.fresh = true; this.prep = -1; this.flying = false; this.vy = 0; this.air = 0; this.crouch = 0; this.impact = 0; this.gliding = false; this.glide = 0; this.height = 0; this.rollT = -1; }
+  jump() { if (!this.flying && this.prep < 0 && this.rollT < 0) this.prep = 0; }
+  roll() { if (!this.flying && this.prep < 0 && this.rollT < 0) { this.rollT = 0; this.rollTurn = true; } }
 
   /** move: desired velocity [x, z]. lookYaw: where the player looks, the head follows */
   update(dt: number, move: [number, number], env: Environment, lookYaw: number | null) {
     const w = this.world, want = Math.hypot(move[0], move[1]); this.time += dt;
-    const grip = this.flying ? (this.gliding ? 0.5 : 0.12) : 1;             // a jump steers only a little, a glide banks into turns
+    // a roll turns at once to where the player steers, then hardly at all, and keeps its speed until it comes up
+    if (this.rollT >= 0) {
+      if (this.rollTurn) { if (want > 0.05) this.heading = this.lastHeading = Math.atan2(move[0], move[1]); this.speed = Math.max(this.speed, ROLL_SPEED * 0.8); this.rollTurn = false; }
+      if ((this.rollT += dt) >= ROLL) this.rollT = -1;
+    }
+    const rolling = this.rollT >= 0 && this.rollT < ROLL * 0.8;
+    const grip = this.flying ? (this.gliding ? 0.5 : 0.12) : rolling ? 0.15 : 1;             // a jump steers only a little, a glide banks into turns
     if (want > 0.05) this.heading += wrapAngle(Math.atan2(move[0], move[1]) - this.heading) * damp(lerp(8, 5.5, this.run) * grip, dt);
-    const goal = this.gliding ? GLIDE * (want > 0.05 ? 1 : 0.85) : want;      // a glide keeps going forward
-    this.speed += (goal - this.speed) * damp((goal > this.speed ? 3.6 : 5.5) * grip, dt);
+    const goal = this.gliding ? GLIDE * (want > 0.05 ? 1 : 0.85) : rolling ? ROLL_SPEED : want;      // a glide keeps going forward
+    this.speed += (goal - this.speed) * damp(rolling ? 10 : (goal > this.speed ? 3.6 : 5.5) * grip, dt);
     const old = this.pos, np = mad(old, [Math.sin(this.heading), 0, Math.cos(this.heading)], this.speed * dt); w.collide(np, 0.3);
     const gy = w.ground(np[0], np[2]), span = Math.max(Math.hypot(np[0] - old[0], np[2] - old[2]), 1e-4);
     const deep = !this.flying && gy < -0.75 && gy < old[1], steep = this.flying ? gy > old[1] + 0.3 : (gy - old[1]) / span > 1.5 && gy - old[1] > 0.35, far = Math.hypot(np[0], np[2] + 60) > 620;
@@ -80,7 +91,7 @@ export class Hero {
     const caps = [cap(P(0, [0, 0.95, 0]), P(1, [0, 1.15, 0]), 0.178), cap(P(1, [0, 1.15, 0]), P(2, [0, 1.36, -0.01]), 0.17), cap(P(2, [-0.15, 1.402, -0.012]), P(2, [0.15, 1.402, -0.012]), 0.082),
       limb(4, 5, 0.168), limb(5, 6, 0.168), limb(7, 8, 0.168), limb(8, 9, 0.168), limb(10, 11, 0.102), limb(11, 12, 0.102), limb(13, 14, 0.102), limb(14, 15, 0.102),
       cap(P(0, [0.185, 1.045, 0.1]), P(0, [0.31, 0.64, -0.42]), 0.055), cap(P(0, [0.175, 1.075, 0.12]), P(0, [0.28, 0.82, -0.2]), 0.055)];
-    if (dt > 0) this.cape.step(Math.min(dt, 0.05), this.skin, 32, caps, wind, this.time, w.ground(this.pos[0], this.pos[2]), this.flying ? lerp(GRAVITY, 9.81, this.glide) : 9.81, this.#capePins());      // in a jump the cloth falls with the body
+    if (dt > 0) this.cape.step(Math.min(dt, 0.05), this.skin, 32, caps, wind, this.time, w.ground(this.pos[0], this.pos[2]), this.flying ? lerp(GRAVITY, 9.81, this.glide) : 9.81, this.#capePins(), this.rollT < 0 ? 0 : 0.85 * sstep(0, 0.12, this.rollT / ROLL) * (1 - sstep(0.8, 1, this.rollT / ROLL)));      // in a jump the cloth falls with the body
   }
 
   /** While gliding the cape's front edges are held in the hands, a wing between the arms */
@@ -144,18 +155,21 @@ export class Hero {
     // gliding: the body tips forward (tilt), legs together and trailing with the toes pointed, the feet a little out of reach so the knees straighten. Near the ground it flares upright and the feet come under it
     const { glide } = this, tilt = glide * sstep(0.12, 0.9, this.height), flare = glide > 0.001 ? 1 - tilt / glide : 0;
     if (glide > 0.001) for (const [f, s] of [[fL, 1], [fR, -1]] as const) { f.p = mix3(f.p, [s * 0.1, lerp(-0.12, 0.08, flare), lerp(-0.2, 0.16, flare)], glide); f.pitch = lerp(f.pitch, lerp(0.9, 0, flare), glide); }
+    // rolling: curl into a ball (curl) and turn over once forward (spin), about a point at the middle of the ball
+    const r = this.rollT < 0 ? 1 : this.rollT / ROLL, curl = sstep(0, 0.22, r) * (1 - sstep(0.7, 1, r)), spin = TAU * sstep(0.1, 0.84, r);
+    if (curl > 0.001) for (const [f, s] of [[fL, 1], [fR, -1]] as const) { f.p = mix3(f.p, [s * 0.11, 0.14, 0.16], curl); f.pitch = lerp(f.pitch, 0.7, curl); f.planted *= 1 - curl; }
     [fL, fR].forEach((f, i) => {
       const pl = f.planted > 0.5 && amp > 0.4; if (pl && !this.planted[i]) { this.steps.push([...add(pos, qrot(qH, [f.p[0], f.p[1], f.p[2] - 0.02])), this.heading]); if (this.steps.length > MAX_STEPS) this.steps.shift(); } this.planted[i] = pl;
     });
     // pelvis: vaults over the planted leg when walking, drops into it when running
     const mid = (phase - duty * 0.5) * 2 * TAU, bobW = 0.021 * cos(mid) - 0.034, bobR = -0.05 * cos(mid) - 0.08, side1 = cos((phase - duty * 0.5) * TAU);
-    const hip: Vec3 = [side1 * lerp(0.026, 0.012, run) * amp * ground + shift * 0.028, 0.98 - crouch * 0.24 + lerp(bobW, bobR, run) * amp * ground - idle * 0.012 + min(gL, gR) * 0.8 + (max(gL, gR) - min(gL, gR)) * 0.1 + breath * 0.0015, -0.01 * idle];
-    const lean = (0.015 + 0.035 * amp + 0.22 * run + clamp(this.accel * 0.03, -0.1, 0.16) * ground + brace + crouch * lerp(0.3, 0.12, run) + air * lerp(0.12 * tuck, 0.08, leap)) * (1 - 0.7 * this.glide), roll = clamp(-turn * lerp(0.03, 0.06, run) * amp, -0.2, 0.2) - this.side;
+    const hip: Vec3 = [side1 * lerp(0.026, 0.012, run) * amp * ground + shift * 0.028, 0.98 - crouch * 0.24 - curl * 0.42 + lerp(bobW, bobR, run) * amp * ground - idle * 0.012 + min(gL, gR) * 0.8 + (max(gL, gR) - min(gL, gR)) * 0.1 + breath * 0.0015, -0.01 * idle];
+    const lean = (0.015 + 0.035 * amp + 0.22 * run + clamp(this.accel * 0.03, -0.1, 0.16) * ground + brace + crouch * lerp(0.3, 0.12, run) + air * lerp(0.12 * tuck, 0.08, leap)) * (1 - 0.7 * this.glide) + curl * 1.05, roll = clamp(-turn * lerp(0.03, 0.06, run) * amp, -0.2, 0.2) - this.side;
     const tw = cos(phase * TAU) * lerp(0.11, 0.17, run) * amp, list = side1 * lerp(0.05, 0.035, run) * amp + shift * 0.045;
     const qP = qchain(ry(-tw), rx(lean * 0.35 + 0.03 * run), rz(roll * 0.4 + list)), qS = qchain(ry(-tw * 0.2), rx(lean * 0.75), rz(roll * 0.8 - list * 0.4));
     const qC = qchain(ry(tw * 1.05 + gaze * 0.18), rx(lean * 1.05 - 0.02 + breath * 0.009 + 0.012 * cos(mid) * amp), rz(roll - list * 0.7));
     // the head stays level, leads into turns and follows the camera
-    const qN = qchain(ry(gaze * 0.75 + clamp(turn * 0.1, -0.35, 0.35) + sin(time * 0.31) * 0.16 * idle), rx(0.05 - tilt * GLIDE_TILT * 0.75 + lean * 0.3 + this.bow + sin(time * 0.5) * 0.02 - 0.01 * cos(mid) * amp), rz(roll * 0.35));
+    const qN = qchain(ry(gaze * 0.75 + clamp(turn * 0.1, -0.35, 0.35) + sin(time * 0.31) * 0.16 * idle), rx(0.05 + curl * 0.55 - tilt * GLIDE_TILT * 0.75 + lean * 0.3 + this.bow + sin(time * 0.5) * 0.02 - 0.01 * cos(mid) * amp), rz(roll * 0.35));
     const ankle = (f: Foot, s: number): [Vec3, Quat] => {
       const slope = f.planted > 0.5 ? -Math.atan2(gnd(f.p, 0.1) - gnd(f.p, -0.08), 0.18) : 0, pivot: Vec3 = [0, -0.072, f.pitch > 0 ? 0.115 : -0.045];
       return [add(add(f.p, [0, 0.085, 0]), sub(pivot, qrot(rx(f.pitch), pivot))), qmul(rx(f.pitch + slope * 0.8), ry(s * (0.09 + 0.1 * idle)))];
@@ -172,18 +186,20 @@ export class Hero {
     for (const [u, s] of [[10, 1], [13, -1]] as const) {
       const ph = phase * TAU + (s > 0 ? Math.PI : 0), sw = cos(ph), lag = cos(ph - 0.55), swingG = sw * lerp(0.4, 0.8, run) * amp + lerp(0.04, -0.12, run) + breath * 0.008 * idle - crouch * 0.9 * (1 - air);
       // in the air: both arms come up from a standing jump, a leap swings them against the legs
-      const swingA = lerp(1.15 - 0.35 * tuck, s === lead ? -0.7 : 1.0, leap), swing = lerp(lerp(swingG, swingA, air), 0.25, glide), el = lerp(lerp(0.16 + 0.1 * amp, 1.5, run) + lerp(0.2, 0.28, run) * lag * amp, lerp(0.5, 1.1, leap), air), spread = s * 1.2 * glide;      // gliding: arms out to the sides, holding the cape open
-      const qu = qchain(qC, rx(-swing), rz(s * (-0.06 + 0.1 * run) * (1 - glide) + spread)), qf = qchain(qu, rx(-max(0.08, lerp(el, 0.12, glide))), rz(-s * (0.1 + 0.4 * run) * (1 - glide)));
+      const swingA = lerp(1.15 - 0.35 * tuck, s === lead ? -0.7 : 1.0, leap), swing = lerp(lerp(lerp(swingG, swingA, air), 0.25, glide), 0.75, curl), el = lerp(lerp(lerp(0.16 + 0.1 * amp, 1.5, run) + lerp(0.2, 0.28, run) * lag * amp, lerp(0.5, 1.1, leap), air), 1.25, curl), spread = s * 1.2 * glide;      // gliding: arms out to the sides, holding the cape open
+      const qu = qchain(qC, rx(-swing), rz(s * (-0.06 + 0.1 * run) * (1 - glide) * (1 - curl) + spread + s * 0.18 * curl)), qf = qchain(qu, rx(-max(0.08, lerp(el, 0.12, glide))), rz(-s * (0.1 + 0.4 * run) * (1 - glide)));
       P[u] = child(u, 2, qC); P[u][1] += 0.004 * breath * idle; P[u + 1] = child(u + 1, u, qu); P[u + 2] = child(u + 2, u + 1, qf); Q[u] = qu; Q[u + 1] = qf; Q[u + 2] = qmul(qf, rx(-0.06 * lag * amp));
       const down = norm(off(u + 2, u + 1)), reach = (target: Vec3, hand: Quat, pole: Vec3, k: number) => {
         if (k < 0.001) return;
         const [j, e] = ik(P[u], mix3(P[u + 2], target, k), len(off(u + 1, u)), len(off(u + 2, u + 1)), mix3(sub(P[u + 1], P[u]), pole, k)); P[u + 1] = j; P[u + 2] = e; Q[u] = aim(u, u + 1, P[u], j); Q[u + 1] = aim(u + 1, u + 2, j, e); Q[u + 2] = slerp(Q[u + 2], hand, k);
       };
-      if (s > 0) reach(add(P[0], qrot(qP, sub([0.205, 1.135, 0.085], REST[0]))), qmul(qP, fromTo(down, norm([-0.22, -0.62, 0.62]))), qrot(qC, [0.3, -0.75, -0.6]), sstep(0.75, 0.15, run) * 0.96 * (1 - air) * (1 - crouch * 0.6) * (1 - glide));
-      else reach(add(P[3], qrot(qN, sub([-0.205, 1.605, 0.185], REST[3]))), qmul(qN, fromTo(down, norm([0.1, 0.8, 0.4]))), qrot(qC, [-0.75, -0.75, 0.35]), this.hatHold * (1 - 0.75 * run) * (1 - glide));
+      if (s > 0) reach(add(P[0], qrot(qP, sub([0.205, 1.135, 0.085], REST[0]))), qmul(qP, fromTo(down, norm([-0.22, -0.62, 0.62]))), qrot(qC, [0.3, -0.75, -0.6]), sstep(0.75, 0.15, run) * 0.96 * (1 - air) * (1 - crouch * 0.6) * (1 - glide) * (1 - curl));
+      else reach(add(P[3], qrot(qN, sub([-0.205, 1.605, 0.185], REST[3]))), qmul(qN, fromTo(down, norm([0.1, 0.8, 0.4]))), qrot(qC, [-0.75, -0.75, 0.35]), this.hatHold * (1 - 0.75 * run) * (1 - glide) * (1 - curl));
     }
-    // gliding tips the whole body forward about the chest, and banks it into turns
-    const qT = qmul(rz(clamp(-turn * 0.3, -0.5, 0.5) * tilt), rx(tilt * GLIDE_TILT)), pivot: Vec3 = [0, 1.05, 0];
-    for (let b = 0; b < 16; b++) writeRigid(this.skin, b * 16, qmul(qH, qmul(qT, Q[b])), add(pos, qrot(qH, add(pivot, qrot(qT, sub(P[b], pivot))))), REST[b]);
+    // gliding tips the whole body forward about the chest, and banks it into turns; a roll turns it over about the middle of the ball.
+    // Rolling, the lowest joint is kept a hand's width above the ground, so the back and shoulders roll along it, and the hat's crown just above it
+    const qT = qmul(rz(clamp(-turn * 0.3, -0.5, 0.5) * tilt), rx(tilt * GLIDE_TILT + spin)), pivot: Vec3 = this.rollT >= 0 ? [0, 0.52, 0.08] : [0, 1.05, 0];
+    const at = P.slice(0, 16).map(p => add(pivot, qrot(qT, sub(p, pivot)))), hat = add(pivot, qrot(qT, sub(add(P[3], qrot(Q[3], [0, 0.3, 0.04])), pivot))), rest = (Math.max(0.11 - Math.min(...at.map(p => p[1])), 0.03 - hat[1])) * sstep(0, 0.18, r) * (1 - sstep(0.82, 1, r));
+    for (let b = 0; b < 16; b++) writeRigid(this.skin, b * 16, qmul(qH, qmul(qT, Q[b])), add(pos, qrot(qH, add(at[b], [0, rest, 0]))), REST[b]);
   }
 }

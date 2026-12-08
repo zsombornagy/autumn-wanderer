@@ -54,12 +54,21 @@ export class Cape {
   }
 
   /** caps: [ax, ay, az, bx, by, bz, radius] body capsules. chest: matrix at offset co */
-  /** hold: the front edges held in the hands (world positions), and how firmly */
-  step(dt: number, skin: Float32Array, co: number, caps: Capsule[], wind: Nums, time: number, ground: number, gravity = 9.81, hold?: { left: Nums, right: Nums, k: number }) {
+  /** hold: the front edges held in the hands (world positions), and how firmly. carry: how much of the chest's motion since the last frame
+   *  (its matrix then is in the second half of skin) the whole cloth simply follows, as in a roll, where it could never keep up on its own */
+  step(dt: number, skin: Float32Array, co: number, caps: Capsule[], wind: Nums, time: number, ground: number, gravity = 9.81, hold?: { left: Nums, right: Nums, k: number }, carry = 0) {
     const { p, q, last, rest, conI, conF } = this, xf = (k: number) => transform(skin, co, [rest[k], rest[k + 1], rest[k + 2]]), first = xf(0);
     if (!this.ready || Math.hypot(first[0] - p[0], first[1] - p[1], first[2] - p[2]) > 2) {          // start wide, outside the arms
       for (let i = 0; i < N; i++) { const k = 1 + 0.32 * sstep(0, 6, Math.floor(i / W)), o = i * 3; p.set(transform(skin, co, [rest[o] * k, rest[o + 1], rest[o + 2] * k]), o); }
       q.set(p); this.ready = true;
+    }
+    if (carry > 0) {
+      const m = skin, a = co + skin.length / 2, b = co;
+      for (const v of [p, q]) for (let k = 0; k < N * 3; k += 3) {
+        const x = v[k] - m[a + 12], y = v[k + 1] - m[a + 13], z = v[k + 2] - m[a + 14];
+        const lx = m[a] * x + m[a + 1] * y + m[a + 2] * z, ly = m[a + 4] * x + m[a + 5] * y + m[a + 6] * z, lz = m[a + 8] * x + m[a + 9] * y + m[a + 10] * z;
+        for (let c = 0; c < 3; c++) v[k + c] += (m[b + c] * lx + m[b + 4 + c] * ly + m[b + 8 + c] * lz + m[b + 12 + c] - v[k + c]) * carry;
+      }
     }
     last.set(p); const C = this.#pack(caps);
     const sub = Math.max(1, Math.min(this.rate / 30, Math.round(dt * this.rate))), h = dt / sub, drag = Math.exp(-1.9 * h), top = 3.3 + Math.max(0, Math.hypot(wind[0], wind[1], wind[2]) - 3.4) * 0.22;
