@@ -29,7 +29,7 @@ export class Scenery {
 
   constructor(private readonly gpu: GPU, private readonly q: Quality, private readonly world: World) {
     const r = (n: string, vs: string, fs?: string) => gpu.program(n, { vs, fs });
-    r('mesh', 'mesh_vs', 'mesh_fs'); r('tree', 'tree_vs', 'mesh_fade_fs'); r('leaf', 'tree_vs', 'leaf_fs'); r('impostor', 'imp_vs', 'imp_fs'); r('bake', 'bake_vs', 'bake_fs');
+    r('mesh', 'mesh_vs', 'mesh_fs'); r('tree', 'tree_vs', 'wood_fs'); r('leaf', 'tree_vs', 'leaf_fs'); r('impostor', 'imp_vs', 'imp_fs'); r('bake', 'bake_vs', 'bake_fs');
     r('shMesh', 'sh_mesh_vs'); r('shTree', 'sh_tree_vs'); r('shLeaf', 'sh_tree_vs', 'sh_leaf_fs');
     this.buffer = gpu.g.createBuffer();
   }

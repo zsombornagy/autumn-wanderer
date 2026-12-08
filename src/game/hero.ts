@@ -123,9 +123,10 @@ export class Hero {
     this.crouch += (want - this.crouch) * damp(want > this.crouch || this.flying ? 30 : 9, dt);                    // the legs push off at once
   }
 
-  /** Foot path in the body frame. During stance it moves back at exactly walking speed, so it never slides */
+  /** Foot path in the body frame. During stance it moves back at exactly walking speed, so it never slides. A fast walk lands the foot a little
+   *  further back, within the leg's reach, or the hips would have to drop into every step */
   #foot(ph0: number, s: number, v: number): Foot {
-    const { run, fade } = this, ph = ph0 - Math.floor(ph0), duty = lerp(0.61, 0.28, run), sl = stride(v, run) * duty, z0 = sl * lerp(0.42, 0.36, run), z1 = z0 - sl, strike = lerp(-0.34, -0.12, run), lift = lerp(0.92, 1.1, run);
+    const { run, fade } = this, ph = ph0 - Math.floor(ph0), duty = lerp(0.61, 0.28, run), sl = stride(v, run) * duty, z0 = sl * lerp(lerp(0.42, 0.37, sstep(1.75, 2.8, v)), 0.36, run), z1 = z0 - sl, strike = lerp(-0.34, -0.12, run), lift = lerp(0.92, 1.1, run);
     let z: number, y = 0, pitch: number, pl = 1;
     if (ph < duty) { const t = ph / duty; z = lerp(z0, z1, t); pitch = strike * (1 - sstep(0, 0.16, t)) + lift * lerp(sstep(0.5, 1.02, t) ** 1.35, Math.max(0, (t - 0.4) / 0.6) ** 1.2, run); }   // a runner's heel is still rising as the toe leaves
     else {
@@ -174,9 +175,11 @@ export class Hero {
       const slope = f.planted > 0.5 ? -Math.atan2(gnd(f.p, 0.1) - gnd(f.p, -0.08), 0.18) : 0, pivot: Vec3 = [0, -0.072, f.pitch > 0 ? 0.115 : -0.045];
       return [add(add(f.p, [0, 0.085, 0]), sub(pivot, qrot(rx(f.pitch), pivot))), qmul(rx(f.pitch + slope * 0.8), ry(s * (0.09 + 0.1 * idle)))];
     }, aL = ankle(fL, 1), aR = ankle(fR, -1);
-    // never ask a planted leg for more than its length
-    for (const [f, a, t] of [[fL, aL[0], 4], [fR, aR[0], 7]] as const) if (f.planted > 0.5) {
-      const h = add(hip, qrot(qP, off(t, 0))), dx = a[0] - h[0], dz = a[2] - h[2], r = (THIGH + SHIN) * 0.992, top = a[1] + Math.sqrt(max(0.05, r * r - dx * dx - dz * dz)); if (h[1] > top) hip[1] -= (h[1] - top) * 0.85;
+    // never ask a planted leg for more than its length. A foot coming down takes its share of the weight before it is planted, so the hips
+    // sink into the step over the last few centimetres instead of dropping in one frame at heel strike
+    for (const [f, a, t, g] of [[fL, aL[0], 4, gL], [fR, aR[0], 7, gR]] as const) {
+      const load = f.planted > 0.5 ? 1 : (1 - sstep(0.02, 0.16, f.p[1] - g)) * (1 - air); if (load < 0.001) continue;
+      const h = add(hip, qrot(qP, off(t, 0))), dx = a[0] - h[0], dz = a[2] - h[2], r = (THIGH + SHIN) * 0.992, top = a[1] + Math.sqrt(max(0.05, r * r - dx * dx - dz * dz)); if (h[1] > top) hip[1] -= (h[1] - top) * 0.85 * load;
     }
     const P: Vec3[] = [], Q: Quat[] = [], child = (b: number, parent: number, q: Quat) => add(P[parent], qrot(q, off(b, parent)));
     P[0] = hip; Q[0] = qP; P[1] = child(1, 0, qP); Q[1] = qS; P[2] = child(2, 1, qS); Q[2] = qC; P[3] = child(3, 2, qC); Q[3] = qN;

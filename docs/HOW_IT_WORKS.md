@@ -122,7 +122,7 @@ All opaque geometry writes surface properties instead of colours.
 | 3 | RG16 float | motion vector |
 | depth | 32-bit float | reverse-Z |
 
-Terrain is a quadtree of 32 × 32 grids (CDLOD) whose vertices morph into the next coarser grid, so detail changes never pop. Tree LODs cross-fade with a dither pattern that the temporal filter later smooths out.
+Terrain is a quadtree of 32 × 32 grids (CDLOD) whose vertices morph into the next coarser grid, so detail changes never pop. Tree LODs cross-fade with a dither pattern that the temporal filter later smooths out. Leaves and branches near the lens, or inside a tube from the camera to the wanderer, dither away the same way, so trees never hide the wanderer, even gliding low over a forest.
 
 The motion target matters more than it looks. Wind, skinning and cloth all write their true movement, and that keeps thin moving things sharp in step 3.8.
 

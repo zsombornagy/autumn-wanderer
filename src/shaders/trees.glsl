@@ -6,6 +6,12 @@ vec3 treeSway(vec3 wp, vec3 base, float lh, float leaf, float t, sampler2D noise
         o += vec3(sin(t * 2.6 + q.x + q.z), sin(t * 3.3 + q.y * 1.3 + q.x) * 0.8, cos(t * 2.9 + q.z)) * 0.055 * s * leaf + vec3(w2.x, -0.15 * s, w2.y) * 0.10 * leaf; }
     return o;
 }
+// Trees never block the camera, nor the view of the wanderer: leaves and wood near the lens, and inside a tube from the camera to the
+// wanderer (at the focus distance, u.post.x, along the view), dither away. Gliding low over a forest, the crowns open around the wanderer
+void seeThrough(vec3 wp, vec4 pos) {
+    vec3 d = wp - u.camPos.xyz; float t = dot(d, u.camFwd.xyz), f = u.post.x, tube = smoothstep(0.9, 1.6, length(d - u.camFwd.xyz * t)) + step(t, 0.0) + smoothstep(f - 1.4, f - 0.4, t);
+    if (min(smoothstep(0.9, 3.2, 1.0 / pos.w), tube) < ign(pos.xy + 5.0, u.params.x)) discard;
+}
 #pragma vertex tree_vs
 uniform sampler2D U_noise;  // sLinRep
 MeshOut tree_vs() {
@@ -19,12 +25,19 @@ MeshOut tree_vs() {
 }
 void main() { sendMeshOut(tree_vs()); }
 #pragma end
+#pragma fragment wood_fs
+uniform sampler2DArray U_C;  // sLinRep
+uniform sampler2DArray U_Nn;  // sLinRep
+uniform sampler2D U_noise;  // sLinRep
+GBuf wood_fs(MeshOut in_) { seeThrough(in_.wp, in_.pos); lodFade(in_.fade, in_.pos.xy); return shadeMesh(in_, U_C, U_Nn, U_noise); }
+void main() { writeGBuf(wood_fs(receiveMeshOut())); }
+#pragma end
 #pragma fragment leaf_fs
 uniform sampler2D U_noise;  // sLinRep
 uniform sampler2DArray U_F0;  // sLinRep
 uniform sampler2DArray U_F1;  // sLinRep
 GBuf leaf_fs(MeshOut in_) {
-    if (smoothstep(0.9, 3.2, 1.0 / in_.pos.w) < ign(in_.pos.xy + 5.0, u.params.x)) discard;       // never block the camera
+    seeThrough(in_.wp, in_.pos);
     lodFade(in_.fade, in_.pos.xy); uint l = in_.mat & 0xffu; vec4 c = texture(U_F0, vec3(in_.uv, float(l))); if (c.a < 0.42) discard; vec4 n = texture(U_F1, vec3(in_.uv, float(l)));
     vec3 N = normalize(in_.n); vec3 nts = vec3(n.xy * 2.0 - 1.0, 1); N = normalize(N + (perturb(N, in_.wp, in_.uv, normalize(nts)) - N) * 0.6);
     vec3 alb = sq(c.rgb * 1.2) * in_.col.rgb; float rough = 0.55, tr = n.z * (l == 2u ? 0.45 : 0.95); weatherSurface(alb, rough, N, tr, in_.wp, normalize(in_.n), 0.45, 0.72, U_noise);
