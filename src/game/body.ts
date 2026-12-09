@@ -195,19 +195,8 @@ export function buildBody(): MeshData {
   hat.tube(rim, new Array(57).fill(0.0065), 6, { color: [0.7, 0.6, 0.45], mat: MAT.STRAW });
   hat.tube([add(hc, [0, 0.17, -0.017]), add(hc, [0, 0.19, -0.019])], [0.012, 0.005], 8, { color: [0.5, 0.1, 0.05], mat: MAT.CLOTH });
   for (const s of [-1, 1]) hat.tube([[s * 0.105, 1.70, 0.0], [s * 0.084, 1.60, 0.025], [s * 0.05, 1.535, 0.055], [0, 1.512, 0.068]], [0.004, 0.004, 0.004, 0.004], 5, { color: [0.45, 0.04, 0.03], mat: MAT.CLOTH });
-  const hatAt = m.i.length; m.rigid(hat, B.head); const swordsAt = m.i.length;
-  // katana and wakizashi worn at the left hip, edge up
-  for (const [length, off, roll] of [[0.72, [0.185, 1.045, 0.10], 0], [0.44, [0.170, 1.075, 0.125], 0.10]] as const) {
-    const k = new Mesh(), d = norm([0.17 + roll, -0.60, -0.78]), x = norm(cross(d, UP)), y = cross(x, d), pts: Vec3[] = [], rr: number[] = [], brass: Vec3 = [0.34, 0.25, 0.11];
-    for (let j = 0; j <= 16; j++) { const t = j / 16; pts.push(add(mad(off, d, t * length), mul(y, 0.06 * t * t * length * 1.3))); rr.push(0.0165 * (t > 0.97 ? 0.7 : 1)); }
-    k.tube(pts, rr, 12, { color: [0.035, 0.030, 0.034], mat: MAT.WOOD }); k.tube([mad(pts[0], d, 0.12), mad(pts[0], d, 0.17)], [0.0195, 0.0195], 12, { color: [0.45, 0.32, 0.10], mat: MAT.CLOTH });
-    const g = mad(off, d, -0.004); k.tube([mad(g, d, -0.004), mad(g, d, -0.0039), mad(g, d, 0.0039), mad(g, d, 0.004)], [0.001, 0.040, 0.040, 0.001], 24, { color: brass, mat: MAT.WOOD | METAL });
-    const hl = length * 0.36, hp: Vec3[] = [], hr: number[] = [];
-    for (let j = 0; j <= 28; j++) { const t = j / 28; hp.push(add(mad(g, d, -(0.005 + t * hl)), mul(y, -0.02 * t * t))); hr.push(0.0155 + 0.0022 * Math.abs(Math.sin(t * 34))); }
-    k.tube(hp, hr, 10, { color: [0.10, 0.085, 0.10], mat: MAT.CLOTH }); k.tube([hp[28], mad(hp[28], d, -0.014)], [0.0185, 0.012], 10, { color: brass, mat: MAT.WOOD | METAL });
-    m.rigid(k, B.pelvis);
-  }
-  return { ...m.build(), hat: hatAt, swords: swordsAt };
+  const hatAt = m.i.length; m.rigid(hat, B.head);
+  return { ...m.build(), hat: hatAt };
 }
 
 /** Builds the body in a worker (js/body-worker.js, next to this bundle), or here if workers are not available */

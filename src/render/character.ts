@@ -50,7 +50,7 @@ export class Character {
 
 const look = (o: Outfit): Uniforms => ({ jacket: ['4f', [...o.jacket, 0]], pattern: ['4f', [...o.pattern, 0]], hakama: ['4f', [...o.hakama, 0]], sash: ['4f', [...o.sash, 0]], sash2: ['4f', [...o.sash2, 0]], scarf: ['4f', [...o.scarf, 0]] });
 
-/** The people of the valley: the wanderer's body without the swords, with or without the hat, a simpler one further away. Each has its own bones */
+/** The people of the valley: the wanderer's body with or without the hat, a simpler one further away. Each has its own bones */
 export class Crowd {
   private parts!: { near: Part[], far: Part[] }; private blocks: Block[] = [];
   /** drawn this frame */
@@ -60,9 +60,9 @@ export class Crowd {
   }
   /** Once the valley exists: the people walk its path */
   init(mesh: MeshData, people: People) {
-    this.people = people; const G = this.gpu, g = G.g, vb = G.buffer('ARRAY_BUFFER', mesh.vertices), hat = mesh.hat ?? mesh.indices.length, swords = mesh.swords ?? mesh.indices.length;
+    this.people = people; const G = this.gpu, g = G.g, vb = G.buffer('ARRAY_BUFFER', mesh.vertices), hat = mesh.hat ?? mesh.indices.length;
     const part = (ix: Uint32Array, cell: number): Part => { const s = simplify(mesh.vertices, 12, ix, cell, true), vao = g.createVertexArray(); g.bindVertexArray(vao); G.attributes(vb, 48, SKIN); G.buffer('ELEMENT_ARRAY_BUFFER', s); return { vao, count: s.length }; };
-    const bare = mesh.indices.subarray(0, hat), hatted = mesh.indices.subarray(0, swords);
+    const bare = mesh.indices.subarray(0, hat), hatted = mesh.indices;
     this.parts = { near: [part(bare, 0.011), part(hatted, 0.011)], far: [part(bare, 0.024), part(hatted, 0.024)] }; g.bindVertexArray(null);
     this.blocks = this.people.walkers.map(() => new Block(G, 'Skin', 1));
   }

@@ -74,7 +74,7 @@ Nothing is downloaded but the code (under 1 MB). Building the world takes about 
 
 **Indoors.** The nearest eight rooms go to the shaders as boxes. Inside one, rain is not drawn, surfaces stay dry, and sky light fades from the open front towards the back wall, so a house is dim by day and lit by its hearth and paper lamp at night. The sun's shadows already come from the roof.
 
-**People** (`people.ts`). Fifteen people walk stretches of the path, most of them in the village. They use the same procedural walk as the wanderer (`hero.ts`) without the cape, the swords or footprints, and are drawn from the same skinned mesh, simplified, with or without the hat. Their clothes are uniforms of the garment shader, so each wears its own colours. They keep to their side of the path, slow down behind whoever is in front, turn back at the ends of their stretch, and sometimes stop at a shrine and bow. Far from the camera only their positions are kept up.
+**People** (`people.ts`). Fifteen people walk stretches of the path, most of them in the village. They use the same procedural walk as the wanderer (`hero.ts`) without the cape or footprints, and are drawn from the same skinned mesh, simplified, with or without the hat. Their clothes are uniforms of the garment shader, so each wears its own colours. They keep to their side of the path, slow down behind whoever is in front, turn back at the ends of their stretch, and sometimes stop at a shrine and bow. Far from the camera only their positions are kept up.
 
 ---
 
@@ -202,7 +202,7 @@ A weather preset is six numbers: overcast, rain, snow, wind, fog and storm. Chan
 
 **The weather changes by itself.** Every one to two minutes the environment picks the next weather from a small table of likely successors: clear turns windy or rainy, rain clears or builds into a storm, a storm passes sooner than the others and usually leaves rain behind. These changes blend over half a minute, the ones asked for with R in a couple of seconds.
 
-**The clock runs.** A day lasts two minutes, and the night goes by two and a half times faster than the day, so it is about 90 seconds of daylight and 30 of night. Nothing is baked: the sky tables, the terrain's shadow heights and the shadow maps already follow the sun every frame, so a moving sun costs nothing extra. P stops the clock; the tour sets its own times.
+**The clock runs.** A day lasts five minutes, and the night goes by twice as fast as the day, so it is about three and a half minutes of daylight and one and a half of night. Nothing is baked: the sky tables, the terrain's shadow heights and the shadow maps already follow the sun every frame, so a moving sun costs nothing extra. P stops the clock; the tour sets its own times.
 
 **Falling drops and flakes.** Up to 30,000 instances live in two boxes that wrap around the camera. Their movement is *integrated* over time rather than computed as speed × time. Otherwise a change in wind would make every particle jump.
 
@@ -225,7 +225,7 @@ Puddles form where the ground is flat and worn, and expanding rings disturb thei
 | ![Front](img/hero-front.jpg) | ![Back](img/hero-back.jpg) | ![Storm](img/hero-storm.jpg) | ![Normals](img/hero-normals.jpg) |
 
 ### Body
-The wanderer is modelled with **signed distance fields**: ellipsoids and cones that melt into each other. *Surface nets* convert each garment into triangles, about 129,000 vertices in total. Skinning weights follow from the distance to each bone. Hat and swords are conventional meshes attached to one bone.
+The wanderer is modelled with **signed distance fields**: ellipsoids and cones that melt into each other. *Surface nets* convert each garment into triangles, about 129,000 vertices in total. Skinning weights follow from the distance to each bone. The hat is a conventional mesh attached to one bone.
 
 ### Garments
 The mesh carries shapes only. Lapels, woven crosses, sash pattern, stitching, stubble and eyes are drawn by `hero_fs` per pixel, in the coordinates of the resting pose. Edges stay sharp at any distance and patterns stick to the cloth. The same shader adds wrinkles as a height field that tilts the normal.
@@ -236,7 +236,7 @@ There are no keyframes. `src/game/hero.ts` computes the pose from speed, turning
 - **Feet first.** A gait function gives each foot a path. While it is on the ground it moves back at exactly walking speed, so it does not slide. It follows the slope, rolls over the toe and swings through. When running, the foot carries on back after push-off while the heel folds up towards the hip, the knee drives forward, and the foot reaches past its landing spot and sweeps back to touch down nearly at rest. Contact is short and starts under the body, within the leg's reach: a planted foot out of reach would pull the hips down, and they would spring back up when it lifts. Faster running lengthens the stride more than it quickens the steps
 - **Legs** are solved with two-bone inverse kinematics. The hip is lowered if a planted leg could not reach
 - **Pelvis and spine** vault over the standing leg when walking, sink when running, and twist against each other
-- **Arms** swing against the legs with a lagging forearm. The left hand rests on the sword
+- **Arms** swing against the legs with a lagging forearm. In strong wind the right hand holds the hat
 - **Head** stays level and looks where the camera looks
 - **Reactions**: leaning into acceleration, turns and wind, bowing in rain, and holding the hat in a storm
 - **Jumping**: a short crouch, then a ballistic arc. Standing, the knees tuck at the top and the arms rise; running, the legs split into a leap and the arms swing against them. The feet reach for the ground before landing, and the legs absorb the impact in proportion to the fall speed. In the air the cape falls with the body
@@ -244,7 +244,7 @@ There are no keyframes. `src/game/hero.ts` computes the pose from speed, turning
 - **Rolling**: a forward roll of 0.72 s at 5.2 m/s, turned at once to where the player steers and then hardly steerable. The legs tuck, the spine curls and the arms hug the shins, the hips drop, and the whole curled body turns over once about the middle of the ball, eased in and out. Its lowest joint, and the crown of the hat, are kept just above the ground, so it rolls along its back rather than through the earth. A cape could never follow a full turn in half a second, so during the roll the cloth is carried along with the chest's motion each frame and the simulation only adds the flutter on top
 
 ### Cape
-The cape is a 27 × 26 grid of points simulated with Verlet integration at 240 steps per second. It collides with capsules around body, legs, arms and swords, and wind pushes it according to its angle. A bicubic refinement to 79 × 76 vertices smooths the silhouette, and the shader adds the finest folds.
+The cape is a 27 × 26 grid of points simulated with Verlet integration at 240 steps per second. It collides with capsules around body, legs and arms, and wind pushes it according to its angle. A bicubic refinement to 79 × 76 vertices smooths the silhouette, and the shader adds the finest folds.
 
 ---
 

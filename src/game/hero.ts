@@ -48,7 +48,9 @@ export class Hero {
 
   /** bowing, 0..1 (people at a shrine) */
   pray = 0;
-  /** Put it in the world with teleport() once the ground exists. main: the wanderer, with a cape, swords and footprints; otherwise one of the people of the valley */
+  /** how far the hips are lowered so that no planted leg overstretches: taken at once, given back gently; and this frame's dt */
+  sink = 0; dt = 0;
+  /** Put it in the world with teleport() once the ground exists. main: the wanderer, with a cape and footprints; otherwise one of the people of the valley */
   constructor(readonly world: World, capeRate: number, readonly main = true) { this.cape = new Cape(main ? capeRate : 30); this.pos = [0, 0, 0]; this.slopeY = 0; }
   teleport(x: number, z: number, heading: number) { this.pos = [x, this.world.ground(x, z), z]; this.slopeY = this.pos[1]; this.heading = this.lastHeading = heading; this.speed = 0; this.turn = 0; this.steps = []; this.fresh = true; this.prep = -1; this.flying = false; this.vy = 0; this.air = 0; this.crouch = 0; this.impact = 0; this.gliding = false; this.glide = 0; this.height = 0; this.rollT = -1; }
   jump() { if (!this.flying && this.prep < 0 && this.rollT < 0) this.prep = 0; }
@@ -88,12 +90,11 @@ export class Hero {
     this.side += (clamp((wl[0] - wl[0] / Math.max(l, 0.1) * 3.4 * Math.min(1, l / 3.4)) * 0.03, -0.16, 0.16) * gust - this.side) * damp(3, dt);
     const brace = clamp(-wl[2] * 0.013 * sstep(1.5, 2.4, wx.wind), -0.05, 0.14) * gust;
 
-    this.skin.copyWithin(BONES * 16, 0, BONES * 16); this.#pose(v, brace); if (this.fresh) { this.skin.copyWithin(BONES * 16, 0, BONES * 16); this.fresh = false; }
+    this.dt = dt; this.skin.copyWithin(BONES * 16, 0, BONES * 16); this.#pose(v, brace); if (this.fresh) { this.skin.copyWithin(BONES * 16, 0, BONES * 16); this.fresh = false; }
     if (!this.main) return;
     const P = (b: number, q: Vec3) => transform(this.skin, b * 16, q), cap = (a: Vec3, b: Vec3, r: number): Capsule => [...a, ...b, r], limb = (a: number, b: number, r: number) => cap(P(a, REST[a]), P(a, REST[b]), r);
     const caps = [cap(P(0, [0, 0.95, 0]), P(1, [0, 1.15, 0]), 0.178), cap(P(1, [0, 1.15, 0]), P(2, [0, 1.36, -0.01]), 0.17), cap(P(2, [-0.15, 1.402, -0.012]), P(2, [0.15, 1.402, -0.012]), 0.082),
-      limb(4, 5, 0.168), limb(5, 6, 0.168), limb(7, 8, 0.168), limb(8, 9, 0.168), limb(10, 11, 0.102), limb(11, 12, 0.102), limb(13, 14, 0.102), limb(14, 15, 0.102),
-      cap(P(0, [0.185, 1.045, 0.1]), P(0, [0.31, 0.64, -0.42]), 0.055), cap(P(0, [0.175, 1.075, 0.12]), P(0, [0.28, 0.82, -0.2]), 0.055)];
+      limb(4, 5, 0.168), limb(5, 6, 0.168), limb(7, 8, 0.168), limb(8, 9, 0.168), limb(10, 11, 0.102), limb(11, 12, 0.102), limb(13, 14, 0.102), limb(14, 15, 0.102)];
     if (dt > 0) this.cape.step(Math.min(dt, 0.05), this.skin, 32, caps, wind, this.time, w.ground(this.pos[0], this.pos[2]), this.flying ? lerp(GRAVITY, 9.81, this.glide) : 9.81, this.#capePins(), this.rollT < 0 ? 0 : 0.85 * sstep(0, 0.12, this.rollT / ROLL) * (1 - sstep(0.8, 1, this.rollT / ROLL)));      // in a jump the cloth falls with the body
   }
 
@@ -180,15 +181,19 @@ export class Hero {
     }, aL = ankle(fL, 1), aR = ankle(fR, -1);
     // never ask a planted leg for more than its length. A foot coming down takes its share of the weight before it is planted, so the hips
     // sink into the step over the last few centimetres instead of dropping in one frame at heel strike
+    // the hips drop as far as a leg needs at once, but rise again over a few frames: when the back foot leaves the ground while running they
+    // would otherwise jump up 4 cm in one frame, and the head would bob twice in every step
+    const free = hip[1];
     for (const [f, a, t, g] of [[fL, aL[0], 4, gL], [fR, aR[0], 7, gR]] as const) {
       const load = f.planted > 0.5 ? 1 : (1 - sstep(0.02, 0.16, f.p[1] - g)) * (1 - air); if (load < 0.001) continue;
       const h = add(hip, qrot(qP, off(t, 0))), dx = a[0] - h[0], dz = a[2] - h[2], r = (THIGH + SHIN) * 0.992, top = a[1] + Math.sqrt(max(0.05, r * r - dx * dx - dz * dz)); if (h[1] > top) hip[1] -= (h[1] - top) * 0.85 * load;
     }
+    this.sink = this.fresh ? free - hip[1] : Math.max(free - hip[1], this.sink * Math.exp(-this.dt * 12)); hip[1] = free - this.sink;
     const P: Vec3[] = [], Q: Quat[] = [], child = (b: number, parent: number, q: Quat) => add(P[parent], qrot(q, off(b, parent)));
     P[0] = hip; Q[0] = qP; P[1] = child(1, 0, qP); Q[1] = qS; P[2] = child(2, 1, qS); Q[2] = qC; P[3] = child(3, 2, qC); Q[3] = qN;
     const aim = (a: number, b: number, from: Vec3, to: Vec3) => fromTo(norm(off(b, a)), norm(sub(to, from)));
     for (const [t, a, s] of [[4, aL, 1], [7, aR, -1]] as const) { P[t] = child(t, 0, qP); const [k, e] = ik(P[t], a[0], THIGH, SHIN, [s * (0.1 + 0.1 * idle), 0.1, 1]); P[t + 1] = k; P[t + 2] = e; Q[t] = aim(t, t + 1, P[t], k); Q[t + 1] = aim(t + 1, t + 2, k, e); Q[t + 2] = a[1]; }
-    // arms: pendulum swing against the legs, the forearm lags behind. Then goals: left hand on the sword, right hand on the hat in a storm
+    // arms: pendulum swing against the legs, the forearm lags behind. Then a goal: the right hand holds the hat in a storm
     for (const [u, s] of [[10, 1], [13, -1]] as const) {
       const ph = phase * TAU + (s > 0 ? Math.PI : 0), sw = cos(ph), lag = cos(ph - 0.55), swingG = sw * lerp(0.4, 0.8, run) * amp + lerp(0.04, -0.12, run) + breath * 0.008 * idle - crouch * 0.9 * (1 - air);
       // in the air: both arms come up from a standing jump, a leap swings them against the legs
@@ -199,8 +204,7 @@ export class Hero {
         if (k < 0.001) return;
         const [j, e] = ik(P[u], mix3(P[u + 2], target, k), len(off(u + 1, u)), len(off(u + 2, u + 1)), mix3(sub(P[u + 1], P[u]), pole, k)); P[u + 1] = j; P[u + 2] = e; Q[u] = aim(u, u + 1, P[u], j); Q[u + 1] = aim(u + 1, u + 2, j, e); Q[u + 2] = slerp(Q[u + 2], hand, k);
       };
-      if (s > 0 && this.main) reach(add(P[0], qrot(qP, sub([0.205, 1.135, 0.085], REST[0]))), qmul(qP, fromTo(down, norm([-0.22, -0.62, 0.62]))), qrot(qC, [0.3, -0.75, -0.6]), sstep(0.75, 0.15, run) * 0.96 * (1 - air) * (1 - crouch * 0.6) * (1 - glide) * (1 - curl));
-      else reach(add(P[3], qrot(qN, sub([-0.205, 1.605, 0.185], REST[3]))), qmul(qN, fromTo(down, norm([0.1, 0.8, 0.4]))), qrot(qC, [-0.75, -0.75, 0.35]), this.hatHold * (1 - 0.75 * run) * (1 - glide) * (1 - curl));
+      if (s < 0) reach(add(P[3], qrot(qN, sub([-0.175, 1.545, 0.305], REST[3]))), qmul(qN, fromTo(down, norm([0.12, 0.78, -0.3]))), qrot(qC, [-0.75, -0.75, 0.35]), this.hatHold * (1 - 0.75 * run) * (1 - glide) * (1 - curl));
     }
     // gliding tips the whole body forward about the chest, and banks it into turns; a roll turns it over about the middle of the ball.
     // Rolling, the lowest joint is kept a hand's width above the ground, so the back and shoulders roll along it, and the hat's crown just above it

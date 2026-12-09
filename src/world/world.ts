@@ -166,7 +166,8 @@ export class World {
   }
   /** Pushes p out of tree trunks and other round colliders, and out of the walls of buildings that stand between its feet (above a step) and its head */
   collide(p: Vec3, r: number) {
-    for (const o of this.solidGrid.get(cell(p[0], p[2])) ?? []) {
+    // twice: where two walls meet, being pushed out of one can put it into the other
+    for (let pass = 0; pass < 2; pass++) for (const o of this.solidGrid.get(cell(p[0], p[2])) ?? []) {
       if (o.y0 > p[1] + 1.7 || o.y1 < p[1] + 0.36) continue;
       const [lx, lz] = local(o, p[0], p[2]), qx = clamp(lx, -o.hx, o.hx), qz = clamp(lz, -o.hz, o.hz), dx = lx - qx, dz = lz - qz, d = Math.hypot(dx, dz);
       if (d >= r) continue;

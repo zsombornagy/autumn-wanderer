@@ -99,7 +99,9 @@ export function makeHouse(seed: number): Plan {
   m.box([0, 2.55, D], [door, 0.09, 0.08], undefined, { color: darkWood, mat: WOOD });
   m.box([0, (2.64 + TOP) / 2, D], [door, (TOP - 2.64) / 2, 0.045], undefined, { color: plaster, mat: MAT.CLOTH, bevel: 0.005 });
   // a short curtain over the door, the gables and the thatch
-  for (let k = 0; k < 3; k++) m.box([(k - 1) * door * 0.66, 2.3, D + 0.1], [door * 0.31, 0.24, 0.01], undefined, { color: [0.07, 0.11, 0.22], mat: MAT.CLOTH, bevel: 0.003 });
+  // the curtain hangs from a rod in front of the lintel, well clear of the doors slid open behind it
+  m.tube([[-door - 0.05, 2.5, D + 0.22], [door + 0.05, 2.5, D + 0.22]], [0.015, 0.015], 6, { color: darkWood, mat: WOOD });
+  for (let k = 0; k < 3; k++) m.box([(k - 1) * door * 0.66, 2.26, D + 0.22], [door * 0.31, 0.23, 0.008], undefined, { color: [0.07, 0.11, 0.22], mat: MAT.CLOTH, bevel: 0.003 });
   for (const s of [-1, 1]) tri2(m, [s * W, TOP + 0.1, -D - 0.05], [s * W, TOP + 0.1, D + 0.05], [s * W, RIDGE - 0.1, 0], plaster, MAT.CLOTH);
   gable(m, W + 0.75, D + 1.1, TOP - 0.25, RIDGE, 0.48, mul(straw, r.r(0.7, 0.95)), MAT.STRAW, darkWood);
   // inside: tatami, a sunken hearth with a kettle, a paper lamp, a chest, a low table with cushions

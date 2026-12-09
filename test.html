@@ -39,7 +39,7 @@ try {
     bc.fillStyle = '#000'; bc.fillRect(0, 0, 1280, 720);
     for (let f = 0; f < n; f++) {
       for (let k = 0; k < every; k++) { game.update(1 / 60); place(); keysAt(N + f * every + k); r.render(game.camera, 1 / 60); }
-      if (q.has('trace')) log(`${f}: ${q.get('trace').split(',').map(k => k + ' ' + (k in B ? joint(B[k]) : (+hero[k]).toFixed(3))).join('  ')}`);
+      if (q.has('trace')) log(`${f}: ${q.get('trace').split(',').map(k => k + ' ' + (k in B ? joint(B[k]) : k === 'cam' ? game.camera.pos.map(v => v.toFixed(3)).join(',') : k === 'at' ? hero.pos.map(v => v.toFixed(3)).join(',') : (+hero[k]).toFixed(3))).join('  ')}`);
       g.readPixels(0, 0, 1, 1, g.RGBA, g.UNSIGNED_BYTE, new Uint8Array(4)); bc.drawImage(src, (src.width - sw) / 2, (src.height - sh) / 2, sw, sh, (f % cols) * w, Math.floor(f / cols) * h, w, h);
     }
   } else bc.drawImage(document.getElementById('c'), 0, 0, 1280, 720);

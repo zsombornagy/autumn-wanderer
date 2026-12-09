@@ -17,6 +17,8 @@ interface Shot { len: number; start: Vec2; walk?: number; head?: number; hour?: 
  *  2. small bumps lift it, so looking up from a low angle slides along the ground
  *  3. anything bigger shortens the boom at once, and the boom grows back slowly */
 const MARGIN = 0.34;
+/** Walking and running speed, m/s */
+const WALK = 2.1, RUN = 6.8;
 class CameraRig {
   yaw = 0.1; pitch = -0.045; dist = 4.2; focus: Vec3 = [0, 0, 0]; boom = 4.2; lift = 0; t = 0; side = 0.6;
   reset(p: Vec3) { this.focus = add(p, [0, 1.45, 0]); this.boom = this.dist; this.lift = 0; }
@@ -26,11 +28,13 @@ class CameraRig {
     // gliding, the camera rises behind the wanderer and looks down on it, over the trees rather than through them
     const { sin, cos, max, min } = Math, pitch = Math.max(-1.1, this.pitch - 0.32 * hero.glide), cp = cos(pitch), fw: Vec3 = [sin(this.yaw) * cp, sin(pitch), -cos(this.yaw) * cp], rt: Vec3 = [cos(this.yaw), 0, sin(this.yaw)], lifted = (q: Vec3, n: number): Vec3 => [q[0], q[1] + max(n, 0), q[2]];
     // the shoulder offset shrinks next to walls and trunks
-    let s = 0.62 * min(1, this.dist / 4); while (s > 0 && world.blocked(mad(this.focus, rt, s), MARGIN)) s -= 0.1; s = max(s, 0); this.side = s < this.side ? s : this.side + (s - this.side) * damp(4, dt);
+    // found in 2 cm steps and slid in at up to 2.5 m/s, so that walking along a wall does not make it jump in notches
+    let s = 0.62 * min(1, this.dist / 4); while (s > 0 && world.blocked(mad(this.focus, rt, s), MARGIN)) s -= 0.02; s = max(s, 0); this.side = s < this.side ? max(s, this.side - 2.5 * dt) : this.side + (s - this.side) * damp(4, dt);
     const root = mad(this.focus, rt, this.side), want = this.dist + hero.speed * 0.12 + 1.6 * hero.glide, need = (p: Vec3) => world.floorNear(p[0], p[2]) + MARGIN - p[1], at = (k: number) => mad(root, fw, -k), risen = (k: number) => { const q = at(k); return lifted(q, need(q)); };
     let free = 0.5;
     for (let k = 0.5; k <= want; k += 0.1) { const q = at(k), n = need(q); if (n > 1.1 || world.blocked(lifted(q, n), MARGIN, false)) break; free = k; }
-    while (free > 0.6 && world.blocked(risen(free), MARGIN)) free -= 0.1;
+    for (let k = free + 0.02; k < Math.min(free + 0.1, want); k += 0.02) { const q = at(k), n = need(q); if (n > 1.1 || world.blocked(lifted(q, n), MARGIN, false)) break; free = k; }      // then to 2 cm
+    while (free > 0.6 && world.blocked(risen(free), MARGIN)) free -= 0.02;
     this.boom = free < this.boom ? free : this.boom + (free - this.boom) * damp(2.6, dt);
     let p = at(this.boom); const n = max(need(p), 0); this.lift = n > this.lift ? n : this.lift + (n - this.lift) * damp(5, dt); p[1] += this.lift;
     if (world.blocked(p, MARGIN - 0.06)) {                       // growing back may pass through a trunk: step over it, otherwise stay in front
@@ -97,7 +101,7 @@ export class Game {
     if (this.touring) this.#tourStep(dt);
     else {
       const has = (k: string) => +keys.has(k), f = has('w') - has('s'), r = has('d') - has('a'), c = Math.cos(rig.yaw), s = Math.sin(rig.yaw), k = Math.hypot(f, r), st = k ? null : this.stick, m = st ? Math.min(1, Math.hypot(st[0], st[1])) : 0;
-      const v = this.autoWalk || (k ? (keys.has('shift') ? 5.6 : 1.75) : m > 0.12 ? lerp(1.75 * Math.min(1, m / 0.6), 5.6, sstep(0.82, 0.98, m)) : 0);       // a thumb stick pushed to its edge runs
+      const v = this.autoWalk || (k ? (keys.has('shift') ? RUN : WALK) : m > 0.12 ? lerp(WALK * Math.min(1, m / 0.6), RUN, sstep(0.82, 0.98, m)) : 0);       // a thumb stick pushed to its edge runs
       const [F, R] = k ? [f / k, r / k] : st && m > 0.12 ? [st[1] / Math.hypot(st[0], st[1]), st[0] / Math.hypot(st[0], st[1])] : [1, 0]; hero.hold = keys.has('jump') && !this.touring; hero.update(dt, [(s * F + c * R) * v, (-c * F + s * R) * v], env, rig.yaw); this.camera = rig.update(dt, hero, this.world);
     }
     this.people.update(dt, env, this.camera.pos as Vec3, [hero.pos]);

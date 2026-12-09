@@ -17,6 +17,8 @@ export const WEATHER: Weather[] = [
 const NEXT = [[0, 0.45, 0.4, 0.15], [0.55, 0, 0.35, 0.1], [0.45, 0.25, 0, 0.3], [0.25, 0.25, 0.5, 0]];
 export const TIMES: [name: string, hour: number][] = [['Golden hour', 16.39], ['Dusk', 17.72], ['Night', 4.6], ['Dawn', 6.75], ['Midday', 12]];
 const day = (h: number) => h - 24 * Math.floor(h / 24);
+/** A day while the clock runs, s: about 3.5 minutes of daylight and 1.5 of night */
+const DAY = 300;
 
 /** One lightning strike: a fractal channel that is revealed downwards, flashes twice and fades */
 export class Strike {
@@ -71,8 +73,8 @@ export class Environment {
   hour = 16.39; goal: number | null = null; rate = 0; index = 0; now: Weather = { ...WEATHER[0] }; snowCover = 0; wet = 0; gust = 1; windDir = 0.35;
   rainOff: Vec3 = [0, 0, 0]; snowOff: Vec3 = [0, 0, 0]; leafOff: Vec2 = [0, 0]; prevLeafOff: Vec2 = [0, 0];
   holdStorm = false; strike: Strike | null = null; timer = 3; rng = new RNG(77); t = 0;
-  /** Seconds a whole day lasts while the clock runs by itself, 0 to stop it. Nights go by two and a half times faster than days */
-  dayLength = 120;
+  /** Seconds a whole day lasts while the clock runs by itself, 0 to stop it. Nights go by twice as fast as days */
+  dayLength = DAY;
   /** Does the weather change by itself? Then how long until it does, s */
   autoWeather = true; weatherIn = 70; blend = 0.55;
   /** the tour sets its own time and weather */
@@ -91,7 +93,7 @@ export class Environment {
   goTo(h: number) { let d = h - this.hour; if (d <= 0.01) d += 24; this.goal = this.hour + d; this.rate = d / 5; }
   nextTime() { const cur = this.goal === null ? this.hour : day(this.goal), order = [...TIMES].sort((a, b) => a[1] - b[1]), n = order.find(t => t[1] > cur + 0.05) ?? order[0]; this.goTo(n[1]); return n[0]; }
   /** Stops or starts the clock */
-  toggleClock() { this.dayLength = this.dayLength ? 0 : 120; return this.dayLength ? 'The clock runs' : `The clock stands at ${this.clock}`; }
+  toggleClock() { this.dayLength = this.dayLength ? 0 : DAY; return this.dayLength ? 'The clock runs' : `The clock stands at ${this.clock}`; }
   toggleNight() { const n = this.night > 0.5; this.goTo(n ? 16.39 : 4.6); return n ? 'Golden hour' : 'Night'; }
 
   // ---- weather
@@ -102,7 +104,7 @@ export class Environment {
 
   update(dt: number, camera: View, ground: (x: number, z: number) => number) {
     if (this.goal !== null) { this.hour += this.rate * dt; if (this.hour >= this.goal) this.setHour(this.goal); }
-    else if (this.dayLength > 0 && !this.frozen) this.hour = day(this.hour + dt * 17.04 / this.dayLength * lerp(1, 2.5, this.night));
+    else if (this.dayLength > 0 && !this.frozen) this.hour = day(this.hour + dt * (12.4 + 11.6 / 2) / this.dayLength * lerp(1, 2, this.night));
     // the weather drifts from one kind to another, slowly: a minute or two each, half a minute to turn
     if (this.autoWeather && !this.frozen && (this.weatherIn -= dt) <= 0) {
       let r = this.rng.f(), i = 0; const p = NEXT[this.index]; while (i < p.length - 1 && (r -= p[i]) > 0) i++;
@@ -130,7 +132,7 @@ export class Environment {
   derive(cam: Nums) {
     const s = this.sunDir = sunAt(this.hour); this.night = sstep(0.02, -0.16, s[1]);
     // a full moon stands opposite the sun, far brighter than the real one so that night stays readable
-    this.moon = mul([0.55, 0.74, 1], 0.6 * sstep(0.02, -0.14, s[1]));
+    this.moon = mul([0.55, 0.74, 1], 0.85 * sstep(0.02, -0.14, s[1]));
     const useSun = s[1] > -0.026, minY = 0.035;
     let k = useSun ? s : mul(s, -1);
     if (k[1] < minY) { const h = Math.hypot(k[0], k[2]), m = Math.sqrt(1 - minY * minY) / h; k = [k[0] * m, minY, k[2] * m]; }

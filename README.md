@@ -56,7 +56,7 @@ TypeScript drives WebGL 2 directly. There are no libraries at run time: TypeScri
 - Verlet cloth cape that collides with the body and reacts to the wind
 
 **Time and weather**
-- Full day and night cycle with moonlight, stars and lit lanterns. The clock runs: a day lasts two minutes, the night going by faster than the day
+- Full day and night cycle with moonlight, stars and lit lanterns. The clock runs: a day lasts five minutes, the night going by faster than the day
 - Rain, storms and wind that change surfaces, plants, fog, water and the character, with puddles and ripples. The weather drifts from one kind to another by itself
 - Lightning that lights the valley and casts shadows
 

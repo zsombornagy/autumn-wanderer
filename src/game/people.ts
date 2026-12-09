@@ -1,6 +1,6 @@
 // The people of the valley: villagers, pilgrims and monks walking the path. Each has a stretch of path it goes up and down, keeping to its
 // side, slowing for whoever is in the way, and stopping now and then at a wayside shrine to bow. They are animated by the same procedural
-// walk as the wanderer (hero.ts), without cape, swords or footprints; far from the camera only their position is kept up
+// walk as the wanderer (hero.ts), without the cape or footprints; far from the camera only their position is kept up
 import { RNG, lerp, mix3, type Vec3 } from '../math.js';
 import { Hero } from './hero.js';
 import type { Environment } from './environment.js';
