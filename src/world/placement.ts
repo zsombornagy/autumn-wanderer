@@ -1,9 +1,11 @@
 // Where everything stands: trees, shrubs, rocks, the buildings along the path. Also what the camera and the wanderer bump into,
 // and the tree map (shade under the crowns, and which colour of leaves lies on the ground there)
 import { RNG, UP, add, fbm, fromTo, lerp, mix3, mul, norm, qmul, quat, sat, sstep, type Nums, type Quat, type Vec3 } from '../math.js';
-import { heightAt, normalAt, pathDist, SIZE } from './terrain.js';
+import { heightAt, normalAt, SIZE } from './terrain.js';
+import type { Path } from './path.js';
 import { pick, type TreeModel } from './nature.js';
 import { toWorld, type Plan, type Site } from './village.js';
+import { PAGODA_YAW } from './buildings.js';
 
 /** Instances: position, scale, rotation, tint (11 floats), then extra values per kind */
 export interface Layout {
@@ -25,10 +27,10 @@ export interface Layout {
 }
 export const TORII: Vec3 = [13, 0, 44];
 
-export function place(h: Float32Array, path: Float32Array, models: TreeModel[], pagoda: Vec3, sites: Site[] = [], village: Plan[] = []): Layout {
+export function place(h: Float32Array, way: Path, models: TreeModel[], pagoda: Vec3, sites: Site[] = [], village: Plan[] = []): Layout {
   /** on a building's ground, or within margin of it */
   const built = (x: number, z: number, margin: number) => sites.some(s => Math.hypot(x - s.x, z - s.z) < village[s.plan].radius + margin);
-  const rng = new RNG(2024), ground = (x: number, z: number) => heightAt(h, x, z), awayFromPagoda = (x: number, z: number) => Math.hypot(x - pagoda[0], z - pagoda[2]);
+  const path = way.points, rng = new RNG(2024), ground = (x: number, z: number) => heightAt(h, x, z), awayFromPagoda = (x: number, z: number) => Math.hypot(x - pagoda[0], z - pagoda[2]);
   const trees: number[][] = models.map(() => []), rocks: number[][] = [[], [], [], [], [], []], colliders: number[] = [], obstacles: number[] = [];
   const ao = new Float32Array(1024 * 1024), kindMap = new Float32Array(1024 * 1024).fill(0.2);
   const placed = (out: number[], pos: Nums, s: number, q: Nums, tint: Nums) => out.push(pos[0], pos[1], pos[2], s, q[0], q[1], q[2], q[3], tint[0], tint[1], tint[2]);
@@ -71,7 +73,7 @@ export function place(h: Float32Array, path: Float32Array, models: TreeModel[], 
   for (let tries = 1; tries <= 170000; tries++) {
     const R = tries < 26000 ? 520 : 1500, a = rng.r(0, 6.283), rad = Math.sqrt(rng.f()) * R, x = Math.cos(a) * rad, z = Math.sin(a) * rad - 60, y = ground(x, z);
     if (y < 1.7 || y > 330 || normalAt(h, x, z)[1] < 0.74) continue;
-    const pd = rad < 560 ? pathDist(path, x, z) : 1e9; if (pd < 5.5 || awayFromPagoda(x, z) < 30) continue;
+    const pd = rad < 560 ? way.distance(x, z) : 1e9; if (pd < 5.5 || awayFromPagoda(x, z) < 30) continue;
     if (Math.abs(x) < 34 && z > 60 && z < 215) continue;                    // keep the opening view clear
     if (x > -160 && x < 60 && z > -225 && z < 110 && y < 8 && pd > 14 && fbm(x / 40, 0, z / 40, 2) < 0.12) continue;
     const f1 = fbm(x / 130, 3, z / 130, 3), f2 = fbm(x / 70, 9, z / 70, 3), vis = awayFromPagoda(x, z) < 75 && z > -300, alt = vis ? 0 : sstep(30, 85, y + f2 * 45);
@@ -89,7 +91,7 @@ export function place(h: Float32Array, path: Float32Array, models: TreeModel[], 
   }
   for (let k = 0; k < 9000; k++) {
     const a = rng.r(0, 6.283), rad = Math.sqrt(rng.f()) * 420, x = Math.cos(a) * rad, z = Math.sin(a) * rad - 40, y = ground(x, z);
-    if (y < 1.5 || y > 90 || fbm(x / 16, 40, z / 16, 2) < 0.17 || pathDist(path, x, z) < 3.6 || normalAt(h, x, z)[1] < 0.75 || awayFromPagoda(x, z) < 20 || built(x, z, 1.2)) continue;
+    if (y < 1.5 || y > 90 || fbm(x / 16, 40, z / 16, 2) < 0.17 || way.distance(x, z) < 3.6 || normalAt(h, x, z)[1] < 0.75 || awayFromPagoda(x, z) < 20 || built(x, z, 1.2)) continue;
     const m = 8 + pick(rng.f(), 2), s = rng.r(0.55, 1.35); addTree(m, x, z, s, shrub());
   }
 
@@ -105,7 +107,7 @@ export function place(h: Float32Array, path: Float32Array, models: TreeModel[], 
   for (let k = 0; k < 16000; k++) {
     const a = rng.r(0, 6.283), rad = Math.sqrt(rng.f()) * 560, x = Math.cos(a) * rad, z = Math.sin(a) * rad - 50, y = ground(x, z);
     if (y < -2.5 || awayFromPagoda(x, z) < 19) continue;
-    const c = fbm(x / 24, 60, z / 24, 2), pd = pathDist(path, x, z);
+    const c = fbm(x / 24, 60, z / 24, 2), pd = way.distance(x, z);
     if (y < 1.4) { if (c < 0.02 || rng.f() < 0.35) continue; const s = Math.pow(rng.f(), 4) * 1.7 + 0.10; if (pd < 2.6 + s) continue; addRock(x, z, s, 0.25); }
     else { if (c < 0.2) continue; const s = Math.pow(rng.f(), 5) * 2.9 + 0.12; if (pd < 2.3 + s * 1.3) continue; addRock(x, z, s, 0.3); }
   }
@@ -120,7 +122,7 @@ export function place(h: Float32Array, path: Float32Array, models: TreeModel[], 
     placed(props[6 + s.plan], [s.x, s.y, s.z], 1, yaw(s.yaw), white);
     for (const [x, z, r] of village[s.plan].rocks) { const p = toWorld(s, [x, 0, z]); addRock(p[0], p[2], r, 0.3, true); }
   }
-  placed(pagodaAt, pagoda, 1, yaw(0.12), white); colliders.push(pagoda[0], pagoda[2], 10.5); obstacles.push(pagoda[0], pagoda[1] + 40, pagoda[2], -8.2);
+  placed(pagodaAt, pagoda, 1, yaw(PAGODA_YAW), white); colliders.push(pagoda[0], pagoda[2], 10.5); obstacles.push(pagoda[0], pagoda[1] + 40, pagoda[2], -8.2);
   placed(gateAt, TORII, 1.25, yaw(0.14), white);
   let acc = 0, since = 99, count = 0;
   for (let i = 4; i + 4 < path.length; i += 4) {

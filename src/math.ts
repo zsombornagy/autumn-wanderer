@@ -143,6 +143,3 @@ export function writeRigid(m: Float32Array, o: number, q: Nums, t: Nums, pivot: 
 export const transform = (m: Nums, o: number, v: Nums): Vec3 => [
   m[o] * v[0] + m[o + 4] * v[1] + m[o + 8] * v[2] + m[o + 12], m[o + 1] * v[0] + m[o + 5] * v[1] + m[o + 9] * v[2] + m[o + 13], m[o + 2] * v[0] + m[o + 6] * v[1] + m[o + 10] * v[2] + m[o + 14]];
 
-/** Lets the page breathe between two steps. Timers are limited to one per second in background tabs, messages are not */
-const channel = new MessageChannel(), waiting: (() => void)[] = []; channel.port1.onmessage = () => waiting.shift()?.();
-export const breathe = () => new Promise<void>(r => { waiting.push(r); channel.port2.postMessage(0); });

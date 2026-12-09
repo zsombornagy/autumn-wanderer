@@ -3,32 +3,32 @@ const log = s => window.webkit?.messageHandlers?.log ? window.webkit.messageHand
 try {
   const q = new URLSearchParams(location.search), { createGame, WEATHER, VIEWS, breathe, B, REST } = await import('./js/kit.js'), rad = Math.PI / 180;
   const game = await createGame(document.getElementById('c'), () => {}), { env, hero, world, renderer: r, rig } = game, g = r.gpu.g;
-  if (q.has('sites')) { const P = ['house', 'house', 'hall', 'hokora', 'jizo', 'ruin', 'gate', 'garden', 'garden']; log('SITES ' + JSON.stringify({ sites: world.sites.map(t => [P[t.plan] + t.plan, t.x, t.y, t.z, t.yaw]), pagoda: world.pagoda, pier: world.pier, path: world.path.length })); }
+  if (q.has('sites')) { log('SITES ' + JSON.stringify({ sites: world.sites.map(t => [world.plans[t.plan].kind + t.plan, t.x, t.y, t.z, t.yaw]), pagoda: world.pagoda, pier: world.pier, path: world.path.length })); }
   env.dayLength = +(q.get('clock') ?? 0); env.autoWeather = q.has('autoweather'); if (q.get('time')) env.setHour(+q.get('time')); if (q.get('weather')) env.setWeather(WEATHER.findIndex(w => w.name.toLowerCase().startsWith(q.get('weather')))); if (q.get('view')) r.debugView = VIEWS.indexOf(q.get('view'));
   if (q.get('pos')) { const p = q.get('pos').split(',').map(Number); hero.teleport(p[0], p[1], (p[2] ?? 180) * rad); rig.reset(hero.pos); } if (q.get('follow')) { const f = q.get('follow').split(',').map(Number); rig.yaw = f[0] * rad; rig.pitch = f[1] * rad; rig.dist = f[2]; rig.reset(hero.pos); }
-  game.autoWalk = +(q.get('walk') ?? 0); if (q.get('tour')) { game.tour(true); game.tourT = +q.get('tour'); }
+  game.autoWalk = +(q.get('walk') ?? 0); if (q.get('tour')) { game.tour(true); game.film.t = +q.get('tour'); }
   const v = q.get('cam')?.split(',').map(Number), N = +(q.get('frames') ?? 60), sz = (q.get('size') ?? '1280x720').split('x').map(Number); document.getElementById('c').width = sz[0]; document.getElementById('c').height = sz[1]; r.resize(...sz, +(q.get('scale') ?? 0.667)); let up = 0, dr = 0, wall = 0;
   // the camera: cam= fixed, look=from x,y,z,to x,y,z[,fov] in world coordinates, or orbit=angle,distance,height around the wanderer, the angle from straight ahead of it
   const orbit = q.get('orbit')?.split(',').map(Number), look = q.get('look')?.split(',').map(Number), place = () => {
-    if (v) { const cp = Math.cos(v[4] * rad); game.camera = { pos: [v[0], v[1] + Math.max(0, world.ground(v[0], v[2])), v[2]], fwd: [Math.sin(v[3] * rad) * cp, Math.sin(v[4] * rad), -Math.cos(v[3] * rad) * cp], fov: (v[5] ?? 50) * rad, focus: 12, dof: 0 }; }
+    if (v) { const cp = Math.cos(v[4] * rad); game.camera = { pos: [v[0], v[1] + Math.max(0, game.ground(v[0], v[2])), v[2]], fwd: [Math.sin(v[3] * rad) * cp, Math.sin(v[4] * rad), -Math.cos(v[3] * rad) * cp], fov: (v[5] ?? 50) * rad, focus: 12, dof: 0 }; }
     if (look) { const d = [look[3] - look[0], look[4] - look[1], look[5] - look[2]], l = Math.hypot(...d); game.camera = { pos: look.slice(0, 3), fwd: d.map(x => x / l), fov: (look[6] ?? 40) * rad, focus: l, dof: 0 }; }
     if (orbit) { const o = q.has('who') ? game.people.walkers[+q.get('who')].body : hero, a = o.heading + orbit[0] * rad, at = [o.pos[0], o.pos[1] + 0.95, o.pos[2]], p = [at[0] + Math.sin(a) * orbit[1], at[1] + (orbit[2] ?? 0), at[2] + Math.cos(a) * orbit[1]], d = [at[0] - p[0], at[1] - p[1], at[2] - p[2]], l = Math.hypot(...d);
       game.camera = { pos: p, fwd: d.map(x => x / l), fov: 40 * rad, focus: l, dof: 0 }; }
   };
   // a joint in the world, and its height above the ground: trace=footL,footR
-  const joint = b => { const m = hero.skin.subarray(b * 16), [x, y, z] = REST[b], w = [0, 1, 2].map(i => m[i] * x + m[4 + i] * y + m[8 + i] * z + m[12 + i]); return `${w[0].toFixed(3)},${w[2].toFixed(3)} up ${(w[1] - world.ground(w[0], w[2])).toFixed(3)}`; };
+  const joint = b => { const m = hero.skin.subarray(b * 16), [x, y, z] = REST[b], w = [0, 1, 2].map(i => m[i] * x + m[4 + i] * y + m[8 + i] * z + m[12 + i]); return `${w[0].toFixed(3)},${w[2].toFixed(3)} up ${(w[1] - game.ground(w[0], w[2])).toFixed(3)}`; };
   // heights=x,z,radius prints the ground around a point: a 9 x 9 grid, north (-z) up
-  if (q.get('heights')) { const [x, z, R] = q.get('heights').split(',').map(Number); for (let j = -4; j <= 4; j++) log(Array.from({ length: 9 }, (_, i) => world.ground(x + (i - 4) / 4 * R, z + j / 4 * R).toFixed(0).padStart(5)).join('')); }
+  if (q.get('heights')) { const [x, z, R] = q.get('heights').split(',').map(Number); for (let j = -4; j <= 4; j++) log(Array.from({ length: 9 }, (_, i) => game.ground(x + (i - 4) / 4 * R, z + j / 4 * R).toFixed(0).padStart(5)).join('')); }
   // press=key@frame presses a key; key@from-to also holds it down until frame to
   const presses = (q.get('press') ?? '').split(',').filter(Boolean).map(p => { const [k, at] = p.split('@'), [a, b] = at.split('-').map(Number); return { k, a, b }; });
-  const keysAt = i => { for (const { k, a, b } of presses) { if (i === a) { if (b) game.keys.add(k); game.press(k); } if (i === b) game.keys.delete(k); } };
+  const keysAt = i => { for (const { k, a, b } of presses) { if (i === a) { if (b) game.held.add(k); game.press(k); } if (i === b) game.held.delete(k); } };
   const prof = {}; let pt = 0, px = new Uint8Array(4), tiny = g.createFramebuffer(), tt = g.createTexture();
   r.gpu.unit0({ target: g.TEXTURE_2D, t: tt }); g.texStorage2D(g.TEXTURE_2D, 1, g.RGBA8, 1, 1); g.bindFramebuffer(g.FRAMEBUFFER, tiny); g.framebufferTexture2D(g.FRAMEBUFFER, g.COLOR_ATTACHMENT0, g.TEXTURE_2D, tt, 0); let tick = 0;
   const sync = () => { const f = g.getParameter(g.FRAMEBUFFER_BINDING); g.bindFramebuffer(g.FRAMEBUFFER, tiny); g.clearColor((tick++ % 255) / 255, 0, 0, 1); g.clear(g.COLOR_BUFFER_BIT); g.readPixels(0, 0, 1, 1, g.RGBA, g.UNSIGNED_BYTE, px); g.bindFramebuffer(g.FRAMEBUFFER, f); };
   if (q.has('profile')) r.onMark = n => { sync(); const t = performance.now(); prof[n] = (prof[n] ?? 0) + t - pt; pt = t; };
   for (let i = 0; i < N; i++) {
     const a = performance.now(); game.update(1 / 60); place();
-    if (q.get('bolt') && i === N - +q.get('bolt')) game.press('l');
+    if (q.get('bolt') && i === N - +q.get('bolt')) game.press('lightning');
     keysAt(i);
     const b = performance.now(); pt = b; r.render(game.camera, 1 / 60); const c = performance.now(); g.readPixels(0, 0, 1, 1, g.RGBA, g.UNSIGNED_BYTE, new Uint8Array(4)); if (i >= N / 2) { up += b - a; dr += c - b; wall += performance.now() - b; } if (i % 10 === 9) await breathe();
   }

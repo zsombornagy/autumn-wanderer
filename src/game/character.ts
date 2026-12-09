@@ -1,0 +1,111 @@
+// A character of the valley, the wanderer or one of its people: where it is and how it moves (walking, running, jumping, gliding on the
+// cape, rolling), driven by a wanted velocity. Its pose each frame comes from pose.ts, its cape from cape.ts
+import { add, clamp, damp, lerp, len, mad, qrot, quat, sstep, transform, vnoise, wrapAngle, UP } from '../math.js';
+import { Cape, type Capsule } from './cape.js';
+import { REST } from './body.js';
+import { pose } from './pose.js';
+import { CROUCH, CROUCH_RUN, GLIDE, GRAVITY, LIFT, LIFT_RUN, ROLL, ROLL_SPEED, SINK, stride } from './motion.js';
+import type { Environment } from './environment.js';
+import type { Surface } from '../world/collision.js';
+import type { Vec3 } from '../math.js';
+
+/** Bones of the skeleton (body.ts) */
+export const BONES = 24;
+const ry = (a: number) => quat(a, UP);
+
+export class Character {
+  heading = Math.PI; speed = 0; phase = 0; time = 0;
+  /** bone matrices this frame, then last frame */
+  readonly skin = new Float32Array(BONES * 32);
+  /** the wanderer's cape; the people of the valley have none */
+  readonly cape: Cape | null;
+  pos: Vec3; slopeY: number;
+  turn = 0; lastHeading = Math.PI; fade = 0; run = 0; accel = 0; lastSpeed = 0; gaze = 0; hatHold = 0; bow = 0; side = 0; planted = [false, false]; fresh = true;
+  /** jump: time since the key (-1: none), in the air, vertical speed, airborne blend, crouch, landing impact, how much of a running leap, leading leg (1 left, -1 right) */
+  prep = -1; flying = false; vy = 0; air = 0; crouch = 0; impact = 0; leap = 0; lead = 1;
+  /** glide: jump held down (set by the game), gliding now, its blend, height of the feet above the ground */
+  hold = false; gliding = false; glide = 0; height = 0;
+  /** roll: time since it began (-1: none), and whether it still has to turn to the way the player steers */
+  rollT = -1; rollTurn = false;
+
+  /** bowing, 0..1 (people at a shrine) */
+  pray = 0;
+  /** how far the hips are lowered so that no planted leg overstretches: taken at once, given back gently; and this frame's dt */
+  sink = 0; dt = 0;
+  /** Put it in the world with teleport() once the ground exists. capeRate: cape simulation steps per second, or 0 for no cape */
+  constructor(readonly world: Surface, capeRate = 0) { this.cape = capeRate ? new Cape(capeRate) : null; this.pos = [0, 0, 0]; this.slopeY = 0; }
+  teleport(x: number, z: number, heading: number) { this.pos = [x, this.world.ground(x, z), z]; this.slopeY = this.pos[1]; this.heading = this.lastHeading = heading; this.speed = 0; this.turn = 0; this.fresh = true; this.prep = -1; this.flying = false; this.vy = 0; this.air = 0; this.crouch = 0; this.impact = 0; this.gliding = false; this.glide = 0; this.height = 0; this.rollT = -1; }
+  jump() { if (!this.flying && this.prep < 0 && this.rollT < 0) this.prep = 0; }
+  roll() { if (!this.flying && this.prep < 0 && this.rollT < 0) { this.rollT = 0; this.rollTurn = true; } }
+
+  /** move: desired velocity [x, z]. lookYaw: where the player looks, the head follows */
+  update(dt: number, move: [number, number], env: Environment, lookYaw: number | null) {
+    const w = this.world, want = Math.hypot(move[0], move[1]); this.time += dt;
+    // a roll turns at once to where the player steers, then hardly at all, and keeps its speed until it comes up
+    if (this.rollT >= 0) {
+      if (this.rollTurn) { if (want > 0.05) this.heading = this.lastHeading = Math.atan2(move[0], move[1]); this.speed = Math.max(this.speed, ROLL_SPEED * 0.8); this.rollTurn = false; }
+      if ((this.rollT += dt) >= ROLL) this.rollT = -1;
+    }
+    const rolling = this.rollT >= 0 && this.rollT < ROLL * 0.8;
+    const grip = this.flying ? (this.gliding ? 0.5 : 0.12) : rolling ? 0.15 : 1;             // a jump steers only a little, a glide banks into turns
+    if (want > 0.05) this.heading += wrapAngle(Math.atan2(move[0], move[1]) - this.heading) * damp(lerp(8, 5.5, this.run) * grip, dt);
+    const goal = this.gliding ? GLIDE * (want > 0.05 ? 1 : 0.85) : rolling ? ROLL_SPEED : want;      // a glide keeps going forward
+    this.speed += (goal - this.speed) * damp(rolling ? 10 : (goal > this.speed ? 3.6 : 5.5) * grip, dt);
+    const old = this.pos, np = mad(old, [Math.sin(this.heading), 0, Math.cos(this.heading)], this.speed * dt); w.collide(np, 0.3);
+    const gy = w.ground(np[0], np[2]), span = Math.max(Math.hypot(np[0] - old[0], np[2] - old[2]), 1e-4);
+    const deep = !this.flying && gy < -0.75 && gy < old[1], steep = this.flying ? gy > old[1] + 0.3 : (gy - old[1]) / span > 1.5 && gy - old[1] > 0.35, far = Math.hypot(np[0], np[2] + 60) > 620;
+    if (deep || steep || far) { np[0] = old[0]; np[2] = old[2]; this.speed *= 0.5; }
+    const real = dt > 0 ? Math.hypot(np[0] - old[0], np[2] - old[2]) / dt : 0;
+    const lookAhead = mad(np, [Math.sin(this.heading), 0, Math.cos(this.heading)], this.speed * 0.8);       // where it will be in a moment: room to glide is ahead, not below
+    this.#jumpStep(dt, w.ground(np[0], np[2]), w.ground(lookAhead[0], lookAhead[2]));
+    if (!this.flying) this.slopeY += (gy - this.slopeY) * damp(14, dt); this.pos = [np[0], this.slopeY, np[2]];
+    const dh = wrapAngle(this.heading - this.lastHeading); this.lastHeading = this.heading;
+    if (dt > 0) { this.turn += (dh / dt - this.turn) * damp(6, dt); this.accel += ((this.speed - this.lastSpeed) / dt - this.accel) * damp(6, dt); } this.lastSpeed = this.speed;
+
+    // turning on the spot makes the feet step too
+    const v = Math.max(Math.min(real, this.speed + 0.5), Math.min(0.75, Math.abs(this.turn) * 0.22)); this.fade += (sstep(0.08, 0.85, v) - this.fade) * damp(8, dt); this.run = sstep(2.6, 4.6, v);
+    if (!this.flying) { this.phase += v / stride(v, this.run) * dt; this.phase -= Math.floor(this.phase); }
+    // slow layers: gaze, reaction to the weather
+    let lk = 0; if (lookYaw !== null) { lk = wrapAngle(Math.PI - lookYaw - this.heading); lk = Math.abs(lk) > 2.2 ? 0 : clamp(lk, -0.75, 0.75); } this.gaze += (lk - this.gaze) * damp(3, dt);
+    const wx = env.now, wind = env.wind; this.hatHold += (sstep(1.8, 2.3, wx.wind) - this.hatHold) * damp(2.2, dt); this.bow += (Math.max(wx.rain * 0.16, wx.snow * 0.14, this.pray * 0.45) + sstep(1.6, 2.6, wx.wind) * 0.1 - this.bow) * damp(1.5, dt);
+    const c = Math.cos(this.heading), s = Math.sin(this.heading), wl: Vec3 = [wind[0] * c - wind[2] * s, 0, wind[0] * s + wind[2] * c], l = len(wl), gust = 1 + 0.35 * vnoise(this.time * 0.8, 3, 5);      // wind in the body frame
+    this.side += (clamp((wl[0] - wl[0] / Math.max(l, 0.1) * 3.4 * Math.min(1, l / 3.4)) * 0.03, -0.16, 0.16) * gust - this.side) * damp(3, dt);
+    const brace = clamp(-wl[2] * 0.013 * sstep(1.5, 2.4, wx.wind), -0.05, 0.14) * gust;
+
+    this.dt = dt; this.skin.copyWithin(BONES * 16, 0, BONES * 16); pose(this, v, brace); if (this.fresh) { this.skin.copyWithin(BONES * 16, 0, BONES * 16); this.fresh = false; }
+    const cape = this.cape; if (!cape) return;
+    const P = (b: number, q: Vec3) => transform(this.skin, b * 16, q), cap = (a: Vec3, b: Vec3, r: number): Capsule => [...a, ...b, r], limb = (a: number, b: number, r: number) => cap(P(a, REST[a]), P(a, REST[b]), r);
+    const caps = [cap(P(0, [0, 0.95, 0]), P(1, [0, 1.15, 0]), 0.178), cap(P(1, [0, 1.15, 0]), P(2, [0, 1.36, -0.01]), 0.17), cap(P(2, [-0.15, 1.402, -0.012]), P(2, [0.15, 1.402, -0.012]), 0.082),
+      limb(4, 5, 0.168), limb(5, 6, 0.168), limb(7, 8, 0.168), limb(8, 9, 0.168), limb(10, 11, 0.102), limb(11, 12, 0.102), limb(13, 14, 0.102), limb(14, 15, 0.102)];
+    if (dt > 0) cape.step(Math.min(dt, 0.05), this.skin, 32, caps, wind, this.time, w.ground(this.pos[0], this.pos[2]), this.flying ? lerp(GRAVITY, 9.81, this.glide) : 9.81, this.#capePins(), this.rollT < 0 ? 0 : 0.85 * sstep(0, 0.12, this.rollT / ROLL) * (1 - sstep(0.8, 1, this.rollT / ROLL)));      // in a jump the cloth falls with the body
+  }
+
+  /** While gliding the cape's front edges are held in the hands, a wing between the arms */
+  #capePins() { return this.glide < 0.01 ? undefined : { left: transform(this.skin, 12 * 16, add(REST[12], [0, -0.07, 0])), right: transform(this.skin, 15 * 16, add(REST[15], [0, -0.07, 0])), k: this.glide }; }
+
+  /** Crouch, take-off, flight and landing. slopeY is the height of the feet in the air */
+  #jumpStep(dt: number, gy: number, ahead: number) {
+    if (this.prep >= 0 && (this.prep += dt) >= lerp(CROUCH, CROUCH_RUN, this.run)) {
+      this.prep = -1; this.flying = true; this.leap = sstep(0.2, 0.8, this.run); this.vy = lerp(LIFT, LIFT_RUN, this.leap);
+      this.lead = this.planted[0] ? -1 : 1;                                                       // the foot on the ground pushes off, the other leads
+    }
+    if (this.flying) {
+      // held down, the cape opens once there is room below it, at least 1.2 m here or a moment ahead. Over deep water it always does, and levels out a metre above it until there is land to come down on
+      const wet = gy < -0.75; this.gliding = (this.hold || wet) && (this.gliding || this.vy < 0.5 && (wet || this.slopeY - Math.min(gy, ahead) > 1.2));
+      if (this.gliding) { this.vy += (-SINK * (wet ? sstep(0.9, 2.2, this.slopeY) : 1) - this.vy) * damp(4, dt); this.slopeY += this.vy * dt; }
+      else { this.slopeY += this.vy * dt - GRAVITY * dt * dt / 2; this.vy -= GRAVITY * dt; }
+      this.height = this.slopeY - gy;
+      if (this.vy <= 0 && this.slopeY <= gy) {
+        this.flying = false; this.gliding = false; this.height = 0; this.impact = Math.max(this.impact, clamp(-this.vy / 7, 0.35, 1)); this.slopeY = gy;
+        this.phase = this.lead > 0 ? 0.02 : 0.52;                                                // a running landing goes on with the leading foot
+      }
+    }
+    this.air += (+this.flying - this.air) * damp(16, dt);
+    this.glide += (+this.gliding - this.glide) * damp(this.gliding ? 4 : 7, dt);
+    this.impact *= Math.exp(-dt * 4.5);
+    const want = Math.max(this.prep >= 0 ? sstep(0, lerp(CROUCH, CROUCH_RUN, this.run), this.prep) * lerp(1, 0.35, this.run) : 0, this.impact * lerp(1, 0.6, this.leap));
+    this.crouch += (want - this.crouch) * damp(want > this.crouch || this.flying ? 30 : 9, dt);                    // the legs push off at once
+  }
+
+
+}

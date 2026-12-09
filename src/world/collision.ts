@@ -1,0 +1,75 @@
+// What can be stood on and what is in the way: the terrain, floors (decks, terraces, the floors of buildings), walls, tree trunks and
+// other round posts for walking, and spheres and cylinders that the camera keeps clear of. Filled in once the valley is placed
+import { clamp, type Nums, type Vec3 } from '../math.js';
+import { Grid } from './grid.js';
+
+/** A box turned about the vertical: centre x, z, cos and sin of its yaw, half size, bottom and top. Its top may slope down
+ *  towards its +z side by slope metres per metre (ramps) */
+export interface Solid { x: number; z: number; c: number; s: number; hx: number; hz: number; y0: number; y1: number; slope?: number }
+/** A world point in a solid's frame: x, z */
+export const local = (o: Solid, x: number, z: number): [number, number] => { const dx = x - o.x, dz = z - o.z; return [o.c * dx - o.s * dz, o.s * dx + o.c * dz]; };
+/** For the camera: a sphere [x, y, z, radius], or a cylinder [x, top, z, -radius] standing on the ground */
+export type Obstacle = [number, number, number, number];
+
+/** What a character needs of the world: the height to stand at, and being pushed out of what it walks into */
+export interface Surface { ground(x: number, z: number): number; collide(p: Vec3, r: number): void }
+
+/** Cell size of the grids, m */
+const CELL = 8;
+
+export class Collision implements Surface {
+  /** round obstacles for walking: x, z, radius */
+  private readonly posts = new Grid<Vec3>(CELL);
+  private readonly obstacles = new Grid<Obstacle>(CELL);
+  private readonly walls = new Grid<Solid>(CELL);
+  private readonly floors = new Grid<Solid>(CELL);
+  /** terrain: the height of the land at x, z */
+  constructor(readonly terrain: (x: number, z: number) => number) {}
+
+  addPost(x: number, z: number, r: number) { this.posts.add(x, z, [x, z, r]); }
+  addObstacle(o: Obstacle) { this.obstacles.add(o[0], o[2], o, Math.abs(o[3]) + 0.5); }
+  addWall(o: Solid) { this.walls.add(o.x, o.z, o, Math.hypot(o.hx, o.hz) + 0.6); }
+  addFloor(o: Solid) { this.floors.add(o.x, o.z, o, Math.hypot(o.hx, o.hz) + 0.6); }
+
+  /** Walkable height: the terrain, or the highest floor above x, z */
+  ground(x: number, z: number) {
+    let y = this.terrain(x, z);
+    for (const f of this.floors.at(x, z)) { const [lx, lz] = local(f, x, z); if (Math.abs(lx) <= f.hx && Math.abs(lz) <= f.hz) y = Math.max(y, f.slope ? f.y1 - f.slope * lz : f.y1); }
+    return y;
+  }
+  /** Highest walkable surface within a hand's width, never below the water: what the camera has to stay above */
+  floorNear(x: number, z: number) { const e = 0.22; return Math.max(this.ground(x, z), this.ground(x + e, z), this.ground(x - e, z), this.ground(x, z + e), this.ground(x, z - e), 0); }
+
+  /** Is a sphere of radius m at p inside a rock, a trunk (unless trunks is false), a lantern or a wall? */
+  blocked(p: Nums, m: number, trunks = true) {
+    for (const o of this.obstacles.at(p[0], p[2])) {
+      const dx = p[0] - o[0], dy = p[1] - o[1], dz = p[2] - o[2];
+      if (o[3] > 0) { if (dx * dx + dy * dy + dz * dz < (o[3] + m) ** 2) return true; }
+      else if ((trunks || o[3] < -2) && p[1] < o[1] + m && dx * dx + dz * dz < (m - o[3]) ** 2) return true;
+    }
+    for (const o of this.walls.at(p[0], p[2])) {
+      const dy = Math.max(o.y0 - p[1], 0, p[1] - o.y1); if (dy >= m) continue;
+      const [lx, lz] = local(o, p[0], p[2]), dx = Math.max(Math.abs(lx) - o.hx, 0), dz = Math.max(Math.abs(lz) - o.hz, 0);
+      if (dx * dx + dy * dy + dz * dz < m * m) return true;
+    }
+    return false;
+  }
+  /** Pushes someone standing at p, of radius r, out of the walls between their feet (above a step) and their head, and out of posts */
+  collide(p: Vec3, r: number) {
+    // twice: where two walls meet, being pushed out of one can put it into the other
+    for (let pass = 0; pass < 2; pass++) for (const o of this.walls.at(p[0], p[2])) {
+      if (o.y0 > p[1] + 1.7 || o.y1 < p[1] + 0.36) continue;
+      const [lx, lz] = local(o, p[0], p[2]), qx = clamp(lx, -o.hx, o.hx), qz = clamp(lz, -o.hz, o.hz), dx = lx - qx, dz = lz - qz, d = Math.hypot(dx, dz);
+      if (d >= r) continue;
+      let nx = lx, nz = lz;
+      if (d > 1e-5) { nx = qx + dx / d * r; nz = qz + dz / d * r; }
+      else if (o.hx - Math.abs(lx) < o.hz - Math.abs(lz)) nx = (lx < 0 ? -1 : 1) * (o.hx + r);         // inside: out through the nearest side
+      else nz = (lz < 0 ? -1 : 1) * (o.hz + r);
+      p[0] = o.x + o.c * nx + o.s * nz; p[2] = o.z - o.s * nx + o.c * nz;
+    }
+    for (const c of this.posts.around(p[0], p[2])) {
+      const dx = p[0] - c[0], dz = p[2] - c[1], l = Math.hypot(dx, dz), m = c[2] + r;
+      if (l < m && l > 1e-4) { p[0] = c[0] + dx / l * m; p[2] = c[1] + dz / l * m; }
+    }
+  }
+}

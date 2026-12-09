@@ -2,12 +2,17 @@
 import { createGame, type Game } from './game/game.js';
 import type { Camera } from './render/frame.js';
 import { touchControls } from './touch.js';
+import type { Action } from './game/input.js';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => { const e = document.getElementById(id); if (!e) throw new Error(`the page has no #${id}`); return e as T; };
 const canvas = $<HTMLCanvasElement>('view'), phone = matchMedia('(pointer: coarse)').matches;
 const SCALES = [0.34, 0.42, 0.5, 0.6, 0.72, 0.85, 1];
-const KEYS: Record<string, string> = { KeyW: 'w', ArrowUp: 'w', KeyS: 's', ArrowDown: 's', KeyA: 'a', ArrowLeft: 'a', KeyD: 'd', ArrowRight: 'd', ShiftLeft: 'shift', ShiftRight: 'shift',
-  KeyQ: 'q', KeyE: 'e', BracketLeft: 'q', BracketRight: 'e', KeyT: 't', KeyN: 'n', KeyR: 'r', KeyP: 'p', KeyL: 'l', KeyV: 'v', KeyC: 'c', KeyF: 'f', KeyH: 'h', KeyX: 'roll', Space: 'jump' };       // by position, so any layout works
+/** Keys by position, so that any layout works. Fullscreen and hiding the text belong to the page, the rest to the game */
+const KEYS: Record<string, Action | 'fullscreen' | 'hideText'> = {
+  KeyW: 'forward', ArrowUp: 'forward', KeyS: 'back', ArrowDown: 'back', KeyA: 'left', ArrowLeft: 'left', KeyD: 'right', ArrowRight: 'right', ShiftLeft: 'run', ShiftRight: 'run',
+  KeyQ: 'earlier', KeyE: 'later', BracketLeft: 'earlier', BracketRight: 'later', KeyT: 'nextTime', KeyN: 'night', KeyR: 'weather', KeyP: 'clock', KeyL: 'lightning', KeyV: 'view', KeyC: 'tour',
+  KeyF: 'fullscreen', KeyH: 'hideText', KeyX: 'roll', Space: 'jump',
+};
 // the published site keeps the code in v/<commit>/, so a page never mixes old and new files
 const VERSION = import.meta.url.match(/\/v\/(\w+)\//)?.[1] ?? 'dev';
 let game: Game | null = null, touch = phone, letGo = () => {}, menu = true, showText = true, toastTimer = 0;
@@ -17,7 +22,7 @@ function fail(message: string) { $('loading').textContent = message; canvas.clas
 function toast(text: string) { if (!showText) return; const t = $('toast'); t.textContent = text; t.classList.add('on'); clearTimeout(toastTimer); toastTimer = window.setTimeout(() => t.classList.remove('on'), 1500); }
 
 function setMenu(on: boolean) {
-  menu = on; $('intro').classList.toggle('off', !on); $('hud').hidden = on || !showText; $('pad').hidden = on; $('jump').hidden = on; $('roll').hidden = on; game?.keys.clear(); letGo(); if (on) { void awake?.release(); awake = null; } else void stayAwake();
+  menu = on; $('intro').classList.toggle('off', !on); $('hud').hidden = on || !showText; $('pad').hidden = on; $('jump').hidden = on; $('roll').hidden = on; game?.held.clear(); letGo(); if (on) { void awake?.release(); awake = null; } else void stayAwake();
   if (on && document.pointerLockElement) document.exitPointerLock();
 }
 /** Without a mouse lock (some browsers refuse it) dragging still turns the camera */
@@ -38,11 +43,11 @@ function listen(game: Game) {
   document.addEventListener('visibilitychange', stayAwake);
   addEventListener('pointerdown', e => useTouch(e.pointerType === 'touch'), true);
   letGo = touchControls(canvas, $('stick'), { active: () => !menu && !game.touring, stick: v => { game.stick = v; }, look: (x, y) => game.rig.look(x * 1.7, y * 1.7), zoom: d => zoom(game, d * 0.02) });
-  for (const b of document.querySelectorAll<HTMLElement>('#pad [data-key]')) b.onclick = () => game.press(b.dataset.key ?? '');
+  for (const b of document.querySelectorAll<HTMLElement>('#pad [data-key]')) b.onclick = () => game.press(b.dataset.key as Action);
   // on press, not release: a jump must not wait. Held down, it glides
   const jumpButton = $('jump');
-  jumpButton.addEventListener('pointerdown', e => { e.preventDefault(); jumpButton.setPointerCapture(e.pointerId); game.keys.add('jump'); game.press('jump'); });
-  for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) jumpButton.addEventListener(t, () => game.keys.delete('jump'));
+  jumpButton.addEventListener('pointerdown', e => { e.preventDefault(); jumpButton.setPointerCapture(e.pointerId); game.held.add('jump'); game.press('jump'); });
+  for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) jumpButton.addEventListener(t, () => game.held.delete('jump'));
   $('roll').addEventListener('pointerdown', e => { e.preventDefault(); game.press('roll'); });
   $('padWalk').onclick = () => walk(game); $('padMenu').onclick = () => setMenu(true);
   $('walk').onclick = () => walk(game); $('tour').onclick = () => tour(game);
@@ -53,11 +58,11 @@ function listen(game: Game) {
   addEventListener('keydown', e => {
     if (e.code === 'Escape' && !menu) return setMenu(true);
     const k = KEYS[e.code]; if (!k || menu || e.metaKey || e.ctrlKey || e.altKey) return;
-    e.preventDefault(); if (e.repeat) return; game.keys.add(k);
-    if (k === 'f') void (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen?.());
-    else if (k === 'h') { showText = !showText; $('hud').hidden = !showText; } else game.press(k);
+    e.preventDefault(); if (e.repeat) return;
+    if (k === 'fullscreen') void (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen?.());
+    else if (k === 'hideText') { showText = !showText; $('hud').hidden = !showText; } else { game.held.add(k); game.press(k); }
   });
-  addEventListener('keyup', e => game.keys.delete(KEYS[e.code])); addEventListener('blur', () => { game.keys.clear(); letGo(); });
+  addEventListener('keyup', e => { const k = KEYS[e.code]; if (k && k !== 'fullscreen' && k !== 'hideText') game.held.delete(k); }); addEventListener('blur', () => { game.held.clear(); letGo(); });
   canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); stop(); fail('The graphics driver stopped the demo. Reload the page to start again.'); });
 }
 

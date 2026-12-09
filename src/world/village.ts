@@ -6,14 +6,17 @@
 import { RNG, UP, add, clamp, lerp, mul, norm, quat, sstep, type Vec2, type Vec3 } from '../math.js';
 import { EMISSIVE, MAT, METAL, MOSSY, Mesh, TRIPLANAR } from './mesh.js';
 import { heightAt } from './terrain.js';
+import type { Path } from './path.js';
+import type { Solid } from './collision.js';
 import { roof } from './buildings.js';
 
-/** An axis-aligned box in the building's frame: centre, half size */
-export interface Box { c: Vec3; h: Vec3 }
-export interface Plan {
-  name: string; mesh: Mesh;
-  /** footprint radius, and how far around the centre grass is cleared */
-  radius: number; clear: number;
+/** An axis-aligned box in the building's frame: centre, half size. As a floor, its top may slope down towards +z (ramps), m per m */
+export interface Box { c: Vec3; h: Vec3; slope?: number }
+/** The kinds of building */
+export type Kind = 'house' | 'hall' | 'hokora' | 'jizo' | 'ruin' | 'gate' | 'garden';
+/** What a kind of building is made of, before it is given its footprint */
+interface Parts {
+  mesh: Mesh;
   /** what the wanderer and the camera bump into */
   solids: Box[];
   /** walkable tops: the top of each box is a floor */
@@ -25,15 +28,22 @@ export interface Plan {
   /** rocks to place with the other rocks: x, z, size */
   rocks: Vec3[];
 }
+export interface Plan extends Parts {
+  kind: Kind;
+  /** footprint radius, and how far around the centre grass is cleared */
+  radius: number; clear: number;
+}
+/** Where something stands: position, and the angle its front (+z) faces */
+export interface Placement { x: number; y: number; z: number; yaw: number }
 /** Where a building stands: which plan, position (y: its pad's height), and the angle its front faces */
-export interface Site { plan: number; x: number; y: number; z: number; yaw: number }
+export interface Site extends Placement { plan: number }
 
 const vermilion: Vec3 = [0.62, 0.085, 0.028], darkWood: Vec3 = [0.10, 0.065, 0.042], wood: Vec3 = [0.34, 0.24, 0.15], plaster: Vec3 = [0.80, 0.76, 0.67];
 const charred: Vec3 = [0.055, 0.045, 0.04], paper: Vec3 = [0.92, 0.88, 0.78], straw: Vec3 = [0.50, 0.42, 0.29];
 const WOOD = MAT.WOOD, STONE = MAT.MASONRY | TRIPLANAR, STONEM = STONE | MOSSY, CARVED = MAT.ROCK | TRIPLANAR | MOSSY, X: Vec3 = [1, 0, 0];
 const B = (c: Vec3, h: Vec3): Box => ({ c, h });
-const plan = (name: string, mesh: Mesh, radius: number, clear: number, o: Partial<Omit<Plan, 'name' | 'mesh' | 'radius' | 'clear'>> = {}): Plan =>
-  ({ name, mesh, radius, clear, solids: o.solids ?? [], floors: o.floors ?? [], rooms: o.rooms ?? [], lights: o.lights ?? [], rocks: o.rocks ?? [] });
+const parts = (mesh: Mesh, o: Partial<Omit<Parts, 'mesh'>> = {}): Parts =>
+  ({ mesh, solids: o.solids ?? [], floors: o.floors ?? [], rooms: o.rooms ?? [], lights: o.lights ?? [], rocks: o.rocks ?? [] });
 
 /** A triangle, seen from both sides */
 function tri2(m: Mesh, a: Vec3, b: Vec3, c: Vec3, color: Vec3, mat: number) { m.face([a, b, c, c], color, mat); m.face([c, b, a, a], color, mat); }
@@ -69,7 +79,7 @@ function chochin(m: Mesh, x: number, z: number, y0: number, y1: number, r: numbe
 const post = (m: Mesh, x: number, z: number, y0: number, y1: number, r: number, color: Vec3) => m.box([x, (y0 + y1) / 2, z], [r, (y1 - y0) / 2, r], undefined, { color, mat: WOOD, bevel: r * 0.25 });
 
 // ---------------------------------------------------------------- the farmhouse: one room with a hearth, raised floor, thatched gable roof
-export function makeHouse(seed: number): Plan {
+export function makeHouse(seed: number): Parts {
   const m = new Mesh(), r = new RNG(seed), W = 3.5, D = 2.75, F = 0.5, TOP = 3.0, RIDGE = 5.3, door = 1.5;
   // stone footing, floor, veranda and a step stone
   m.box([0, -0.3, 0], [W + 0.12, 0.55, D + 0.12], undefined, { color: [0.85, 0.83, 0.8], mat: STONEM, bevel: 0.06 });
@@ -136,7 +146,7 @@ export function makeHouse(seed: number): Plan {
   m.box([1.9, F + 0.3, 0.9], [0.45, 0.025, 0.3], undefined, { color: mul(darkWood, 1.6), mat: WOOD, bevel: 0.01 });
   for (const [sx, sz] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) post(m, 1.9 + sx * 0.4, 0.9 + sz * 0.25, F, F + 0.28, 0.025, darkWood);
   for (const z of [0.25, 1.55]) m.box([1.9, F + 0.04, z], [0.28, 0.04, 0.28], undefined, { color: [0.36, 0.06, 0.05], mat: MAT.CLOTH, bevel: 0.02 });
-  return plan('house', m, 5.6, 6.2, {
+  return parts(m, {
     solids: [B([0, 1.8, -D], [W + 0.1, 1.3, 0.12]), B([-W, 1.8, 0], [0.12, 1.3, D + 0.1]), B([W, 1.8, 0], [0.12, 1.3, D + 0.1]),
       ...[-1, 1].map(s => B([s * (door + (W - door) / 2), 1.8, D], [(W - door) / 2 + 0.1, 1.3, 0.12])), B([0, 2.85, D], [door, 0.25, 0.12]),
       B([0, 4.2, 0], [W + 0.8, 1.2, D + 1.1]), B([0, F + 0.6, hz], [0.2, 0.45, 0.2]), B([2.4, F + 0.55, -D + 0.3], [0.75, 0.55, 0.25]),
@@ -149,7 +159,7 @@ export function makeHouse(seed: number): Plan {
 }
 
 // ---------------------------------------------------------------- the shrine hall: open at the front, an altar at the back
-export function makeHall(): Plan {
+export function makeHall(): Parts {
   const m = new Mesh(), W = 3.5, F = 0.9, TOP = 4.0;
   m.box([0, -0.4, 0], [4.7, 0.7, 4.7], undefined, { color: [0.9, 0.88, 0.85], mat: STONEM, bevel: 0.08 });
   m.box([0, F - 0.08, 0], [4.25, 0.08, 4.25], undefined, { color: mul(wood, 0.8), mat: WOOD, bevel: 0.01 });
@@ -190,7 +200,7 @@ export function makeHall(): Plan {
     m.lathe([s * 2.4, TOP - 1.09, W + 0.25], [[0.15, 0], [0.15, 0.05]], 16, { color: darkWood, mat: WOOD }); m.lathe([s * 2.4, TOP - 0.35, W + 0.25], [[0.15, 0], [0.15, 0.05]], 16, { color: darkWood, mat: WOOD });
   }
   for (const x of [-1.6, 1.6]) chochin(m, x, -0.4, TOP + 0.13, TOP - 0.95, 0.2);
-  return plan('hall', m, 6.6, 6.8, {
+  return parts(m, {
     solids: [B([0, 2.5, -W], [W + 0.2, 1.6, 0.15]), B([-W, 2.5, 0], [0.15, 1.6, W + 0.2]), B([W, 2.5, 0], [0.15, 1.6, W + 0.2]),
       ...[-W / 3, W / 3].map(x => B([x, 2.5, W], [0.18, 1.6, 0.18])), B([0, 5.8, 0], [5.4, 1.6, 5.4]), B([0, F + 0.45, -W + 0.6], [1.5, 0.45, 0.7]), B([0, F + 0.3, W + 0.5], [0.62, 0.3, 0.32]),
       ...[-1, 1].map(s => B([s * 4.15, F + 0.4, 0], [0.06, 0.4, 4.15])), B([0, F + 0.4, -4.15], [4.15, 0.4, 0.06])],
@@ -201,7 +211,7 @@ export function makeHall(): Plan {
 }
 
 // ---------------------------------------------------------------- a wayside shrine on a stone base
-export function makeHokora(): Plan {
+export function makeHokora(): Parts {
   const m = new Mesh(), copper: Vec3 = [0.22, 0.42, 0.36];
   m.box([0, 0.2, 0], [0.55, 0.32, 0.45], undefined, { color: [0.92, 0.9, 0.86], mat: CARVED, bevel: 0.05 });
   m.box([0, 0.55, 0], [0.48, 0.04, 0.4], undefined, { color: [0.95, 0.93, 0.9], mat: CARVED, bevel: 0.02 });
@@ -213,11 +223,11 @@ export function makeHokora(): Plan {
   for (let k = 0; k < 2; k++) m.lathe([k ? 0.18 : -0.18, 0.59, 0.32], [[0.03, 0], [0.04, 0.05], [0.03, 0.06]], 8, { color: [0.85, 0.83, 0.78], mat: MAT.TILE });
   m.box([0, 0.63, 0.33], [0.06, 0.03, 0.04], undefined, { color: [0.86, 0.4, 0.12], mat: MAT.CLOTH, bevel: 0.02 });             // an offering
   for (const x of [-0.12, 0.12]) for (let z = 0; z < 3; z++) m.box([x + (z % 2 ? 0.025 : -0.025), 1.03 - z * 0.07, 0.3], [0.025, 0.035, 0.003], undefined, { color: [0.8, 0.78, 0.72], mat: MAT.CLOTH, bevel: 0.002 });
-  return plan('hokora', m, 0.9, 1.1, { solids: [B([0, 0.7, 0], [0.6, 0.75, 0.5])] });
+  return parts(m, { solids: [B([0, 0.7, 0], [0.6, 0.75, 0.5])] });
 }
 
 // ---------------------------------------------------------------- stone jizō in red bibs, a row of them on a ledge
-export function makeJizo(seed: number): Plan {
+export function makeJizo(seed: number): Parts {
   const m = new Mesh(), r = new RNG(seed), n = 5;
   m.box([0, 0.05, 0], [n * 0.25 + 0.15, 0.12, 0.3], undefined, { color: [0.88, 0.86, 0.82], mat: CARVED, bevel: 0.04 });
   for (let k = 0; k < n; k++) {
@@ -226,11 +236,11 @@ export function makeJizo(seed: number): Plan {
     m.lathe(add(c, [0, 0.43 * s, 0]), [[0.095 * s, 0], [0.17 * s, -0.08 * s], [0.15 * s, -0.13 * s]], 12, { color: [0.62, 0.06, 0.04], mat: MAT.CLOTH });
     if (r.f() < 0.5) m.lathe(add(c, [0, 0.62 * s, -0.005]), [[0.115 * s, 0], [0.1 * s, 0.09 * s], [0, 0.12 * s]], 12, { color: [0.62, 0.06, 0.04], mat: MAT.CLOTH });
   }
-  return plan('jizo', m, 1.6, 1.8, { solids: [B([0, 0.4, 0], [n * 0.25 + 0.15, 0.45, 0.3])] });
+  return parts(m, { solids: [B([0, 0.4, 0], [n * 0.25 + 0.15, 0.45, 0.3])] });
 }
 
 // ---------------------------------------------------------------- the burnt temple: a plinth of loose stones, pillar bases, charred stumps, a broken wall
-export function makeRuin(seed: number): Plan {
+export function makeRuin(seed: number): Parts {
   const m = new Mesh(), r = new RNG(seed), W = 4.4, D = 3.4, H = 0.5, solids: Box[] = [];
   for (let x = -W + 0.45; x < W; x += 0.9) for (let z = -D + 0.45; z < D; z += 0.9) {
     const edge = Math.abs(x) > W - 1 || Math.abs(z) > D - 1; if (r.f() < (edge ? 0.16 : 0.05)) continue;
@@ -256,14 +266,14 @@ export function makeRuin(seed: number): Plan {
     }
     if (top > 0.4) solids.push(B([x, top / 2, -D - 1.3], [0.3, top / 2, 0.32]));
   }
-  return plan('ruin', m, 6.4, 5.2, {
+  return parts(m, {
     solids: [...solids, B([0.6, H + 0.18, 0.9], [0.4, 0.2, 0.4])],
     floors: [B([0, H / 2, 0], [W, H / 2, D]), B([0, 0.17, D + 0.55], [1.0, 0.17, 0.4])], rocks: [[-W - 0.8, D + 0.6, 0.55], [W + 1.2, -D + 0.3, 0.8], [W + 0.4, D + 0.9, 0.35]],
   });
 }
 
 // ---------------------------------------------------------------- a ruined gateway: two stone posts, the fallen lintel, stretches of wall
-export function makeGateRuin(seed: number): Plan {
+export function makeGateRuin(seed: number): Parts {
   const m = new Mesh(), r = new RNG(seed), solids: Box[] = [];
   for (const s of [-1, 1]) {
     const h = s < 0 ? 2.9 : 1.6; m.box([s * 1.4, h / 2 - 0.2, 0], [0.32, h / 2 + 0.2, 0.32], quat(s * 0.03, X), { color: [0.85, 0.84, 0.8], mat: STONEM, bevel: 0.06 });
@@ -277,11 +287,11 @@ export function makeGateRuin(seed: number): Plan {
   }
   m.box([0.4, 0.25, 1.3], [1.9, 0.25, 0.28], quat(0.25, UP), { color: [0.82, 0.8, 0.76], mat: STONEM, bevel: 0.06 });
   solids.push(B([0.4, 0.25, 1.3], [0.5, 0.25, 0.5]));
-  return plan('gate', m, 6.6, 0, { solids, rocks: [[-2.2, 1.6, 0.5], [3.1, -1.2, 0.4]] });
+  return parts(m, { solids, rocks: [[-2.2, 1.6, 0.5], [3.1, -1.2, 0.4]] });
 }
 
 // ---------------------------------------------------------------- a dry garden: raked gravel in a stone border, rocks in moss, ripples round them
-export function makeGarden(seed: number): Plan {
+export function makeGarden(seed: number): Parts {
   const m = new Mesh(), r = new RNG(seed), W = 5.0, D = 3.4, G = 0.07, rocks: Vec3[] = [[-2.6, -0.9, 0.95], [-1.75, -0.15, 0.62], [1.4, 0.7, 1.1], [2.35, 1.35, 0.6], [0.3, -1.6, 0.7]];
   for (const [x, z, h] of [[0, -D - 0.13, W + 0.26], [0, D + 0.13, W + 0.26]] as const) m.box([x, 0.04, z], [h, 0.1, 0.13], undefined, { color: [0.86, 0.85, 0.82], mat: STONE, bevel: 0.03 });
   for (const s of [-1, 1]) m.box([s * (W + 0.13), 0.04, 0], [0.13, 0.1, D], undefined, { color: [0.86, 0.85, 0.82], mat: STONE, bevel: 0.03 });
@@ -302,17 +312,26 @@ export function makeGarden(seed: number): Plan {
   // a bench to sit and look from
   m.box([0, 0.42, D + 1.0], [1.6, 0.04, 0.22], undefined, { color: mul(wood, 0.8), mat: WOOD, bevel: 0.01 });
   for (const s of [-1, 1]) m.box([s * 1.3, 0.2, D + 1.0], [0.08, 0.2, 0.18], undefined, { color: [0.85, 0.84, 0.8], mat: CARVED, bevel: 0.03 });
-  return plan('garden', m, 6.2, 6.4, {
+  return parts(m, {
     floors: [B([0, G / 2, 0], [W, G / 2, D])], solids: [B([0, 0.25, D + 1.0], [1.65, 0.22, 0.25])],
     rocks: rocks.map(([x, z, s]) => [x, z, s] as Vec3),
   });
 }
 
-/** Every kind of building, in the order sites refer to them */
-export const plans = (): Plan[] => [makeHouse(3), makeHouse(17), makeHall(), makeHokora(), makeJizo(5), makeRuin(9), makeGateRuin(13), makeGarden(21), makeGarden(31)];
+/** Every building plan, in the order sites refer to them: its kind, footprint radius and the radius cleared of grass, known before it is built
+ *  (sites are chosen before the meshes are made), and how to build it */
+const PLANS: { kind: Kind, radius: number, clear: number, build: () => Parts }[] = [
+  { kind: 'house', radius: 5.6, clear: 6.2, build: () => makeHouse(3) }, { kind: 'house', radius: 5.6, clear: 6.2, build: () => makeHouse(17) },
+  { kind: 'hall', radius: 6.6, clear: 6.8, build: makeHall }, { kind: 'hokora', radius: 0.9, clear: 1.1, build: makeHokora },
+  { kind: 'jizo', radius: 1.6, clear: 1.8, build: () => makeJizo(5) }, { kind: 'ruin', radius: 6.4, clear: 5.2, build: () => makeRuin(9) },
+  { kind: 'gate', radius: 6.6, clear: 0, build: () => makeGateRuin(13) },
+  { kind: 'garden', radius: 6.2, clear: 6.4, build: () => makeGarden(21) }, { kind: 'garden', radius: 6.2, clear: 6.4, build: () => makeGarden(31) },
+];
+export const plans = (): Plan[] => PLANS.map(({ kind, radius, clear, build }) => ({ ...build(), kind, radius, clear }));
+/** The kind of building a site has, without building it */
+export const kindOf = (site: Site) => PLANS[site.plan].kind;
 const HOUSE = [0, 1], HALL = 2, HOKORA = 3, JIZO = 4, RUIN = 5, GATE = 6, GARDEN = [7, 8];
-/** Footprint radius of each plan, and the radius cleared of grass, without building them: the sites are chosen before the meshes are made */
-const RADIUS = [5.6, 5.6, 6.6, 0.9, 1.6, 6.4, 6.6, 6.2, 6.2], CLEAR = [6.2, 6.2, 6.8, 1.1, 1.8, 5.2, 0, 6.4, 6.4];
+const RADIUS = PLANS.map(p => p.radius), CLEAR = PLANS.map(p => p.clear);
 
 /** Where along the path (metres from its far end) each building is wanted, on which side (0: either), and how far from the path at most */
 const WANTED: [plan: number, at: number, side: number, far: number][] = [
@@ -323,24 +342,14 @@ const WANTED: [plan: number, at: number, side: number, far: number][] = [
 
 /** Picks flat ground for every wanted building, before the terrain is finished: h are the heights so far, path as laid. Returns the sites, their pads
  *  (x, z, flat radius, height, then the radius cleared of grass) */
-export function chooseSites(h: Float32Array, path: Float32Array, pagoda: Vec3, seed = 7): { sites: Site[], pads: number[] } {
-  const rng = new RNG(seed), n = path.length / 4, sites: Site[] = [], arc = [0];
-  for (let i = 1; i < n; i++) arc.push(arc[i - 1] + Math.hypot(path[i * 4] - path[i * 4 - 4], path[i * 4 + 2] - path[i * 4 - 2]));
-  /** distance to the path, its height and half width there: as the terrain pass computes it */
-  const near = (x: number, z: number) => {
-    let best = 1e9, ph = 0, pw = 1;
-    for (let i = 0; i + 1 < n; i++) {
-      const ax = path[i * 4], az = path[i * 4 + 2], dx = path[i * 4 + 4] - ax, dz = path[i * 4 + 6] - az, t = clamp(((x - ax) * dx + (z - az) * dz) / Math.max(dx * dx + dz * dz, 1e-4), 0, 1), d = Math.hypot(x - ax - dx * t, z - az - dz * t);
-      if (d < best) { best = d; ph = lerp(path[i * 4 + 1], path[i * 4 + 5], t); pw = path[i * 4 + 3]; }
-    }
-    return { d: best, ph, pw };
-  };
-  const ground = (x: number, z: number) => { const p = near(x, z), f = 1 - sstep(p.pw * 0.8, p.pw * 0.8 + 11, p.d), k = f * f * (3 - 2 * f); return lerp(heightAt(h, x, z), p.ph, k); };
-  const at = (s: number) => { let i = 0; while (i < n - 2 && arc[i + 1] < s) i++; const t = clamp((s - arc[i]) / Math.max(arc[i + 1] - arc[i], 1e-4), 0, 1); return { x: lerp(path[i * 4], path[i * 4 + 4], t), z: lerp(path[i * 4 + 2], path[i * 4 + 6], t), dx: path[i * 4 + 4] - path[i * 4], dz: path[i * 4 + 6] - path[i * 4 + 2] }; };
+export function chooseSites(h: Float32Array, path: Path, pagoda: Vec3, seed = 7): { sites: Site[], pads: number[] } {
+  const rng = new RNG(seed), sites: Site[] = [];
+  /** the ground as the terrain pass will shape it: blended into the path's height near the path */
+  const ground = (x: number, z: number) => { const p = path.closest(x, z), f = 1 - sstep(p.width * 0.8, p.width * 0.8 + 11, p.d), k = f * f * (3 - 2 * f); return lerp(heightAt(h, x, z), p.y, k); };
   const fits = (x: number, z: number, R: number, small: boolean) => {
     if (Math.hypot(x - pagoda[0], z - pagoda[2]) < 30 + R || (Math.abs(x) < 40 && z > 55 && z < 222) || Math.hypot(x - 13, z - 44) < 20 + R) return null;
     for (const s of sites) if (Math.hypot(s.x - x, s.z - z) < R + RADIUS[s.plan] + 2.5) return null;
-    const c = near(x, z); if (c.d < R + c.pw + (small ? 0.6 : 1.5)) return null;
+    const c = path.closest(x, z); if (c.d < R + c.width + (small ? 0.6 : 1.5)) return null;
     let lo = 1e9, hi = -1e9;
     for (let k = 0; k < 9; k++) { const a = k * Math.PI / 4, q = k === 8 ? 0 : R; const y = ground(x + Math.cos(a) * q, z + Math.sin(a) * q); lo = Math.min(lo, y); hi = Math.max(hi, y); }
     if (lo < 2 || hi - lo > (small ? 0.9 : 2.2)) return null;
@@ -350,7 +359,7 @@ export function chooseSites(h: Float32Array, path: Float32Array, pagoda: Vec3, s
   for (const [p, s0, side, far] of WANTED) {
     const R = RADIUS[p], small = R < 2; let done = false;
     for (let k = 0; k < 40 && !done; k++) {
-      const s = s0 + (k % 2 ? 1 : -1) * Math.ceil(k / 2) * 2.5, a = at(s), l = Math.hypot(a.dx, a.dz), nx = -a.dz / l, nz = a.dx / l;
+      const s = s0 + (k % 2 ? 1 : -1) * Math.ceil(k / 2) * 2.5, a = path.at(s), l = Math.hypot(a.dx, a.dz), nx = -a.dz / l, nz = a.dx / l;
       for (const sd of side ? [side] : [1, -1]) for (let o = R + 2.2; o <= R + 2.2 + far && !done; o += 1.5) {
         const x = a.x + nx * o * sd, z = a.z + nz * o * sd, y = fits(x, z, R, small);
         if (y !== null) { put(p, x, z, y, [a.x, a.z]); done = true; }
@@ -360,7 +369,7 @@ export function chooseSites(h: Float32Array, path: Float32Array, pagoda: Vec3, s
   // further ruins and shrines out in the hills, off the path
   for (let tries = 0, extra = 0; tries < 4000 && extra < 9; tries++) {
     const p = [RUIN, GATE, GATE, HOKORA, JIZO, RUIN, GATE, HOKORA, GARDEN[1]][extra], R = RADIUS[p], a = rng.r(0, 6.283), d = rng.r(60, 380), x = Math.cos(a) * d - 40, z = Math.sin(a) * d - 40;
-    if (near(x, z).d < 25) continue;
+    if (path.distance(x, z) < 25) continue;
     const y = fits(x, z, R, R < 2); if (y === null || y > 70) continue;
     put(p, x, z, y, [x + rng.r(-1, 1), z + rng.r(-1, 1)]); extra++;
   }
@@ -370,13 +379,10 @@ export function chooseSites(h: Float32Array, path: Float32Array, pagoda: Vec3, s
 }
 
 // ---------------------------------------------------------------- instances: building frame to world
-/** A box of a building in the world: centre, yaw, half size; tests are made in its own frame */
-export interface Solid { x: number; z: number; c: number; s: number; hx: number; hz: number; y0: number; y1: number }
-export function solidOf(site: Site, b: Box): Solid {
-  const c = Math.cos(site.yaw), s = Math.sin(site.yaw);
-  return { x: site.x + b.c[0] * c + b.c[2] * s, z: site.z - b.c[0] * s + b.c[2] * c, c, s, hx: b.h[0], hz: b.h[2], y0: site.y + b.c[1] - b.h[1], y1: site.y + b.c[1] + b.h[1] };
+/** A box of a building, placed in the world */
+export function solidOf(at: Placement, b: Box): Solid {
+  const c = Math.cos(at.yaw), s = Math.sin(at.yaw);
+  return { x: at.x + b.c[0] * c + b.c[2] * s, z: at.z - b.c[0] * s + b.c[2] * c, c, s, hx: b.h[0], hz: b.h[2], y0: at.y + b.c[1] - b.h[1], y1: at.y + b.c[1] + b.h[1], slope: b.slope };
 }
 /** A point of the building's frame in the world */
-export const toWorld = (site: Site, p: Vec3): Vec3 => { const c = Math.cos(site.yaw), s = Math.sin(site.yaw); return [site.x + p[0] * c + p[2] * s, site.y + p[1], site.z - p[0] * s + p[2] * c]; };
-/** A world point in the solid's frame: x, z */
-export const local = (o: Solid, x: number, z: number): [number, number] => { const dx = x - o.x, dz = z - o.z; return [o.c * dx - o.s * dz, o.s * dx + o.c * dz]; };
+export const toWorld = (at: Placement, p: Vec3): Vec3 => { const c = Math.cos(at.yaw), s = Math.sin(at.yaw); return [at.x + p[0] * c + p[2] * s, at.y + p[1], at.z - p[0] * s + p[2] * c]; };

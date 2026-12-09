@@ -2,3 +2,4 @@
 node_modules/
 js/
 tools/bin/
+.test/

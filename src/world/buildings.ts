@@ -1,6 +1,7 @@
 // Buildings, from boxes, lathes and tubes: torii gates, the pagoda, stone lanterns, path steps and the pier
 import { RNG, UP, add, cross, dot, fromTo, len, lerp, mul, norm, qrot, quat, sub, type Nums, type Quat, type Vec2, type Vec3 } from '../math.js';
 import { EMISSIVE, LATTICE, MAT, METAL, MOSSY, Mesh, SKIN, TRIPLANAR, rgba } from './mesh.js';
+import type { Box } from './village.js';
 
 const vermilion: Vec3 = [0.62, 0.085, 0.028], darkWood: Vec3 = [0.085, 0.052, 0.034], plaster: Vec3 = [0.78, 0.74, 0.65], ink: Vec3 = [0.045, 0.045, 0.05];
 const WOOD = MAT.WOOD, STONE = MAT.MASONRY | TRIPLANAR, STONEM = STONE | MOSSY, TILE = MAT.TILE, CARVED = MAT.ROCK | TRIPLANAR | MOSSY;
@@ -95,6 +96,11 @@ export function roof(m: Mesh, y: number, eave: number, top: number, rise: number
 }
 
 /** Five-storey pagoda, about 36 m tall, on a stone platform */
+/** The pagoda's turn about the vertical, and what can be walked on: the terrace, and the steps down its front as a ramp */
+export const PAGODA_YAW = 0.12;
+export const PAGODA_FLOORS: Box[] = [{ c: [0, 0.46, 0], h: [10.9, 0.46, 10.9] }, { c: [0, -0.4975, 12.15], h: [2.6, 0.5, 1.25], slope: 0.75 }];
+/** The pier's deck, from its landward end (the origin) out over the water towards -z */
+export const PIER_FLOORS: Box[] = [{ c: [0, 0.325, -6.9], h: [1.15, 0.325, 7.1] }];
 export function makePagoda() {
   const m = new Mesh();
   m.box([0, -1.4, 0], [10.5, 2.1, 10.5], undefined, { color: [1, 1, 1], mat: STONEM, bevel: 0.12 }); m.box([0, 0.78, 0], [10.9, 0.14, 10.9], undefined, { color: [1.0, 0.98, 0.94], mat: STONE, bevel: 0.05 });

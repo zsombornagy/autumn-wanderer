@@ -5,7 +5,7 @@
 // Measures what each part of the picture costs on this device: the frame is drawn with and without it, next to a normal frame for comparison
 import { createGame } from './js/kit.js';
 const $ = id => document.getElementById(id), lines = [], say = s => { lines.push(s); $('out').textContent = lines.join('\n'); window.webkit?.messageHandlers?.log?.postMessage(s); }, next = () => new Promise(r => requestAnimationFrame(r));
-const PARTS = { 'fog': 'froxel_inject integrate', 'sky and clouds': 'atm_skyview render_clouds scatter sky_sh', 'shadows': 'shMesh shTree shLeaf shHero shCape', 'grass': 'grass plume', 'trees': 'tree leaf impostor', 'props and rocks': 'mesh', 'character': 'hero cape', 'terrain': 'terrain', 'occlusion': 'ssao', 'lighting': 'lighting', 'water': 'water', 'composite': 'composite', 'anti-aliasing': 'taa', 'bloom': 'bloom_down bloom_up auto_exposure', 'falling leaves': 'particles' };
+const PARTS = { 'fog': 'froxel_inject integrate', 'sky and clouds': 'atm_skyview render_clouds scatter sky_sh', 'shadows': 'shMesh shTree shLeaf shHero shCape', 'grass': 'grass plume', 'trees': 'tree leaf impostor', 'props and rocks': 'mesh', 'characters': 'hero cape npc', 'people shadows': 'shNpc', 'terrain': 'terrain', 'occlusion': 'ssao', 'lighting': 'lighting', 'water': 'water', 'composite': 'composite', 'anti-aliasing': 'taa', 'bloom': 'bloom_down bloom_up auto_exposure', 'falling leaves': 'particles' };
 async function test() {
   $('go').hidden = true; const t0 = performance.now(), game = await createGame($('c'), t => { $('p').textContent = t; }, { light: true }), r = game.renderer, G = r.gpu, g = G.g, px = new Uint8Array(4);
   let skip = new Set(), cur = ''; const use = G.use.bind(G); G.use = (k, ...a) => { cur = k; return use(k, ...a); };

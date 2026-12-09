@@ -2,6 +2,7 @@
 // processor needs to know about it (walking, placing trees, the camera). The path is laid out between two of the passes
 import { clamp, lerp, norm, sstep, type Vec3 } from '../math.js';
 import type { GPU, Tex } from '../render/gl.js';
+import { Path } from './path.js';
 
 /** World size in metres, and heights per side */
 export const SIZE = 4096, RES = 2048;
@@ -42,16 +43,6 @@ function layPath(h: Float32Array, pagoda: Vec3) {
   for (let i = 0; i < 9; i++) hs[last - i] = lerp(pagoda[1], hs[last - i], sstep(3, 9, i));
   return new Float32Array(p.flatMap(([x, z], i) => [x, hs[i], z, 1.75]));
 }
-/** Distance from x, z to the path, ignoring height */
-export function pathDist(path: Float32Array, x: number, z: number) {
-  let best = 1e9;
-  for (let i = 0; i + 4 < path.length; i += 4) {
-    const ax = path[i], az = path[i + 2], dx = path[i + 4] - ax, dz = path[i + 6] - az, t = clamp(((x - ax) * dx + (z - az) * dz) / Math.max(dx * dx + dz * dz, 1e-4), 0, 1);
-    best = Math.min(best, Math.hypot(x - ax - dx * t, z - az - dz * t));
-  }
-  return best;
-}
-
 /** Reads a single-channel float texture back. In strips, since the readable format has four channels */
 function read(G: GPU, x: Tex) {
   const g = G.g, out = new Float32Array(x.w * x.h), rows = 256, strip = new Float32Array(x.w * rows * 4);
@@ -64,22 +55,22 @@ function read(G: GPU, x: Tex) {
 }
 
 export interface Terrain {
-  /** heights, RES x RES, and the path: x, y, z, half width per point */
-  h: Float32Array; path: Float32Array;
+  /** heights, RES x RES, and the path */
+  h: Float32Array; path: Path;
   height: Tex; normal: Tex;
   /** r: path surface, g: closeness to the path, a: building pads (no grass) */
   ctrl: Tex;
 }
 /** Raises the terrain: hills, the mountain ring (lower where the sun sets), the pagoda hill and the lake; gullies; then the path and the pagoda's pad */
 /** pads(heights so far, path): building pads to level, x, z, flat radius, height, radius cleared of grass, after the pagoda's own */
-export function shapeTerrain(G: GPU, sunDir: Vec3, pagoda: Vec3, pads: (h: Float32Array, path: Float32Array) => number[] = () => []): Terrain {
+export function shapeTerrain(G: GPU, sunDir: Vec3, pagoda: Vec3, pads: (h: Float32Array, path: Path) => number[] = () => []): Terrain {
   const a = G.tex('R32F', RES, RES), b = G.tex('R32F', RES, RES), az = norm([sunDir[0], sunDir[2], 0]);
   G.pass('gen_height_base', a, {}, { 'g.sunAz': ['4f', [az[0], az[1], 0, 0]] });
   G.pass('gen_height_erode', b, { src: a });
-  const pre = read(G, b), path = layPath(pre, pagoda), n = path.length / 4, P = [pagoda[0], pagoda[2], 17, pagoda[1], 17, ...pads(pre, path)], np = P.length / 5;
+  const pre = read(G, b), path = new Path(layPath(pre, pagoda)), n = path.n, P = [pagoda[0], pagoda[2], 17, pagoda[1], 17, ...pads(pre, path)], np = P.length / 5;
   const pathTex = G.tex('RGBA32F', n, 1), padTex = G.tex('RGBA32F', np * 2, 1), padData = new Float32Array(np * 8);
   for (let i = 0; i < np; i++) padData.set([P[i * 5], P[i * 5 + 1], P[i * 5 + 2], P[i * 5 + 3], P[i * 5 + 4], 0, 0, 0], i * 8);
-  G.upload(pathTex, 'RGBA', 'FLOAT', path); G.upload(padTex, 'RGBA', 'FLOAT', padData);
+  G.upload(pathTex, 'RGBA', 'FLOAT', path.points); G.upload(padTex, 'RGBA', 'FLOAT', padData);
   const height = G.tex('R32F', RES, RES), ctrl = G.tex('RGBA8', RES, RES), normal = G.tex('RG16F', RES, RES);
   G.pass('gen_height_final', [height, ctrl], { src: b, path: pathTex, pads: padTex }, { n: ['1ui', n], nPads: ['1ui', np] });
   G.pass('gen_normals', normal, { h: height });

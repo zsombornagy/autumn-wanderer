@@ -2,12 +2,15 @@
 // where they stand (placement.ts), and the textures they are painted with (src/shaders/worldgen.glsl)
 import { simplify } from './simplify.js';
 import { MESH, type GPU, type Tex } from '../render/gl.js';
-import { breathe, clamp, type Nums, type Vec3 } from '../math.js';
+import type { Nums, Vec3 } from '../math.js';
+import { breathe } from '../breathe.js';
 import { RES, TERRAIN_KERNELS, heightAt, shapeTerrain } from './terrain.js';
 import { makeBroadleaf, makeCedar, makeRock, makeShrub, type Kind, type TreeModel } from './nature.js';
-import { makeLantern, makePagoda, makePier, makeStep, makeTorii } from './buildings.js';
+import { PAGODA_FLOORS, PAGODA_YAW, PIER_FLOORS, makeLantern, makePagoda, makePier, makeStep, makeTorii } from './buildings.js';
 import { place } from './placement.js';
-import { chooseSites, local, plans, solidOf, toWorld, type Site, type Solid } from './village.js';
+import { Path } from './path.js';
+import { chooseSites, plans, solidOf, toWorld, type Plan, type Site } from './village.js';
+import { Collision, type Obstacle } from './collision.js';
 import type { Mesh as Shape } from './mesh.js';
 import type { Quality } from '../quality.js';
 
@@ -21,12 +24,9 @@ export interface WorldTextures {
   height: Tex; ctrl: Tex; treeMap: Tex; noise2D: Tex; waves: Tex; normal: Tex; sunHeight: Tex; noise3D: Tex;
   matColor: Tex; matNormal: Tex; fol0: Tex; fol1: Tex;
 }
-/** Obstacles for the camera: a sphere [x, y, z, radius] or a cylinder [x, top, z, -radius] */
-type Obstacle = [number, number, number, number];
 
 export const MATERIALS = 12;
 const KERNELS = [...TERRAIN_KERNELS, 'gen_noise2d', 'gen_waves', 'gen_cloud_noise', 'gen_material_color', 'gen_material_normal', 'gen_foliage', 'foliage_mip', 'gen_sun_height'];
-const cell = (x: number, z: number) => Math.floor(x / 8) * 100003 + Math.floor(z / 8);
 /** The species: five broadleaf trees (maples and ginkgos), three cedars, two shrubs */
 const species = (): TreeModel[] => [
   makeBroadleaf(11, 0, 10, 1.15), makeBroadleaf(23, 0, 8, 1.3), makeBroadleaf(37, 0, 11.5, 1.05), makeBroadleaf(41, 1, 13, 0.92), makeBroadleaf(59, 1, 11, 1.0),
@@ -35,14 +35,14 @@ const ROCK_FLATNESS = [0.75, 0.6, 0.95, 0.5, 1.2, 0.7];
 
 export class World {
   readonly pagoda: Vec3 = [-130, 46, -262];
-  /** set by generate(): terrain heights (RES x RES), the path (x, y, z, half width per point), lanterns (position, radius, colour) */
-  h: Float32Array = new Float32Array(RES * RES); path: Float32Array = new Float32Array(0); lights: Float32Array = new Float32Array(0); pier: Vec3 = [0, 0, 0];
+  /** set by generate(): terrain heights (RES x RES), the path, lanterns (position, radius, colour) */
+  h: Float32Array = new Float32Array(RES * RES); path = new Path(new Float32Array(0)); lights: Float32Array = new Float32Array(0); pier: Vec3 = [0, 0, 0];
   models: Model[] = []; rocks: { hi: Mesh, lo: Mesh, at: Placed }[] = []; props: { mesh: Mesh, at: Placed }[] = [];
   tex!: WorldTextures;
-  private readonly colGrid = new Map<number, Vec3[]>(); private readonly camGrid = new Map<number, Obstacle[]>();
-  /** the buildings (village.ts): where they stand, their walls and floors by 8 m cell, and their rooms: centre xyz, yaw, half size xyz, 1 per room */
-  sites: Site[] = []; rooms = new Float32Array(0);
-  private readonly solidGrid = new Map<number, Solid[]>(); private readonly floorGrid = new Map<number, Solid[]>();
+  /** what can be stood on and what is in the way */
+  readonly collision = new Collision((x, z) => this.heightAt(x, z));
+  /** the buildings (village.ts): their plans, where they stand, and their rooms: centre xyz, yaw, half size xyz, 1 per room */
+  plans: Plan[] = []; sites: Site[] = []; rooms = new Float32Array(0);
   constructor(readonly gpu: GPU, readonly q: Quality) { for (const k of KERNELS) gpu.program(k, { fs: k }); }
 
   // ---------------------------------------------------------------- GPU resources
@@ -75,10 +75,12 @@ export class World {
     const chosen = { sites: [] as Site[] }, land = shapeTerrain(G, sunDir, this.pagoda, (h, path) => { const c = chooseSites(h, path, this.pagoda); chosen.sites = c.sites; return c.pads; }); this.sites = chosen.sites; this.h = land.h; this.path = land.path; t.height = land.height; t.normal = land.normal; t.ctrl = land.ctrl;
     await tick('Growing trees', 0.1);
     const kinds = species(), rocks = ROCK_FLATNESS.map((f, k) => [makeRock(100 + k * 7, 5, f), makeRock(100 + k * 7, 3, f)]);
-    const village = plans(), props = [makePagoda(), makeTorii(true), makeTorii(false), makeStep(), makeLantern(), makePier(), ...village.map(p => p.mesh)];
+    const village = this.plans = plans(), props = [makePagoda(), makeTorii(true), makeTorii(false), makeStep(), makeLantern(), makePier(), ...village.map(p => p.mesh)];
     await tick('Planting them', 0.15);
     const at = place(this.h, this.path, kinds, this.pagoda, this.sites, village);
     this.pier = at.pier; this.#collision(at.colliders, at.obstacles);
+    for (const b of PIER_FLOORS) this.collision.addFloor(solidOf({ x: this.pier[0], y: this.pier[1], z: this.pier[2], yaw: 0 }, b));
+    for (const b of PAGODA_FLOORS) this.collision.addFloor(solidOf({ x: this.pagoda[0], y: this.pagoda[1], z: this.pagoda[2], yaw: PAGODA_YAW }, b));
     this.lights = new Float32Array([...at.lights, ...this.#buildings(village)]);
     this.models = kinds.map((m, k) => ({ kind: m.kind, w: m.size[0], h: m.size[1], wood: m.wood.map((x, l) => this.#mesh(`wood${k}.${l}`, x)), leaf: m.leaf.map((x, l) => this.#mesh(`leaf${k}.${l}`, x)), trees: this.#placed(at.trees[k], 13) }));
     this.rocks = rocks.map(([hi, lo], k) => ({ hi: this.#mesh(`rockHi${k}`, hi), lo: this.#mesh(`rockLo${k}`, lo), at: this.#placed(at.rocks[k], 12) }));
@@ -103,16 +105,12 @@ export class World {
     this.tex = t as WorldTextures; await tick('Painting stone, bark and leaves', 1);
   }
   /** Walls, floors and rooms of the buildings into the world. Returns their lamps */
-  #buildings(village: ReturnType<typeof plans>) {
+  #buildings(village: Plan[]) {
     const lights: number[] = [], rooms: number[] = [];
-    const reg = (m: Map<number, Solid[]>, o: Solid) => {
-      const r = Math.hypot(o.hx, o.hz) + 0.6;
-      for (let x = Math.floor((o.x - r) / 8); x <= Math.floor((o.x + r) / 8); x++) for (let z = Math.floor((o.z - r) / 8); z <= Math.floor((o.z + r) / 8); z++) { const k = x * 100003 + z, a = m.get(k); if (a) a.push(o); else m.set(k, [o]); }
-    };
     for (const s of this.sites) {
       const p = village[s.plan];
-      for (const b of p.solids) reg(this.solidGrid, solidOf(s, b));
-      for (const b of p.floors) reg(this.floorGrid, solidOf(s, b));
+      for (const b of p.solids) this.collision.addWall(solidOf(s, b));
+      for (const b of p.floors) this.collision.addFloor(solidOf(s, b));
       for (const b of p.rooms) rooms.push(...toWorld(s, b.c), s.yaw, ...b.h, 1);
       for (let i = 0; i < p.lights.length; i += 7) lights.push(...toWorld(s, [p.lights[i], p.lights[i + 1], p.lights[i + 2]]), ...p.lights.slice(i + 3, i + 7));
     }
@@ -128,59 +126,9 @@ export class World {
 
   // ---------------------------------------------------------------- height and collision
   heightAt(x: number, z: number) { return heightAt(this.h, x, z); }
-  /** Walkable height: terrain, pier deck, pagoda terrace and the floors of buildings */
-  ground(x: number, z: number) {
-    let y = this.heightAt(x, z);
-    for (const f of this.floorGrid.get(cell(x, z)) ?? []) { const [lx, lz] = local(f, x, z); if (Math.abs(lx) <= f.hx && Math.abs(lz) <= f.hz) y = Math.max(y, f.y1); }
-    const [px, py, pz] = this.pier, [gx, gy, gz] = this.pagoda;
-    if (Math.abs(x - px) < 1.15 && z < pz + 0.2 && z > pz - 14) y = Math.max(y, py + 0.65);
-    const dx = x - gx, dz = z - gz, c = Math.cos(-0.12), s = Math.sin(-0.12), qx = c * dx + s * dz, qz = -s * dx + c * dz;
-    if (Math.max(Math.abs(qx), Math.abs(qz)) < 10.9) y = Math.max(y, gy + 0.92);
-    else if (Math.abs(qx) < 2.6 && qz > 10 && qz < 13.4) y = Math.max(y, gy + 0.94 - (qz - 10.9) * 0.75);
-    return y;
-  }
-  /** Highest walkable surface within a hand's width, never below the water: what the camera has to stay above */
-  floorNear(x: number, z: number) { const e = 0.22; return Math.max(this.ground(x, z), this.ground(x + e, z), this.ground(x - e, z), this.ground(x, z + e), this.ground(x, z - e), 0); }
-  #collision(c: number[], o: number[]) {
-    const push = <T>(m: Map<number, T[]>, k: number, v: T) => { const a = m.get(k); if (a) a.push(v); else m.set(k, [v]); };
-    for (let i = 0; i < c.length; i += 3) push(this.colGrid, cell(c[i], c[i + 1]), [c[i], c[i + 1], c[i + 2]]);
-    for (let i = 0; i < o.length; i += 4) {
-      const v: Obstacle = [o[i], o[i + 1], o[i + 2], o[i + 3]], r = Math.abs(v[3]) + 0.5;
-      for (let x = Math.floor((v[0] - r) / 8); x <= Math.floor((v[0] + r) / 8); x++)
-        for (let z = Math.floor((v[2] - r) / 8); z <= Math.floor((v[2] + r) / 8); z++) push(this.camGrid, x * 100003 + z, v);
-    }
-  }
-  /** Is a sphere of radius m at p inside a rock, trunk, lantern or building? */
-  blocked(p: Nums, m: number, trunks = true) {
-    for (const o of this.camGrid.get(cell(p[0], p[2])) ?? []) {
-      const dx = p[0] - o[0], dy = p[1] - o[1], dz = p[2] - o[2];
-      if (o[3] > 0) { if (dx * dx + dy * dy + dz * dz < (o[3] + m) ** 2) return true; }
-      else if ((trunks || o[3] < -2) && p[1] < o[1] + m && dx * dx + dz * dz < (m - o[3]) ** 2) return true;
-    }
-    for (const o of this.solidGrid.get(cell(p[0], p[2])) ?? []) {
-      const dy = Math.max(o.y0 - p[1], 0, p[1] - o.y1); if (dy >= m) continue;
-      const [lx, lz] = local(o, p[0], p[2]), dx = Math.max(Math.abs(lx) - o.hx, 0), dz = Math.max(Math.abs(lz) - o.hz, 0);
-      if (dx * dx + dy * dy + dz * dz < m * m) return true;
-    }
-    return false;
-  }
-  /** Pushes p out of tree trunks and other round colliders, and out of the walls of buildings that stand between its feet (above a step) and its head */
-  collide(p: Vec3, r: number) {
-    // twice: where two walls meet, being pushed out of one can put it into the other
-    for (let pass = 0; pass < 2; pass++) for (const o of this.solidGrid.get(cell(p[0], p[2])) ?? []) {
-      if (o.y0 > p[1] + 1.7 || o.y1 < p[1] + 0.36) continue;
-      const [lx, lz] = local(o, p[0], p[2]), qx = clamp(lx, -o.hx, o.hx), qz = clamp(lz, -o.hz, o.hz), dx = lx - qx, dz = lz - qz, d = Math.hypot(dx, dz);
-      if (d >= r) continue;
-      let nx = lx, nz = lz;
-      if (d > 1e-5) { nx = qx + dx / d * r; nz = qz + dz / d * r; }
-      else if (o.hx - Math.abs(lx) < o.hz - Math.abs(lz)) nx = (lx < 0 ? -1 : 1) * (o.hx + r);         // inside: out through the nearest side
-      else nz = (lz < 0 ? -1 : 1) * (o.hz + r);
-      p[0] = o.x + o.c * nx + o.s * nz; p[2] = o.z - o.s * nx + o.c * nz;
-    }
-    for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++)
-      for (const c of this.colGrid.get((Math.floor(p[0] / 8) + a) * 100003 + Math.floor(p[2] / 8) + b) ?? []) {
-        const dx = p[0] - c[0], dz = p[2] - c[1], l = Math.hypot(dx, dz), m = c[2] + r;
-        if (l < m && l > 1e-4) { p[0] = c[0] + dx / l * m; p[2] = c[1] + dz / l * m; }
-      }
+  /** Round posts for walking (x, z, radius) and obstacles for the camera (x, y, z, ±radius), from placement */
+  #collision(posts: number[], obstacles: number[]) {
+    for (let i = 0; i < posts.length; i += 3) this.collision.addPost(posts[i], posts[i + 1], posts[i + 2]);
+    for (let i = 0; i < obstacles.length; i += 4) this.collision.addObstacle(obstacles.slice(i, i + 4) as Obstacle);
   }
 }

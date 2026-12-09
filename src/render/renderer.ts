@@ -9,18 +9,18 @@ import { NEAR, Shadows } from './shadows.js';
 import { Scenery } from './scenery.js';
 import { Terrain } from './terrain.js';
 import { Grass } from './grass.js';
-import { Character, Crowd } from './character.js';
+import { Characters } from './characters.js';
 import type { People } from '../game/people.js';
 import { Effects } from './effects.js';
 import { Post } from './post.js';
 import type { Environment } from '../game/environment.js';
-import type { Hero } from '../game/hero.js';
+import type { Character } from '../game/character.js';
 import type { Quality } from '../quality.js';
 import type { World } from '../world/world.js';
 import type { MeshData } from '../world/mesh.js';
 
 export const VIEWS = ['final', 'albedo', 'normals', 'material', 'depth', 'motion', 'occlusion', 'lighting', 'fog', 'cascades', 'clouds', 'shadowmap', 'sky'];
-const MAX_LIGHTS = 16, MAX_STEPS = 48, MAX_ROOMS = 8;
+const MAX_LIGHTS = 16, MAX_ROOMS = 8;
 /** Low-discrepancy sequence for the sub-pixel jitter of temporal anti-aliasing */
 const halton = (i: number, b: number) => { let f = 1, r = 0; for (; i > 0; i = Math.floor(i / b)) { f /= b; r += f * (i % b); } return r; };
 
@@ -38,16 +38,16 @@ export class Renderer {
   onMark: ((step: string) => void) | null = null;
 
   readonly sky: Sky; readonly fog: Fog; readonly shadows: Shadows; readonly scenery: Scenery; readonly terrain: Terrain;
-  readonly grass: Grass; readonly character: Character; readonly crowd: Crowd; readonly effects: Effects; readonly post: Post;
+  readonly grass: Grass; readonly characters: Characters; readonly effects: Effects; readonly post: Post;
   private U!: Block; private t: Targets | null = null;
   private prev = { vp: identity() as Mat4, cam: [0, 0, 0] as Vec3, hero: [0, 0, 0] as Vec3, time: 0 };
   private shadowedDir: Vec3 = [0, 0, 0];
   private queries: WebGLQuery[] = []; private query: WebGLQuery | null = null;
 
   /** Registers every shader; call init() once they are compiled */
-  constructor(readonly gpu: GPU, readonly q: Quality, readonly world: World, readonly env: Environment, readonly hero: Hero) {
+  constructor(readonly gpu: GPU, readonly q: Quality, readonly world: World, readonly env: Environment, readonly hero: Character) {
     this.sky = new Sky(gpu, q); this.fog = new Fog(gpu, q); this.shadows = new Shadows(gpu, q); this.scenery = new Scenery(gpu, q, world);
-    this.terrain = new Terrain(gpu, q, world); this.grass = new Grass(gpu, q, world); this.character = new Character(gpu, q, hero); this.crowd = new Crowd(gpu);
+    this.terrain = new Terrain(gpu, q, world); this.grass = new Grass(gpu, q, world); this.characters = new Characters(gpu, q, hero);
     this.effects = new Effects(gpu, world); this.post = new Post(gpu);
     gpu.program('ssao', { fs: 'ssao' }); gpu.program('lighting', { fs: 'lighting' }); gpu.program('composite', { fs: 'composite', defines: this.fog.defines });
     gpu.program('water', { vs: 'water_vs', fs: 'water_fs' }); gpu.program('particles', { vs: 'leaf_part_vs', fs: 'leaf_part_fs' });
@@ -56,7 +56,7 @@ export class Renderer {
   init(body: MeshData, people: People) {
     this.U = new Block(this.gpu, 'Frame', 0);
     for (const part of [this.sky, this.fog, this.shadows, this.terrain, this.effects, this.post, this.scenery]) part.init();
-    this.character.init(body); this.crowd.init(body, people);
+    this.characters.init(body, people);
   }
   resize(w: number, h: number, scale: number) {
     const G = this.gpu, nw = Math.max(64, Math.floor(w * scale) & ~1), nh = Math.max(64, Math.floor(h * scale) & ~1);
@@ -75,12 +75,12 @@ export class Renderer {
   cut() { this.frame = 0; this.sky.full = true; }
 
   render(cam: Camera, dt: number) {
-    const G = this.gpu, g = G.g, { world, env, sky, shadows, scenery, character, U } = this, T = world.tex, f = this.frame, t = this.t;
+    const G = this.gpu, g = G.g, { world, env, sky, shadows, scenery, characters, U } = this, T = world.tex, f = this.frame, t = this.t;
     if (!t) throw new Error('resize() before render()');
     this.time += dt; this.#beginTimer();
     const V = this.#constants(cam, dt), D = scenery.cull(V, shadows); this.terrain.cull(V);
     const cutNow = sky.full; g.disable(g.BLEND); g.disable(g.CULL_FACE);
-    character.upload(); this.crowd.upload(cam.pos as Vec3, cam.fwd as Vec3);
+    characters.upload(cam.pos, cam.fwd);
     this.onMark?.('cull + upload');
 
     // sky, clouds, ambient light
@@ -91,12 +91,12 @@ export class Renderer {
     this.grass.update(V, cutNow);
     this.onMark?.('grass cull');
 
-    shadows.draw((c, vp) => { scenery.drawShadow(D, c, vp); if (c < 3) character.drawShadow(vp); if (c < 2) this.crowd.drawShadow(vp, cam.pos as Vec3); });
+    shadows.draw((c, vp) => { scenery.drawShadow(D, c, vp); characters.drawShadow(c, vp, cam.pos); });
     this.onMark?.('shadows');
 
     // g-buffer
     G.target([t.g0, t.g1, t.g2, t.motion], t.depth); g.viewport(0, 0, this.rw, this.rh); G.depth(true, g.GEQUAL); g.clearColor(0, 0, 0, 0); g.clearDepth(0); g.clear(g.COLOR_BUFFER_BIT | g.DEPTH_BUFFER_BIT);
-    character.draw({ C: T.matColor, Nn: T.matNormal, noise: T.noise2D }); this.crowd.draw({ C: T.matColor, Nn: T.matNormal, noise: T.noise2D }, cam.pos as Vec3); scenery.draw(D);
+    characters.draw({ C: T.matColor, Nn: T.matNormal, noise: T.noise2D }, cam.pos); scenery.draw(D);
     this.onMark?.('g-buffer meshes');
     this.grass.draw(V);
     this.onMark?.('g-buffer grass');
@@ -154,13 +154,12 @@ export class Renderer {
       const f = (0.9 + 0.1 * vnoise(this.time * 5, L[k], L[k + 2])) * lerp(1, 0.3, env.night);
       U.set('lightPos', [L[k], L[k + 1], L[k + 2], L[k + 3] * lerp(1, 1.7, env.night)], n); U.set('lightCol', [L[k + 4] * f, L[k + 5] * f, L[k + 6] * f, 0], n);
     });
-    const steps = hero.steps; steps.slice(0, MAX_STEPS).forEach((v, n) => U.set('steps', v, n)); 
     // the nearest rooms: indoors there is no rain and little sky
     const R = world.rooms, rooms: [number, number][] = [];
     for (let k = 0; k < R.length; k += 8) rooms.push([(R[k] - cam.pos[0]) ** 2 + (R[k + 2] - cam.pos[2]) ** 2, k]);
     rooms.sort((a, b) => a[0] - b[0]); rooms.length = Math.min(rooms.length, MAX_ROOMS);
     rooms.forEach(([, k], n) => { U.set('roomA', R.subarray(k, k + 4), n); U.set('roomB', R.subarray(k + 4, k + 8), n); });
-    U.setU('counts', [near.length, steps.length, env.flashIsKey ? 1 : 0, rooms.length]);
+    U.setU('counts', [near.length, 0, env.flashIsKey ? 1 : 0, rooms.length]);
     const { lx, ly, lz } = this.shadows.fit(U, this.frame, cam, fwd, ty, asp, env.keyDir);
     U.upload();
     this.prev = { vp: nj, cam: [...cam.pos], hero: [...heroPos], time: this.time };
