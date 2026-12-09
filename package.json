@@ -6,7 +6,7 @@
     "build": "esbuild main=src/main.ts kit=src/kit.ts body-worker=src/game/body-worker.ts --bundle --outdir=js --format=esm --target=es2022 --sourcemap --loader:.glsl=text --log-level=warning",
     "watch": "esbuild main=src/main.ts kit=src/kit.ts body-worker=src/game/body-worker.ts --bundle --outdir=js --format=esm --target=es2022 --sourcemap --loader:.glsl=text --watch",
     "check": "tsc --noEmit",
-    "test": "esbuild tests/*.test.ts --bundle --platform=node --format=esm --outdir=.test --loader:.glsl=text --log-level=warning && node --test --test-reporter=dot .test/"
+    "test": "esbuild tests/*.test.ts --bundle --platform=node --format=esm --outdir=.test --loader:.glsl=text --log-level=warning && node --test --test-reporter=dot .test/*.test.js"
   },
   "devDependencies": {
     "esbuild": "0.28.2",
