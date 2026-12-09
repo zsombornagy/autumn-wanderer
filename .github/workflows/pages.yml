@@ -24,7 +24,7 @@ jobs:
         with:
           node-version: 24
           cache: npm
-      - run: npm ci && npm run check && npm run build
+      - run: npm ci && npm run check && npm test && npm run build
       # only what the site serves; code goes to a folder named after the commit, so browsers never mix files of two versions
       - run: |
           v="v/${GITHUB_SHA::7}"

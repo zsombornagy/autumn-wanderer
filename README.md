@@ -148,16 +148,25 @@ TypeScript drives WebGL 2 directly. There are no libraries at run time: TypeScri
 npm install
 npm run watch               # or npm run build: bundles src/ into js/main.js (the demo) and js/kit.js (the test pages)
 npm run check               # type check
+npm test                    # unit tests, on Node
 python3 tools/serve.py      # then open http://localhost:8765
 ```
 
-`.github/workflows/pages.yml` type-checks, builds and publishes the site to GitHub Pages on every push to `main`. Any other static web host works too. The published site keeps the code in `v/<commit>/`; the menu and, on phones, the top left line show that commit.
+`.github/workflows/pages.yml` type-checks, tests, builds and publishes the site to GitHub Pages on every push to `main`. Any other static web host works too. The published site keeps the code in `v/<commit>/`; the menu and, on phones, the top left line show that commit.
 
 ## Phones and tablets
 
 Touch devices (all the settings are in `src/quality.ts`) get fewer and wider grass blades, smaller textures and shadow maps, a coarser fog volume and terrain grid, distant shadows updated in turns, fog, sky and clouds renewed every fourth frame, simpler trees, a lower output resolution and a steady 30 fps. After some seconds of drawing, iOS slows the whole chip to about half speed (a processor-only load does not set this off, and resting does not reliably undo it), so when that happens the page settles at a steady 20 fps with the resolution one step lower, instead of stuttering. The line at the top left also shows the JavaScript time per frame.
 
 `bench.html` measures what each part of the picture costs on the device that opens it.
+
+## Tests
+
+```sh
+npm test
+```
+
+runs the unit tests in `tests/` on Node, without a browser: maths, the path, collision, the character's movement, the clock and weather, the building plans, and assembling every shader. [How the code fits together](docs/HOW_IT_WORKS.md#10-how-the-code-fits-together) explains the structure and how to extend it.
 
 ## Test page
 
@@ -166,7 +175,7 @@ Touch devices (all the settings are in `src/quality.ts`) get fewer and wider gra
 - `test.html?cam=3,2,150,0,-3` fixed camera: x, height above ground, z, yaw, pitch
 - `test.html?walk=1.75&follow=10,-4,4&weather=rain&time=15` walking, with the camera at yaw, pitch, distance
 - `test.html?tour=33&frames=200` a moment of the tour
-- `&press=jump@60` a key at a frame (`jump@60-300` holds it down until frame 300), `&pos=x,z,heading` where the wanderer starts, `&heights=x,z,radius` the ground around a point, `&orbit=90,4.2` the camera at an angle and distance from the wanderer, `&look=x,y,z,x,y,z` the camera from one point to another, `&strip=16,3` a filmstrip of 16 pictures 3 frames apart, `&trace=crouch,vy,footL` values of the wanderer per picture (a bone name gives its place and height above the ground)
+- `&press=jump@60` an action at a frame (`jump@60-300` holds it down until frame 300; the actions are listed in `src/game/input.ts`), `&pos=x,z,heading` where the wanderer starts, `&heights=x,z,radius` the ground around a point, `&orbit=90,4.2` the camera at an angle and distance from the wanderer, `&look=x,y,z,x,y,z` the camera from one point to another, `&strip=16,3` a filmstrip of 16 pictures 3 frames apart, `&trace=crouch,vy,footL` values of the wanderer per picture (a bone name gives its place and height above the ground)
 - `&view=normals` a rendering pass, `&profile` time per pass, `&light` the phone quality
 - `&noclip`, `&nolinear`, `&mrt4` the paths for devices without `EXT_clip_control`, without float texture filtering, or with only four draw buffers
 
@@ -181,24 +190,27 @@ npx esbuild tools/zfight.ts --bundle --platform=node --format=esm --sourcemap --
 ## Layout
 
 ```
-src/main.ts           page, menu, input, automatic resolution
+src/main.ts           page, menu, keys, automatic resolution
 src/touch.ts          thumb stick, look and pinch
 src/quality.ts        everything that differs on phones
 src/kit.ts            what the test pages use
-src/math.ts           vectors, matrices, quaternions, noise
-src/game/             game.ts (controls, camera rig, tour, loading), hero.ts cape.ts (animation, cloth), environment.ts (clock, weather, lightning),
-                      people.ts (the people walking the path),
-                      body.ts body-worker.ts (the character's mesh, from distance fields)
-src/world/            world.ts (generation in order, ground, collision, textures), terrain.ts (heights, path), placement.ts (where everything goes),
-                      nature.ts (trees, shrubs, rocks), buildings.ts (pagoda, gates, lanterns, steps, pier), village.ts (houses, hall, shrines,
-                      ruins, gardens, and where they stand), mesh.ts (boxes, lathes, tubes),
-                      simplify.ts (cheaper meshes)
+src/math.ts           vectors, matrices, quaternions, noise, random numbers
+src/breathe.ts        pauses long work so the page can draw its progress
+src/game/             game.ts (the game loop, loading), input.ts (player actions, steering), camera.ts (follow camera), tour.ts (cinematic tour),
+                      character.ts (movement: walk, run, jump, glide, roll), pose.ts (procedural animation), motion.ts (speeds and timings),
+                      cape.ts (cloth), body.ts body-worker.ts (the body's mesh, from distance fields), environment.ts (clock, weather, lightning),
+                      people.ts (the people walking the path)
+src/world/            world.ts (generation in order, meshes, textures), terrain.ts (heights), path.ts (the path), collision.ts (ground, walls,
+                      floors, obstacles), grid.ts (spatial grid), placement.ts (where everything goes), nature.ts (trees, shrubs, rocks),
+                      buildings.ts (pagoda, gates, lanterns, steps, pier), village.ts (houses, hall, shrines, ruins, gardens, and where they stand),
+                      mesh.ts (boxes, lathes, tubes), simplify.ts (cheaper meshes)
 src/shaders/          the GLSL: common, worldgen, atmosphere, weather, terrain, grass, meshes, trees, lighting, water, post
 src/render/           renderer.ts (the frame, in order) and its parts: frame, sky, fog, shadows, terrain, scenery (trees, rocks, props, impostors),
-                      grass, character, effects (lightning, rain), post (anti-aliasing, depth of field, bloom, exposure); gl.ts wraps WebGL,
-                      shaders.ts assembles the programs
+                      grass, characters (the wanderer and the people), effects (lightning, rain), post (anti-aliasing, depth of field, bloom,
+                      exposure); gl.ts wraps WebGL, shaders.ts assembles the programs
+tests/                unit tests, run on Node with npm test
 tools/                serve.py (local server), scenes.sh, zfight.ts and the Swift helpers for comparing pictures
-docs/                 how it works, with pictures of every pass
+docs/                 how it works, with pictures of every pass, and how the code fits together
 ```
 
 Two small published shader functions are credited in [CREDITS.md](CREDITS.md).

@@ -16,7 +16,8 @@ There is no engine, no third-party library and no asset file: TypeScript on the 
 7. [The camera](#7-the-camera)
 8. [Performance](#8-performance)
 9. [Reproducing the images](#9-reproducing-the-images)
-10. [Where to find things](#10-where-to-find-things)
+10. [How the code fits together](#10-how-the-code-fits-together)
+11. [Where to find things](#11-where-to-find-things)
 
 Every intermediate image below comes from the renderer itself. In the demo, press **V** to step through them live.
 
@@ -29,7 +30,7 @@ flowchart LR
   subgraph Launch["Once, when the page opens"]
     N[Noise textures] --> T[Terrain + erosion] --> P[Path, normals] --> W[Placement of trees, rocks, buildings]
     M[Procedural materials] --> I[Impostor baking]
-    R[Trees, rocks, pagoda, hero meshes] --> I
+    R[Trees, rocks, buildings, character meshes] --> I
   end
   subgraph Frame["Every frame"]
     G[Game: input, clock, weather, animation, cloth, camera] --> C[Culling + LOD on the CPU]
@@ -39,7 +40,7 @@ flowchart LR
     SH --> GB[G-buffer]
     GB --> L[Occlusion, lighting, fog]
     L --> WA[Water] --> CO[Composite + lightning]
-    CO --> TA[Temporal upscaling] --> PO[Depth of field, bloom, exposure] --> F[Rain/snow, tone mapping, grading]
+    CO --> TA[Temporal upscaling] --> PO[Depth of field, bloom, exposure] --> F[Rain, tone mapping, grading]
   end
   Launch --> Frame
 ```
@@ -51,7 +52,7 @@ Some decisions shape everything else:
 | **Deferred shading** | Grass, leaves and cloth produce huge overdraw. Lighting runs once per visible pixel |
 | **Reverse-Z with an infinite far plane** | One depth range covers a hat 1 m away and mountains kilometres away without flicker |
 | **Render small, reconstruct large** | The scene is rendered at roughly 60 % of the output size per axis, and temporal accumulation restores the detail |
-| **Stateless effects** | Grass, rain, snow, splashes and drifting leaves are functions of position and time. There is nothing to simulate or store |
+| **Stateless effects** | Grass, rain, splashes and drifting leaves are functions of position and time. There is nothing to simulate or store |
 | **One place for layouts** | Uniform blocks and vertex formats are declared once, in `src/shaders/common.glsl`. TypeScript reads the block offsets from there, so both sides always agree |
 
 The shaders are GLSL files in `src/shaders/`. Each holds shared code and entry points marked `#pragma kernel|vertex|fragment <name>`; `src/render/shaders.ts` gives each program only the shared code it uses, and they compile while the page loads. A *kernel* is a full-screen pass that writes one or more render targets: WebGL has no compute shaders.
@@ -66,7 +67,7 @@ Nothing is downloaded but the code (under 1 MB). Building the world takes about 
 
 **Materials.** Twelve PBR materials (soil, path, rock, bark, roof tile, cloth, straw and others) are drawn by GPU passes into texture arrays: colour and height in one, normal, roughness and occlusion in the other. Height lets materials interlock, so pebbles stick out of the soil instead of fading into it.
 
-**Vegetation.** Trees are grown by a recursive branching function and covered with leaf cards from a generated atlas. Each of the ten plant models has three levels of detail. The renderer also photographs each one from eight directions into an *impostor* atlas of colour, normal and occlusion. A distant tree is then two triangles that still react to light, wetness and snow.
+**Vegetation.** Trees are grown by a recursive branching function and covered with leaf cards from a generated atlas. Each of the ten plant models has three levels of detail. The renderer also photographs each one from eight directions into an *impostor* atlas of colour, normal and occlusion. A distant tree is then two triangles that still react to light and wetness.
 
 **Buildings and placement.** Pagoda, torii gates, lanterns, steps and pier are assembled from bevelled boxes, lathes and tubes. About 22,000 trees and 4,300 rocks are placed by rules: conifers high up, ginkgo and maple groves low down, nothing on the path, and a clear opening view.
 
@@ -74,7 +75,7 @@ Nothing is downloaded but the code (under 1 MB). Building the world takes about 
 
 **Indoors.** The nearest eight rooms go to the shaders as boxes. Inside one, rain is not drawn, surfaces stay dry, and sky light fades from the open front towards the back wall, so a house is dim by day and lit by its hearth and paper lamp at night. The sun's shadows already come from the roof.
 
-**People** (`people.ts`). Fifteen people walk stretches of the path, most of them in the village. They use the same procedural walk as the wanderer (`hero.ts`) without the cape or footprints, and are drawn from the same skinned mesh, simplified, with or without the hat. Their clothes are uniforms of the garment shader, so each wears its own colours. They keep to their side of the path, slow down behind whoever is in front, turn back at the ends of their stretch, and sometimes stop at a shrine and bow. Far from the camera only their positions are kept up.
+**People** (`people.ts`). Fifteen people walk stretches of the path, most of them in the village. They are the same `Character` as the wanderer (`character.ts`, animated by `pose.ts`) without the cape, and are drawn from the same skinned mesh, simplified, with or without the hat. Their clothes are uniforms of the garment shader, so each wears its own colours. They keep to their side of the path, slow down behind whoever is in front, turn back at the ends of their stretch, and sometimes stop at a shrine and bow. Far from the camera only their positions are kept up.
 
 ---
 
@@ -96,7 +97,7 @@ The finished sky is projected onto nine spherical-harmonic coefficients. They li
 
 ![Grass](img/grass.jpg)
 
-The ground around the camera is divided into tiles. When a tile comes into range, a vertex shader visits each of its cells once and decides from noise, slope, path and tree maps whether a blade grows there; transform feedback writes the result to a buffer, and the tile keeps only the blades that exist. Every frame then draws the tiles in view. Four rings of decreasing density reach 235 m, two more hold pampas grass and spider lilies. Distance fading and snow (which buries most blades) are applied when drawing, so a change of weather needs no new placement.
+The ground around the camera is divided into tiles. When a tile comes into range, a vertex shader visits each of its cells once and decides from noise, slope, path and tree maps whether a blade grows there; transform feedback writes the result to a buffer, and the tile keeps only the blades that exist. Every frame then draws the tiles in view. Four rings of decreasing density reach 235 m, two more hold pampas grass and spider lilies. Distance fading and wetness are applied when drawing, so a change of weather needs no new placement.
 
 In the vertex shader every blade is a Bézier curve bent by the wind field. Trees read the same field, so a gust visibly travels across the meadow and into the canopy. Blades also bend away from the wanderer's feet.
 
@@ -166,8 +167,8 @@ Each frame is shifted by a different fraction of a pixel. The upscaler moves the
 
 1. **Depth of field**: a light gather blur, focused on the wanderer
 2. **Bloom**: seven downsampled levels, added back with a small weight
-3. **Automatic exposure**: adapts over time like an eye, with separate targets for day, twilight, night and snow
-4. **Rain and snow** are composited here, after the temporal filter, so fast drops do not smear
+3. **Automatic exposure**: adapts over time like an eye, with separate targets for day, twilight and night
+4. **Rain** is composited here, after the temporal filter, so fast drops do not smear
 5. **AgX tone mapping**, grading, sharpening, slight vignette and dither
 
 ![Final frame](img/pass-final.jpg)
@@ -198,7 +199,7 @@ The moon is much brighter than the real one, or the screen would be black. Stars
 | **Lightning** | | |
 | ![Lightning](img/lightning.jpg) | | |
 
-A weather preset is six numbers: overcast, rain, snow, wind, fog and storm. Changing the weather blends those numbers, so any state can fade into any other. Wetness is separate and slower: the ground stays wet after the rain. The valley is an autumn one, so none of the four weathers (clear, windy, rain, thunderstorm) has snow; the renderer can still draw it, but nothing asks for it.
+A weather preset is five numbers: overcast, rain, wind, fog and storm. Changing the weather blends those numbers, so any state can fade into any other. Wetness is separate and slower: the ground stays wet after the rain. The valley is an autumn one: the four weathers are clear, windy, rain and thunderstorm, and only the highest peaks carry snow.
 
 **The weather changes by itself.** Every one to two minutes the environment picks the next weather from a small table of likely successors: clear turns windy or rainy, rain clears or builds into a storm, a storm passes sooner than the others and usually leaves rain behind. These changes blend over half a minute, the ones asked for with R in a couple of seconds.
 
@@ -231,7 +232,7 @@ The wanderer is modelled with **signed distance fields**: ellipsoids and cones t
 The mesh carries shapes only. Lapels, woven crosses, sash pattern, stitching, stubble and eyes are drawn by `hero_fs` per pixel, in the coordinates of the resting pose. Edges stay sharp at any distance and patterns stick to the cloth. The same shader adds wrinkles as a height field that tilts the normal.
 
 ### Animation
-There are no keyframes. `src/game/hero.ts` computes the pose from speed, turning, acceleration and weather:
+There are no keyframes. `src/game/character.ts` moves the character (walking, jumping, gliding, rolling); `src/game/pose.ts` computes its pose from speed, turning, acceleration and weather, and `motion.ts` holds the numbers both share:
 
 - **Feet first.** A gait function gives each foot a path. While it is on the ground it moves back at exactly walking speed, so it does not slide. It follows the slope, rolls over the toe and swings through. When running, the foot carries on back after push-off while the heel folds up towards the hip, the knee drives forward, and the foot reaches past its landing spot and sweeps back to touch down nearly at rest. Contact is short and starts under the body, within the leg's reach: a planted foot out of reach would pull the hips down, and they would spring back up when it lifts. Faster running lengthens the stride more than it quickens the steps
 - **Legs** are solved with two-bone inverse kinematics. The hip is lowered if a planted leg could not reach
@@ -250,9 +251,9 @@ The cape is a 27 × 26 grid of points simulated with Verlet integration at 240 s
 
 ## 7. The camera
 
-The camera sits on a boom behind the right shoulder (`src/game/game.ts`). It must never enter anything solid:
+The camera sits on a boom behind the right shoulder (`src/game/camera.ts`). It must never enter anything solid (`src/world/collision.ts` answers):
 
-1. The boom is walked outwards in 10 cm steps and tested against terrain, pier, terrace, water, rocks and buildings
+1. The boom is walked outwards in 10 cm steps, then 2 cm, and tested against terrain, pier, terrace, water, rocks and buildings
 2. A small obstruction **lifts** the camera. Looking up from below therefore slides it along the ground
 3. A large one **shortens** the boom immediately. It grows back slowly
 4. The final position is checked again, including tree trunks and lanterns
@@ -292,23 +293,62 @@ The pagoda is built side by side: each of the four sides draws its own beams, ba
 
 ---
 
-## 10. Where to find things
+## 10. How the code fits together
+
+The code is split three ways, and the dependencies point one way: **game** uses **world** and **render**, **render** reads **world** and the game's state, and **world** depends on neither (it only uses the GPU to generate).
+
+```mermaid
+flowchart LR
+    M[main.ts: page, keys, touch] --> G[game/game.ts]
+    G --> E[environment.ts: clock, weather]
+    G --> C[character.ts + pose.ts: the wanderer]
+    G --> P[people.ts: the walkers]
+    G --> CR[camera.ts] & T[tour.ts] & I[input.ts]
+    C & P & CR --> CO[world/collision.ts]
+    P --> PA[world/path.ts]
+    G --> R[render/renderer.ts]
+    R --> W[world/world.ts: meshes, textures, lights, rooms]
+    W --> CO & PA
+```
+
+**One frame** (`main.ts` calls `game.update(dt)`, then `renderer.render(camera, dt)`):
+
+1. The environment advances the clock and the weather, and works out the key light
+2. The player's held actions become a wanted velocity (`input.ts: steer`), the wanderer moves and is posed, and the camera follows. During the tour, `tour.ts` drives both instead
+3. The people walk; nobody walks through anybody
+4. The renderer reads the positions, bones, cape and environment, culls, and draws the frame
+
+**Building on it:**
+
+- *A new kind of building*: write a `make…()` in `village.ts` that returns its mesh, walls, floors, rooms, lamps and rocks in its own frame (+z towards the path), add it to `PLANS` with its radius, and ask for it in `WANTED`. Walking, the camera, rain shelter and lighting follow from the data
+- *Something to stand on*: a floor `Box` (with `slope` for a ramp), registered with `collision.addFloor`, as the pier and the pagoda terrace are
+- *A new action*: add it to `Action` in `input.ts`, map a key to it in `main.ts`, and handle it in `Game.press`
+- *A new weather*: a line in `WEATHER` and a row and column in `NEXT` (how likely each weather follows another)
+- *Another character*: `new Character(world.collision)` gets the full walk, jump, glide and roll; give it a wanted velocity every frame, as `people.ts` does
+
+**Tests.** `npm test` runs the tests in `tests/` on Node, with no browser: maths, the path, collision (floors, ramps, walls, posts), the character (walking speed, jumping, rolling, walls), the clock and weather, the building plans and site selection, and every shader entry point being assembled. Rendering is checked by pictures: `tools/scenes.sh` renders fixed scenes to compare before and after a change.
+
+---
+
+## 11. Where to find things
 
 | File | Content |
 |---|---|
-| `src/world/world.ts`, `terrain.ts`, `placement.ts` | generation in order, ground, collision; heights and path; where everything goes |
+| `src/world/world.ts`, `terrain.ts`, `placement.ts` | generation in order; heights; where everything goes |
+| `src/world/path.ts`, `collision.ts`, `grid.ts` | the path (length, closest point, walking along it); ground, walls, floors, posts, camera obstacles; spatial grid |
 | `src/world/nature.ts`, `buildings.ts`, `mesh.ts` | trees, shrubs, rocks; pagoda, gates, lanterns, pier; procedural models |
 | `src/world/village.ts` | houses, the hall, shrines, ruins, gardens: meshes, walls, floors, rooms; choosing their sites |
 | `src/game/people.ts` | the people walking the path |
 | `src/game/environment.ts` | clock, weather, lightning, key light |
-| `src/game/body.ts`, `hero.ts`, `cape.ts` | the body from distance fields; movement and posing; cloth |
-| `src/game/game.ts`, `src/main.ts`, `src/touch.ts` | camera, controls and cinematic tour; page, menu, input |
-| `src/render/renderer.ts` and its parts | the frame in order: sky, fog, shadows, terrain, scenery, grass, character, effects, post |
+| `src/game/body.ts`, `character.ts`, `pose.ts`, `motion.ts`, `cape.ts` | the body from distance fields; movement; posing; shared tuning; cloth |
+| `src/game/game.ts`, `camera.ts`, `tour.ts`, `input.ts` | the game loop; the follow camera; the cinematic tour; player actions and steering |
+| `src/main.ts`, `src/touch.ts` | page, menu, keys, automatic resolution; touch controls |
+| `src/render/renderer.ts` and its parts | the frame in order: sky, fog, shadows, terrain, scenery, grass, characters, effects, post |
 | `src/render/gl.ts`, `shaders.ts` | WebGL wrapper; assembling the shader programs |
 | `src/shaders/worldgen.glsl` | terrain, materials, foliage |
 | `src/shaders/atmosphere.glsl` | sky, clouds, stars, moon, ambient light |
-| `src/shaders/weather.glsl` | wet and snowy surfaces, rain, snow, lightning |
-| `src/shaders/terrain.glsl`, `grass.glsl`, `meshes.glsl`, `trees.glsl` | terrain, grass, meshes, hero, trees, impostors |
+| `src/shaders/weather.glsl` | wet surfaces, rain, splashes, lightning |
+| `src/shaders/terrain.glsl`, `grass.glsl`, `meshes.glsl`, `trees.glsl` | terrain, grass, meshes, characters, trees, impostors |
 | `src/shaders/lighting.glsl` | shadows, occlusion, lighting, fog, composite |
 | `src/shaders/water.glsl`, `post.glsl` | lake; upscaling, post-processing, debug views |
 
