@@ -59,6 +59,13 @@ function shoji(m: Mesh, c: Vec3, hw: number, hh: number, rot = 0) {
   for (let k = 0; k <= nx; k++) m.box(T([-hw + k * 2 * hw / nx, 0, 0.03]), [0.016, hh, 0.016], q, { color: wood, mat: WOOD, bevel: 0.004 });
   for (let k = 0; k <= ny; k++) m.box(T([0, -hh + k * 2 * hh / ny, 0.03]), [hw, 0.014, 0.016], q, { color: wood, mat: WOOD, bevel: 0.004 });
 }
+/** A paper lantern hanging on a cord from y0, its bottom at y1 */
+function chochin(m: Mesh, x: number, z: number, y0: number, y1: number, r: number) {
+  const h = r * 2.6;
+  m.tube([[x, y0, z], [x, y1 + h, z]], [0.008, 0.008], 5, { color: darkWood, mat: WOOD });
+  m.lathe([x, y1, z], [[0, 0], [r * 0.72, h * 0.03], [r, h * 0.28], [r, h * 0.72], [r * 0.72, h * 0.97], [0, h]], 16, { color: [1.0, 0.84, 0.6], mat: WOOD | EMISSIVE });
+  for (const y of [y1 - 0.01, y1 + h - 0.03]) m.lathe([x, y, z], [[r * 0.7, 0], [r * 0.7, 0.04]], 16, { color: darkWood, mat: WOOD });
+}
 const post = (m: Mesh, x: number, z: number, y0: number, y1: number, r: number, color: Vec3) => m.box([x, (y0 + y1) / 2, z], [r, (y1 - y0) / 2, r], undefined, { color, mat: WOOD, bevel: r * 0.25 });
 
 // ---------------------------------------------------------------- the farmhouse: one room with a hearth, raised floor, thatched gable roof
@@ -120,6 +127,10 @@ export function makeHouse(seed: number): Plan {
   const ax = -2.9, az = -2.2;
   for (const [sx, sz] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) post(m, ax + sx * 0.17, az + sz * 0.17, F, F + 0.75, 0.018, darkWood);
   m.box([ax, F + 0.5, az], [0.16, 0.22, 0.16], undefined, { color: [1.0, 0.66, 0.34], mat: WOOD | EMISSIVE, bevel: 0.005 });
+  for (const x of [-W / 2, W / 2]) chochin(m, x, 0.6, TOP - 0.05, TOP - 0.52, 0.16);                                // two paper lanterns on the tie beams, clear of a hat
+  const bx = 2.95, bz = 2.2;
+  for (const [sx, sz] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) post(m, bx + sx * 0.15, bz + sz * 0.15, F, F + 0.7, 0.016, darkWood);
+  m.box([bx, F + 0.47, bz], [0.14, 0.2, 0.14], undefined, { color: [1.0, 0.66, 0.34], mat: WOOD | EMISSIVE, bevel: 0.005 });
   m.box([2.4, F + 0.55, -D + 0.3], [0.75, 0.55, 0.25], undefined, { color: mul(darkWood, 1.4), mat: WOOD, bevel: 0.01 });
   for (let k = 0; k < 4; k++) m.box([2.4, F + 0.2 + k * 0.27, -D + 0.56], [0.7, 0.008, 0.01], undefined, { color: [0.3, 0.22, 0.1], mat: WOOD | METAL, bevel: 0.002 });
   m.box([1.9, F + 0.3, 0.9], [0.45, 0.025, 0.3], undefined, { color: mul(darkWood, 1.6), mat: WOOD, bevel: 0.01 });
@@ -132,7 +143,8 @@ export function makeHouse(seed: number): Plan {
       ...[-W, -1.2, 1.2, W].map(x => B([x, 1.3, D + 0.85], [0.08, 1.6, 0.08]))],
     floors: [B([0, F / 2, 0], [W, F / 2, D]), B([0, (F - 0.05) / 2, D + 0.47], [W + 0.1, (F - 0.05) / 2, 0.45]), B([0, 0.125, D + 1.25], [0.75, 0.125, 0.3])],
     rooms: [B([0, (F + RIDGE) / 2, 0], [W, (RIDGE - F) / 2 + 0.2, D])],
-    lights: [ax, F + 0.55, az, 6.5, 1.0 * 3, 0.58 * 3, 0.26 * 3, 0, F + 0.35, hz, 4.5, 1.0 * 2, 0.36 * 2, 0.1 * 2],
+    lights: [ax, F + 0.55, az, 6.5, 1.0 * 4, 0.58 * 4, 0.26 * 4, 0, F + 0.35, hz, 5, 1.0 * 3, 0.36 * 3, 0.1 * 3, bx, F + 0.5, bz, 6, 1.0 * 3.5, 0.6 * 3.5, 0.28 * 3.5,
+      ...[-W / 2, W / 2].flatMap(x => [x, TOP - 0.3, 0.6, 7.5, 1.0 * 4, 0.7 * 4, 0.38 * 4])],
   });
 }
 
@@ -177,13 +189,14 @@ export function makeHall(): Plan {
     m.lathe([s * 2.4, TOP - 1.05, W + 0.25], [[0.0, 0], [0.16, 0.02], [0.22, 0.2], [0.22, 0.5], [0.16, 0.68], [0, 0.7]], 16, { color: [1.0, 0.84, 0.6], mat: WOOD | EMISSIVE });
     m.lathe([s * 2.4, TOP - 1.09, W + 0.25], [[0.15, 0], [0.15, 0.05]], 16, { color: darkWood, mat: WOOD }); m.lathe([s * 2.4, TOP - 0.35, W + 0.25], [[0.15, 0], [0.15, 0.05]], 16, { color: darkWood, mat: WOOD });
   }
+  for (const x of [-1.6, 1.6]) chochin(m, x, -0.4, TOP + 0.13, TOP - 0.95, 0.2);
   return plan('hall', m, 6.6, 6.8, {
     solids: [B([0, 2.5, -W], [W + 0.2, 1.6, 0.15]), B([-W, 2.5, 0], [0.15, 1.6, W + 0.2]), B([W, 2.5, 0], [0.15, 1.6, W + 0.2]),
       ...[-W / 3, W / 3].map(x => B([x, 2.5, W], [0.18, 1.6, 0.18])), B([0, 5.8, 0], [5.4, 1.6, 5.4]), B([0, F + 0.45, -W + 0.6], [1.5, 0.45, 0.7]), B([0, F + 0.3, W + 0.5], [0.62, 0.3, 0.32]),
       ...[-1, 1].map(s => B([s * 4.15, F + 0.4, 0], [0.06, 0.4, 4.15])), B([0, F + 0.4, -4.15], [4.15, 0.4, 0.06])],
     floors: [B([0, 0.15, 0], [4.7, 0.15, 4.7]), B([0, F / 2, 0], [4.25, F / 2, 4.25]), B([0, 0.31, 4.45], [1.2, 0.31, 0.2])],
     rooms: [B([0, (F + TOP) / 2 + 0.1, 0], [W, (TOP - F) / 2 + 0.25, W])],
-    lights: [0, F + 1.45, -W + 1.2, 6, 1.0 * 2.5, 0.62 * 2.5, 0.3 * 2.5, -2.4, TOP - 0.75, W + 0.25, 7, 1.0 * 3, 0.7 * 3, 0.4 * 3, 2.4, TOP - 0.75, W + 0.25, 7, 1.0 * 3, 0.7 * 3, 0.4 * 3],
+    lights: [0, F + 1.45, -W + 1.2, 6, 1.0 * 3.5, 0.62 * 3.5, 0.3 * 3.5, ...[-1.6, 1.6].flatMap(x => [x, TOP - 0.7, -0.4, 7.5, 1.0 * 4, 0.7 * 4, 0.38 * 4]), -2.4, TOP - 0.75, W + 0.25, 7, 1.0 * 3, 0.7 * 3, 0.4 * 3, 2.4, TOP - 0.75, W + 0.25, 7, 1.0 * 3, 0.7 * 3, 0.4 * 3],
   });
 }
 

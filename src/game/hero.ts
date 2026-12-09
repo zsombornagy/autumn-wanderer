@@ -167,7 +167,7 @@ export class Hero {
       const pl = f.planted > 0.5 && amp > 0.4 && this.main; if (pl && !this.planted[i]) { this.steps.push([...add(pos, qrot(qH, [f.p[0], f.p[1], f.p[2] - 0.02])), this.heading]); if (this.steps.length > MAX_STEPS) this.steps.shift(); } this.planted[i] = pl;
     });
     // pelvis: vaults over the planted leg when walking, drops into it when running
-    const mid = (phase - duty * 0.5) * 2 * TAU, bobW = 0.021 * cos(mid) - 0.034, bobR = -0.05 * cos(mid) - 0.08, side1 = cos((phase - duty * 0.5) * TAU);
+    const mid = (phase - duty * 0.5) * 2 * TAU, bobW = 0.011 * cos(mid) - 0.034, bobR = -0.028 * cos(mid) - 0.095, side1 = cos((phase - duty * 0.5) * TAU);
     const hip: Vec3 = [side1 * lerp(0.026, 0.012, run) * amp * ground + shift * 0.028, 0.98 - crouch * 0.24 - curl * 0.42 + lerp(bobW, bobR, run) * amp * ground - idle * 0.012 + min(gL, gR) * 0.8 + (max(gL, gR) - min(gL, gR)) * 0.1 + breath * 0.0015, -0.01 * idle];
     const lean = (0.015 + 0.035 * amp + 0.22 * run + clamp(this.accel * 0.03, -0.1, 0.16) * ground + brace + crouch * lerp(0.3, 0.12, run) + air * lerp(0.12 * tuck, 0.08, leap)) * (1 - 0.7 * this.glide) + curl * 1.05, roll = clamp(-turn * lerp(0.03, 0.06, run) * amp, -0.2, 0.2) - this.side;
     const tw = cos(phase * TAU) * lerp(0.11, 0.17, run) * amp, list = side1 * lerp(0.05, 0.035, run) * amp + shift * 0.045;

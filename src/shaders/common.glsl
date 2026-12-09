@@ -227,7 +227,7 @@ vec2 shelter(vec3 p) {
     for (uint i = 0u; i < u.counts.w; i++) {
         vec3 d = p - u.roomA[i].xyz; float c = cos(u.roomA[i].w), s = sin(u.roomA[i].w); vec3 l = vec3(c * d.x - s * d.z, d.y, s * d.x + c * d.z), e = abs(l) - u.roomB[i].xyz;
         float inside = 1.0 - smoothstep(-0.15, 0.1, max(e.x, max(e.y, e.z))); if (inside <= 0.0) continue;
-        float sky = mix(0.16, 1.0, exp(-(u.roomB[i].z - l.z) / (0.9 + 0.9 * u.roomB[i].z * u.roomB[i].w * 0.35)));
+        float sky = mix(0.32, 1.0, exp(-(u.roomB[i].z - l.z) / (0.9 + 0.9 * u.roomB[i].z * u.roomB[i].w * 0.35)));
         r = vec2(max(r.x, inside), min(r.y, mix(1.0, sky, inside)));
     }
     return r;

@@ -37,6 +37,78 @@ Video: [media/tour.mp4](media/tour.mp4), the cinematic tour.
 
 On a phone or tablet, the left side of the screen is a thumb stick, the right side turns the camera, two fingers there zoom, the round button jumps (hold it to glide), and the small one beside it rolls.
 
+## The valley
+
+Everything below is placed by code when the page opens (`src/world/village.ts` and `placement.ts`). Building sites are picked along the path where the ground is flat enough. The terrain is levelled under each one, and trees, rocks and grass are kept out of its yard. About 27 sites are chosen this way, and a few more are scattered in the hills off the path.
+
+### The village
+
+| | |
+|---|---|
+| ![The village by day](docs/img/places/village.jpg) | ![The village at night](docs/img/places/village-night.jpg) |
+
+Four thatched farmhouses and a wayside shrine sit together on the slope above the lake, where the path from the pier climbs into the forest. More farmhouses stand alone further along the path. The stone lanterns along the path light up at dusk.
+
+### Farmhouses (*minka*)
+
+| | |
+|---|---|
+| ![A farmhouse](docs/img/places/house.jpg) | ![A farmhouse in the rain](docs/img/places/house-rain.jpg) |
+| ![Inside, by day](docs/img/places/house-inside.jpg) | ![Inside, at night](docs/img/places/house-night.jpg) |
+
+Each house has a layered thatched roof, timber posts, paper walls (*shoji*) and a raised wooden floor with a step up at the door. The paper doors are slid open, and a blue curtain (*noren*) hangs across the doorway. **You can walk in:** the walls stop you, and the floor carries you. Inside are tatami mats, a sunken hearth with glowing coals and logs, a kettle on a hook above it, a low table, a chest, a floor lamp and two paper lanterns on the beams. They come in two variants with different proportions and furnishings.
+
+Indoors, the renderer knows it is under a roof. Rain does not fall and nothing gets wet, sky light dims towards the back of the room, and at night the hearth and lamps are five real light sources.
+
+### The shrine hall
+
+| | |
+|---|---|
+| ![The shrine hall](docs/img/places/hall.jpg) | ![Inside the hall at dusk](docs/img/places/hall-inside.jpg) |
+
+A larger hall with vermilion pillars, a curved tiled roof, a sacred rope with a bell across the front and an offering box. It stands near the far end of the path. You can go up the steps and inside, to an altar with a mirror on a stand and candles, lit by paper lanterns.
+
+### Shrines and statues
+
+| | |
+|---|---|
+| ![A wayside shrine](docs/img/places/hokora.jpg) | ![Stone statues](docs/img/places/jizo.jpg) |
+
+- **Wayside shrines (*hokora*):** small wooden shrines with a green copper roof and an offering in front, on a stone base. The people of the valley sometimes stop at them and bow.
+- **Stone statues (*jizo*):** a row of weathered stone figures on a mossy ledge, some with red caps and bibs. Each row has a different number of statues in different sizes.
+
+### Ruins
+
+| | |
+|---|---|
+| ![A burnt temple ruin](docs/img/places/ruin.jpg) | ![A ruined gateway](docs/img/places/gate.jpg) |
+
+- **Temple ruins:** a plinth of loose, mossy stones with pillar bases, charred stumps, a fallen beam and a wall broken off unevenly behind it.
+- **Ruined gateways:** two stone posts, the fallen lintel and broken stretches of wall, half hidden in the grass.
+
+### Stone gardens
+
+![A stone garden](docs/img/places/garden.jpg)
+
+Dry gardens: raked gravel inside a stone border, with large rocks on islands of moss and a wooden bench to sit and look from. The gravel is raked in rings round each rock and in straight furrows elsewhere.
+
+### Landmarks
+
+| | |
+|---|---|
+| ![The pagoda](docs/img/places/pagoda.jpg) | ![The shrine below the pagoda](docs/img/places/pagoda-shrine.jpg) |
+| ![The torii in the lake](docs/img/places/torii.jpg) | ![The pier](docs/img/places/pier.jpg) |
+
+- **The five-storey pagoda** stands on a terrace high on the hillside at the far end of the valley. Its windows glow at night, and a wayside shrine sits on the way up.
+- **The great torii** stands in the shallows of the lake, on four legs. Small torii mark the path every so often, and stone steps are laid where it climbs, with stone lanterns along the way.
+- **The pier** is a wooden jetty into the lake, where the walk starts. You can walk out on it.
+
+### People
+
+![One of the walkers](docs/img/places/people.jpg)
+
+Fifteen people walk along the path, most of them around the village. Each has a different outfit, and some wear a straw hat. They keep to one side of the path, slow down and step aside for each other and for you, and turn back at the ends of their stretch. At a shrine they sometimes stop and bow for a few seconds. They use the same procedural walk as the wanderer, without the cape.
+
 ## How it works
 
 TypeScript drives WebGL 2 directly. There are no libraries at run time: TypeScript and esbuild are the only tools, and the shaders are GLSL, compiled when the page opens. Each file in `src/shaders/` holds shared code and entry points (`#pragma kernel|vertex|fragment <name>` … `#pragma end`); `src/render/shaders.ts` gives each program only the shared code it uses. A kernel is a full-screen pass that writes its render targets.
