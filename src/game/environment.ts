@@ -11,8 +11,10 @@ export interface View { pos: Nums; fwd: Nums }
 const W = (name: string, overcast: number, rain: number, snow: number, wind: number, fog: number, storm: number): Weather => ({ name, overcast, rain, snow, wind, fog, storm });
 export const WEATHER: Weather[] = [
   W('Clear', 0, 0, 0, 1, 1, 0), W('Windy', 0.28, 0, 0, 2.3, 0.8, 0), W('Rain', 0.9, 0.65, 0, 1.2, 1.6, 0),
-  W('Thunderstorm', 1, 1, 0, 2.5, 1.8, 1), W('Snow', 0.82, 0, 0.55, 0.7, 1.3, 0), W('Blizzard', 1, 0, 1, 2.7, 2.2, 0),
+  W('Thunderstorm', 1, 1, 0, 2.5, 1.8, 1),
 ];
+/** How the weather moves on by itself: for each weather, how likely each next one is */
+const NEXT = [[0, 0.45, 0.4, 0.15], [0.55, 0, 0.35, 0.1], [0.45, 0.25, 0, 0.3], [0.25, 0.25, 0.5, 0]];
 export const TIMES: [name: string, hour: number][] = [['Golden hour', 16.39], ['Dusk', 17.72], ['Night', 4.6], ['Dawn', 6.75], ['Midday', 12]];
 const day = (h: number) => h - 24 * Math.floor(h / 24);
 
@@ -69,6 +71,12 @@ export class Environment {
   hour = 16.39; goal: number | null = null; rate = 0; index = 0; now: Weather = { ...WEATHER[0] }; snowCover = 0; wet = 0; gust = 1; windDir = 0.35;
   rainOff: Vec3 = [0, 0, 0]; snowOff: Vec3 = [0, 0, 0]; leafOff: Vec2 = [0, 0]; prevLeafOff: Vec2 = [0, 0];
   holdStorm = false; strike: Strike | null = null; timer = 3; rng = new RNG(77); t = 0;
+  /** Seconds a whole day lasts while the clock runs by itself, 0 to stop it. Nights go by two and a half times faster than days */
+  dayLength = 120;
+  /** Does the weather change by itself? Then how long until it does, s */
+  autoWeather = true; weatherIn = 70; blend = 0.55;
+  /** the tour sets its own time and weather */
+  frozen = false;
   // worked out by derive()
   sunDir: Vec3 = [0, 1, 0]; night = 0; moon: Vec3 = [0, 0, 0];
   /** the light that casts shadows: the sun, the moon or a lightning flash */
@@ -82,17 +90,25 @@ export class Environment {
   /** Time lapse to the given hour, always forwards */
   goTo(h: number) { let d = h - this.hour; if (d <= 0.01) d += 24; this.goal = this.hour + d; this.rate = d / 5; }
   nextTime() { const cur = this.goal === null ? this.hour : day(this.goal), order = [...TIMES].sort((a, b) => a[1] - b[1]), n = order.find(t => t[1] > cur + 0.05) ?? order[0]; this.goTo(n[1]); return n[0]; }
+  /** Stops or starts the clock */
+  toggleClock() { this.dayLength = this.dayLength ? 0 : 120; return this.dayLength ? 'The clock runs' : `The clock stands at ${this.clock}`; }
   toggleNight() { const n = this.night > 0.5; this.goTo(n ? 16.39 : 4.6); return n ? 'Golden hour' : 'Night'; }
 
   // ---- weather
-  nextWeather() { this.index = (this.index + 1) % WEATHER.length; return WEATHER[this.index].name; }
-  setWeather(i: number) { this.index = i; this.now = { ...WEATHER[i] }; this.snowCover = this.now.snow > 0 ? 1 : 0; this.wet = this.now.rain > 0 ? 1 : 0; }
+  nextWeather() { this.index = (this.index + 1) % WEATHER.length; this.blend = 0.55; this.weatherIn = this.rng.r(60, 120); return WEATHER[this.index].name; }
+  setWeather(i: number) { this.index = i; this.blend = 0.55; this.now = { ...WEATHER[i] }; this.snowCover = this.now.snow > 0 ? 1 : 0; this.wet = this.now.rain > 0 ? 1 : 0; }
   lightning(p: Vec3) { this.strike = new Strike(p, Math.floor(this.rng.f() * 0xffffff)); }
   get wind(): Vec3 { const v = 3.4 * this.now.wind * this.gust; return [Math.cos(this.windDir) * v, 0, Math.sin(this.windDir) * v]; }
 
   update(dt: number, camera: View, ground: (x: number, z: number) => number) {
     if (this.goal !== null) { this.hour += this.rate * dt; if (this.hour >= this.goal) this.setHour(this.goal); }
-    const n = this.now, w = WEATHER[this.index], k = damp(0.55, dt);
+    else if (this.dayLength > 0 && !this.frozen) this.hour = day(this.hour + dt * 17.04 / this.dayLength * lerp(1, 2.5, this.night));
+    // the weather drifts from one kind to another, slowly: a minute or two each, half a minute to turn
+    if (this.autoWeather && !this.frozen && (this.weatherIn -= dt) <= 0) {
+      let r = this.rng.f(), i = 0; const p = NEXT[this.index]; while (i < p.length - 1 && (r -= p[i]) > 0) i++;
+      this.index = i; this.blend = 0.08; this.weatherIn = this.index === 3 ? this.rng.r(40, 70) : this.rng.r(60, 130);
+    }
+    const n = this.now, w = WEATHER[this.index], k = damp(this.blend, dt);
     for (const f of STRENGTHS) n[f] += (w[f] - n[f]) * k;
     n.name = w.name;
     this.snowCover = n.snow > 0.05 ? Math.min(1, this.snowCover + n.snow * dt / 14) : Math.max(0, this.snowCover - dt / (n.rain > 0.2 ? 9 : 18));

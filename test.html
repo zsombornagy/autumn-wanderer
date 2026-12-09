@@ -3,7 +3,7 @@ const log = s => window.webkit?.messageHandlers?.log ? window.webkit.messageHand
 try {
   const q = new URLSearchParams(location.search), { createGame, WEATHER, VIEWS, breathe, B, REST } = await import('./js/kit.js'), rad = Math.PI / 180;
   const game = await createGame(document.getElementById('c'), () => {}), { env, hero, world, renderer: r, rig } = game, g = r.gpu.g;
-  if (q.get('time')) env.setHour(+q.get('time')); if (q.get('weather')) env.setWeather(WEATHER.findIndex(w => w.name.toLowerCase().startsWith(q.get('weather')))); if (q.get('view')) r.debugView = VIEWS.indexOf(q.get('view'));
+  env.dayLength = +(q.get('clock') ?? 0); env.autoWeather = q.has('autoweather'); if (q.get('time')) env.setHour(+q.get('time')); if (q.get('weather')) env.setWeather(WEATHER.findIndex(w => w.name.toLowerCase().startsWith(q.get('weather')))); if (q.get('view')) r.debugView = VIEWS.indexOf(q.get('view'));
   if (q.get('pos')) { const p = q.get('pos').split(',').map(Number); hero.teleport(p[0], p[1], (p[2] ?? 180) * rad); rig.reset(hero.pos); } if (q.get('follow')) { const f = q.get('follow').split(',').map(Number); rig.yaw = f[0] * rad; rig.pitch = f[1] * rad; rig.dist = f[2]; rig.reset(hero.pos); }
   game.autoWalk = +(q.get('walk') ?? 0); if (q.get('tour')) { game.tour(true); game.tourT = +q.get('tour'); }
   const v = q.get('cam')?.split(',').map(Number), N = +(q.get('frames') ?? 60), sz = (q.get('size') ?? '1280x720').split('x').map(Number); document.getElementById('c').width = sz[0]; document.getElementById('c').height = sz[1]; r.resize(...sz, +(q.get('scale') ?? 0.667)); let up = 0, dr = 0, wall = 0;

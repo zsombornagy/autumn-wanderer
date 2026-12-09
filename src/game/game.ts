@@ -54,7 +54,7 @@ const SHOTS: Shot[] = [
   { len: 8, start: [-1, 158], walk: 1.6, hour: 15.2, weather: 3, bolts: [[1.6, -60, 330], [5.2, 40, 290]], cam: (g, t) => { const h = g.hero.pos; return look(add(h, [lerp(1.5, 0.9, t), lerp(0.9, 1.25, t), lerp(-3.6, -3, t)]), add(h, [0.1, 1.42, 0]), 44, 0.2); } },
   { len: 5, start: [-6, 100], hour: 16.9, weather: 3, bolts: [[1.1, 60, -150], [3.2, -40, -120]], cam: (g, t) => look(above(g, lerp(-12, -10, t), 92, 1.6), [8, 13, 44], 56) },
   { len: 8, start: [1, 172], walk: 1.55, hour: 4.3, cam: (g, t) => { const e = ease(t), h = g.hero.pos; return look(above(g, lerp(-2.4, -1, e), h[2] + 4.8, lerp(0.7, 1.6, e)), add(h, [1.2, lerp(2.2, 2.7, e), -6]), 52, 0.05); } },
-  { len: 8, start: [-2, 152], walk: 1.5, hour: 12.5, weather: 4, cam: (g, t) => { const e = ease(t); return look(above(g, lerp(-5.5, -3.2, e), lerp(134, 131, e), lerp(2.6, 1.5, e)), add(g.hero.pos, [0, 1.2, 0]), 44, 0.12); } },
+  { len: 8, start: [-2, 152], walk: 1.5, hour: 12.5, weather: 1, cam: (g, t) => { const e = ease(t); return look(above(g, lerp(-5.5, -3.2, e), lerp(134, 131, e), lerp(2.6, 1.5, e)), add(g.hero.pos, [0, 1.2, 0]), 44, 0.12); } },
   { len: 9, start: [0, 140], walk: 5.4, cam: (g, t) => { const e = ease(t), a = lerp(-0.55, 0.45, e); return look(above(g, -20 + Math.sin(a) * 30, lerp(190, 140, e), lerp(24, 44, e)), [lerp(0, 10, e), lerp(8, 24, e), lerp(60, -120, e)], 52); } },
 ];
 export const TOUR_LENGTH = SHOTS.reduce((a, s) => a + s.len, 0);
@@ -77,6 +77,7 @@ export class Game {
     if (k === 't') say(env.nextTime());
     if (k === 'n') say(env.toggleNight());
     if (k === 'r') say(env.nextWeather());
+    if (k === 'p') say(env.toggleClock());
     if (k === 'l') { const a = this.rig.yaw + 0.18, p = this.camera.pos; this.strike(p[0] + Math.sin(a) * 230, p[2] - Math.cos(a) * 230); }
     if (k === 'v') { r.debugView = (r.debugView + 1) % VIEWS.length; say('View: ' + VIEWS[r.debugView]); }
     if (k === 'c') this.tour(!this.touring);
@@ -84,7 +85,7 @@ export class Game {
     if (k === 'roll' && !this.touring) this.hero.roll();
   }
   tour(on: boolean) {
-    if (on === this.touring) return; this.touring = on; this.tourT = 0; this.shot = -1;
+    if (on === this.touring) return; this.touring = on; this.tourT = 0; this.shot = -1; this.env.frozen = on;
     if (on) { this.saved = { hour: this.env.hour, weather: this.env.index, pos: [...this.hero.pos], heading: this.hero.heading }; return; }
     const s = this.saved; if (!s) return; this.env.setHour(s.hour); this.env.setWeather(s.weather); this.env.holdStorm = false; this.hero.teleport(s.pos[0], s.pos[2], s.heading); this.renderer.cut(); this.rig.reset(this.hero.pos);
   }

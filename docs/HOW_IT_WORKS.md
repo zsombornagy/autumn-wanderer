@@ -176,7 +176,7 @@ Each frame is shifted by a different fraction of a pixel. The upscaler moves the
 | **Dusk 17:43** | **Night 04:36** | |
 | ![Dusk](img/time-dusk.jpg) | ![Night](img/time-night.jpg) | |
 
-`Environment.swift` turns a clock time into a sun direction, using the real formula for 38° north in early October. The horizon is rotated so that the evening sun stands over the lake.
+`environment.ts` turns a clock time into a sun direction, using the real formula for 38° north in early October. The horizon is rotated so that the evening sun stands over the lake.
 
 Night needs very little extra machinery because of one fact: **a full moon stands exactly opposite the sun**. When the sun sets, the moon rises, and the moon direction is simply the negated sun direction. The sky table can therefore integrate both lights at once, and the same shadows, fog shafts, water glitter and cloud lighting work by moonlight.
 
@@ -189,20 +189,22 @@ The moon is much brighter than the real one, or the screen would be black. Stars
 | Windy | Rain | Thunderstorm |
 |---|---|---|
 | ![Windy](img/weather-windy.jpg) | ![Rain](img/weather-rain.jpg) | ![Thunderstorm](img/weather-thunder.jpg) |
-| **Snow** | **Blizzard** | **Lightning** |
-| ![Snow](img/weather-snow.jpg) | ![Blizzard](img/weather-blizzard.jpg) | ![Lightning](img/lightning.jpg) |
+| **Lightning** | | |
+| ![Lightning](img/lightning.jpg) | | |
 
-A weather preset is six numbers: overcast, rain, snow, wind, fog and storm. Changing the weather blends those numbers, so any state can fade into any other. Wetness and snow cover are separate and slower: the ground stays wet after the rain, and snow builds up and melts.
+A weather preset is six numbers: overcast, rain, snow, wind, fog and storm. Changing the weather blends those numbers, so any state can fade into any other. Wetness is separate and slower: the ground stays wet after the rain. The valley is an autumn one, so none of the four weathers (clear, windy, rain, thunderstorm) has snow; the renderer can still draw it, but nothing asks for it.
+
+**The weather changes by itself.** Every one to two minutes the environment picks the next weather from a small table of likely successors: clear turns windy or rainy, rain clears or builds into a storm, a storm passes sooner than the others and usually leaves rain behind. These changes blend over half a minute, the ones asked for with R in a couple of seconds.
+
+**The clock runs.** A day lasts two minutes, and the night goes by two and a half times faster than the day, so it is about 90 seconds of daylight and 30 of night. Nothing is baked: the sky tables, the terrain's shadow heights and the shadow maps already follow the sun every frame, so a moving sun costs nothing extra. P stops the clock; the tour sets its own times.
 
 **Falling drops and flakes.** Up to 30,000 instances live in two boxes that wrap around the camera. Their movement is *integrated* over time rather than computed as speed × time. Otherwise a change in wind would make every particle jump.
 
-**Surfaces.** One shared function, `weatherSurface`, modifies the G-buffer of terrain, buildings, trees, impostors and the wanderer. Water darkens porous materials and makes them glossier. Snow settles on whatever faces up, broken up by noise.
+**Surfaces.** One shared function, `weatherSurface`, modifies the G-buffer of terrain, buildings, trees, impostors and the wanderer. Water darkens porous materials and makes them glossier. 
 
-| Puddles with ripples | Footprints in the snow |
-|---|---|
-| ![Puddles](img/puddles.jpg) | ![Footprints](img/footprints.jpg) |
+![Puddles with ripples](img/puddles.jpg)
 
-Puddles form where the ground is flat and worn, and expanding rings disturb their reflection. Footprints are the last 48 places where the animation planted a foot.
+Puddles form where the ground is flat and worn, and expanding rings disturb their reflection.
 
 **Wind** drives grass, trees, leaves, precipitation, the cape and the wanderer's posture from the same values.
 
@@ -271,7 +273,7 @@ WebGL costs time on the processor for every call, because browsers hand each one
 test.html?view=normals                                   any intermediate result: albedo normals material depth motion occlusion
                                                          lighting fog cascades clouds shadowmap sky
 test.html?time=15&weather=thunder&follow=40,-3,2.6       time of day and weather; camera at yaw, pitch, distance behind the wanderer
-test.html?time=21&weather=snow&walk=1.75                 walking
+test.html?time=21&weather=windy&walk=1.75                walking
 test.html?cam=3,2,150,0,-3                               fixed camera: x, height above ground, z, yaw, pitch
 test.html?tour=33&frames=200                             a moment of the cinematic tour
 &bolt=8                                                  a lightning strike 8 frames before the end

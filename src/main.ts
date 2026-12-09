@@ -7,7 +7,7 @@ const $ = <T extends HTMLElement = HTMLElement>(id: string) => { const e = docum
 const canvas = $<HTMLCanvasElement>('view'), phone = matchMedia('(pointer: coarse)').matches;
 const SCALES = [0.34, 0.42, 0.5, 0.6, 0.72, 0.85, 1];
 const KEYS: Record<string, string> = { KeyW: 'w', ArrowUp: 'w', KeyS: 's', ArrowDown: 's', KeyA: 'a', ArrowLeft: 'a', KeyD: 'd', ArrowRight: 'd', ShiftLeft: 'shift', ShiftRight: 'shift',
-  KeyQ: 'q', KeyE: 'e', BracketLeft: 'q', BracketRight: 'e', KeyT: 't', KeyN: 'n', KeyR: 'r', KeyL: 'l', KeyV: 'v', KeyC: 'c', KeyF: 'f', KeyH: 'h', KeyX: 'roll', Space: 'jump' };       // by position, so any layout works
+  KeyQ: 'q', KeyE: 'e', BracketLeft: 'q', BracketRight: 'e', KeyT: 't', KeyN: 'n', KeyR: 'r', KeyP: 'p', KeyL: 'l', KeyV: 'v', KeyC: 'c', KeyF: 'f', KeyH: 'h', KeyX: 'roll', Space: 'jump' };       // by position, so any layout works
 // the published site keeps the code in v/<commit>/, so a page never mixes old and new files
 const VERSION = import.meta.url.match(/\/v\/(\w+)\//)?.[1] ?? 'dev';
 let game: Game | null = null, touch = phone, letGo = () => {}, menu = true, showText = true, toastTimer = 0;
