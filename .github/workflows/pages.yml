@@ -1,6 +1,7 @@
 # Builds the site and publishes it to GitHub Pages (Settings > Pages > Source: GitHub Actions)
-# If only the deploy step fails (GitHub hiccup), start a new run (Actions > Pages > Run workflow) rather than re-running the failed one:
-# a re-run uploads a second github-pages artifact next to the first, and deploy-pages refuses to choose between them.
+# Build and deploy are separate jobs, as in GitHub's own starter workflow: deploy-pages looks the artifact up through the API, and straight after
+# the upload, in the same job, it was sometimes not listed yet ("No artifacts named github-pages were found"). If the deploy job still fails,
+# re-run only that job (Re-run failed jobs): the build's artifact is kept. Re-running the whole workflow would upload a second one.
 name: Pages
 on:
   push:
@@ -15,11 +16,8 @@ concurrency:
   group: pages
   cancel-in-progress: true
 jobs:
-  deploy:
+  build:
     runs-on: ubuntu-latest
-    environment:
-      name: github-pages
-      url: ${{ steps.deploy.outputs.page_url }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v6
@@ -40,5 +38,12 @@ jobs:
       - uses: actions/upload-pages-artifact@v5
         with:
           path: site
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
       - id: deploy
         uses: actions/deploy-pages@v5
