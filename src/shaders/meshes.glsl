@@ -107,26 +107,33 @@ float band(float x, float c, float w, float aa) { return smoothstep(w + aa, w - 
 uniform sampler2DArray U_C;  // sLinRep
 uniform sampler2DArray U_Nn;  // sLinRep
 uniform sampler2D U_noise;  // sLinRep
+// the outfit (people.ts): jacket, its pattern, trousers, sash and its pattern, scarf
+uniform vec4 U_jacket;
+uniform vec4 U_pattern;
+uniform vec4 U_hakama;
+uniform vec4 U_sash;
+uniform vec4 U_sash2;
+uniform vec4 U_scarf;
 GBuf hero_fs(MeshOut in_) {
     uint part = in_.mat >> 16; if (part == 0u) return shadeMesh(in_, U_C, U_Nn, U_noise);
     vec3 p = in_.op, N = normalize(in_.n); float aa = max(length(fwidth(p)) * 0.7, 0.0004), h = 0.0; vec3 c = in_.col.rgb; float s = float(p.x > 0.0 ? 1 : -1); float ax = abs(p.x); bool skin = false; float rough = 0.0;
-    const vec3 SK = vec3(.50, .300, .195), INDIGO = vec3(.020, .030, .066), CREAM = vec3(.60, .54, .42), GOLD = vec3(.52, .36, .12), HAIR = vec3(.016, .012, .010);
+    vec3 INDIGO = U_jacket.rgb, PAT = U_pattern.rgb; const vec3 SK = vec3(.50, .300, .195), CREAM = vec3(.60, .54, .42), GOLD = vec3(.52, .36, .12), HAIR = vec3(.016, .012, .010);
     if (part == 1u) {                                            // jacket: crossed lapels, small woven crosses, folds pulled towards the sash
-        c = INDIGO; vec2 q = p.xy * 34.0; q.x += step(1.0, fmod(floor(q.y), 2.0)) * .5; vec2 f = abs(fract(q) - .5); c = mix(c, vec3(.22, .25, .32), (max(band(f.x, 0.0, .05, aa * 34.0) * step(f.y, .17), band(f.y, 0.0, .05, aa * 34.0) * step(f.x, .17))) * .55);
+        c = INDIGO; vec2 q = p.xy * 34.0; q.x += step(1.0, fmod(floor(q.y), 2.0)) * .5; vec2 f = abs(fract(q) - .5); c = mix(c, PAT, (max(band(f.x, 0.0, .05, aa * 34.0) * step(f.y, .17), band(f.y, 0.0, .05, aa * 34.0) * step(f.x, .17))) * .55);
         h = 0.0060 * wrinkle(p + vec3(0, 0, 0), vec3(13, 4.5, 13), 0.03) + 0.004 * wrinkle(p + 3.0, vec3(7, 17, 7), .03) * smoothstep(1.22, 1.10, p.y);
         float fr = smoothstep(0.02, 0.05, p.z); float v = (p.y - 1.285) * 0.46;             // the V opening
         float e = p.y > 1.285 ? abs(ax - v) : abs(p.x + (p.y - 1.285) * 0.46); float inV = p.y > 1.285 ? smoothstep(aa, -aa, ax - v) : 0.0;
         c = mix(c, SK, inV * fr); float under = inV * fr * band(v - ax, .020, .0055, aa); c = mix(c, vec3(.74, .72, .66), under); skin = inV * fr > .5 && under < .5; h *= 1.0 - inV * fr;
         float lap = band(e, 0.0, .0185, aa) * fr; c = mix(c, CREAM, lap); c = mix(c, CREAM * .45, band(e, .0150, .0012, aa) * fr); h += lap * .004;
     } else if (part == 2u) {                                     // sleeves: in.uv.x distance along the forearm from the cuff
-        c = INDIGO; vec2 q = (abs(in_.on.x) > abs(in_.on.z) ? p.zy : p.xy) * 34.0; q.x += step(1.0, fmod(floor(q.y), 2.0)) * .5; vec2 f = abs(fract(q) - .5); c = mix(c, vec3(.22, .25, .32), (max(band(f.x, 0.0, .05, aa * 34.0) * step(f.y, .17), band(f.y, 0.0, .05, aa * 34.0) * step(f.x, .17))) * .55);
+        c = INDIGO; vec2 q = (abs(in_.on.x) > abs(in_.on.z) ? p.zy : p.xy) * 34.0; q.x += step(1.0, fmod(floor(q.y), 2.0)) * .5; vec2 f = abs(fract(q) - .5); c = mix(c, PAT, (max(band(f.x, 0.0, .05, aa * 34.0) * step(f.y, .17), band(f.y, 0.0, .05, aa * 34.0) * step(f.x, .17))) * .55);
         float t = in_.uv.x; h = 0.0085 * wrinkle(p, vec3(9, 15, 9), .035) * (.35 + .65 * exp(-sq((t - .22) * 8.0))) + .004 * wrinkle(p + 7.0, vec3(12, 5, 12), .02);
         c = mix(c, CREAM, band(t, .016, .012, aa)); c = mix(c, GOLD, band(t, .040, .0022, aa));
     } else if (part == 3u) {                                     // sash: three wraps, woven diamonds and a twisted cord
-        float y = p.y - 1.045; float an = atan(p.x, p.z); vec2 q = vec2(an * 5.5, y * 34.0); vec2 f = abs(fract(q) - .5); c = mix(vec3(.155, .020, .016), vec3(.34, .16, .045), smoothstep(.03, -.03, f.x + f.y - .30) * .8); c = mix(c, vec3(.155, .020, .016), smoothstep(.02, -.02, f.x + f.y - .15));
+        float y = p.y - 1.045; float an = atan(p.x, p.z); vec2 q = vec2(an * 5.5, y * 34.0); vec2 f = abs(fract(q) - .5); c = mix(U_sash.rgb, U_sash2.rgb, smoothstep(.03, -.03, f.x + f.y - .30) * .8); c = mix(c, U_sash.rgb, smoothstep(.02, -.02, f.x + f.y - .15));
         h = .0035 * (abs(fract(y * 30.0 + sin(an * 2.0) * .25) - .5)) + .002 * wrinkle(p, vec3(8, 30, 8), .02); float cord = band(y, 0.0 + .004 * sin(an * 3.0), .0075, aa); c = mix(c, GOLD * (.6 + .6 * abs(sin(an * 60.0 + y * 400.0))), cord); h += cord * .005;
     } else if (part == 4u) {                                     // hakama: pinstripes, knife pleats and a dusty hem
-        float st = abs(fract((atan(p.z, ax - .12)) * 9.0) - .5); c = vec3(.060, .052, .050) * (1.0 + .35 * smoothstep(.10, .02, st)); h = .0075 * wrinkle(p, vec3(15, 2.6, 15), .025) + .005 * wrinkle(p + 4.0, vec3(6, 13, 6), .04) * (exp(-sq((p.y - .52) * 7.0)) + smoothstep(.30, .18, p.y));
+        float st = abs(fract((atan(p.z, ax - .12)) * 9.0) - .5); c = U_hakama.rgb * (1.0 + .35 * smoothstep(.10, .02, st)); h = .0075 * wrinkle(p, vec3(15, 2.6, 15), .025) + .005 * wrinkle(p + 4.0, vec3(6, 13, 6), .04) * (exp(-sq((p.y - .52) * 7.0)) + smoothstep(.30, .18, p.y));
         float dust = smoothstep(.42, .14, p.y + .10 * vn3(p * 13.0)); c = mix(c, vec3(.135, .105, .072), dust * .55);
     } else if (part == 5u) {                                     // hands in fingerless gloves. uv.x: distance from the wrist towards the finger tips
         float t = in_.uv.x; float g = smoothstep(aa, -aa, t - .062 - .004 * sin(p.z * 150.0)); c = mix(SK * (1.0 - .10 * smoothstep(.5, .9, vn3(p * 90.0))), vec3(.030, .028, .032), g); skin = g < .5; h = skin ? .0007 * vn3(p * 160.0) : .0016 * wrinkle(p, vec3(40), .01); for (int k = 0; k < 2; k++) { float cb = band(t, -.030 - .016 * float(k), .0035, aa); c = mix(c, vec3(.26, .035, .025), cb); h += cb * .0022; }
@@ -146,7 +153,7 @@ GBuf hero_fs(MeshOut in_) {
         float hl = max(smoothstep(-.004, .004, p.y - (1.700 - max(0.0, -(p.z - .05)) * .62)), smoothstep(.0, -.01, p.z + .022) * smoothstep(1.555, 1.575, p.y)); float ear = smoothstep(.074, .078, ax) * step(abs(p.z + .008), .022) * step(p.y, 1.665); hl *= 1.0 - ear;
         if (hl > .5) { skin = false; float str = vn3(vec3(p.x * 260.0, p.y * 30.0, p.z * 60.0)); c = HAIR * (1.0 + .6 * str); h = .0012 * str; rough = .42; }
     } else {                                                    // scarf: soft knitted folds
-        float an = atan(p.x, p.z); c = vec3(.30, .255, .19) * (.86 + .14 * sin(p.y * 900.0 + an * 8.0)); h = .0100 * wrinkle(vec3(an * .10, p.y, length(p.xz) * .7), vec3(8, 30, 20), .02); c *= .78 + .3 * smoothstep(.1, .7, h / .010); }
+        float an = atan(p.x, p.z); c = U_scarf.rgb * (.86 + .14 * sin(p.y * 900.0 + an * 8.0)); h = .0100 * wrinkle(vec3(an * .10, p.y, length(p.xz) * .7), vec3(8, 30, 20), .02); c *= .78 + .3 * smoothstep(.1, .7, h / .010); }
     in_.col.rgb = c; in_.n = bump(N, in_.wp, h); if (!skin) in_.mat &= ~MATF_SKIN; else in_.mat |= MATF_SKIN;
     GBuf o = shadeMesh(in_, U_C, U_Nn, U_noise); if (rough > 0.0) o.mat.r = rough; return o;
 }

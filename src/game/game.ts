@@ -2,6 +2,7 @@
 import { add, clamp, damp, len, lerp, mad, norm, sat, sstep, sub, type Vec2, type Vec3 } from '../math.js';
 import { Environment, WEATHER, sunAt } from './environment.js';
 import { Hero } from './hero.js';
+import { People } from './people.js';
 import { buildBodyInBackground } from './body.js';
 import { GPU } from '../render/gl.js';
 import { Renderer, VIEWS } from '../render/renderer.js';
@@ -67,7 +68,7 @@ export class Game {
   rig = new CameraRig(); onNotice: ((text: string) => void) | null = null; autoWalk = 0;
   camera: Camera = { pos: [0, 20, 150], fwd: [0, 0, -1], fov: 0.87, focus: 12, dof: 0 };
   private saved: { hour: number, weather: number, pos: Vec3, heading: number } | null = null;
-  constructor(readonly world: World, readonly env: Environment, readonly hero: Hero, readonly renderer: Renderer) { this.rig.reset(hero.pos); }
+  constructor(readonly world: World, readonly env: Environment, readonly hero: Hero, readonly renderer: Renderer, readonly people: People) { this.rig.reset(hero.pos); }
 
   ground = (x: number, z: number) => this.world.ground(x, z);
   strike(x: number, z: number) { this.env.lightning([x, Math.max(this.ground(x, z), 0), z]); }
@@ -99,6 +100,11 @@ export class Game {
       const v = this.autoWalk || (k ? (keys.has('shift') ? 5.6 : 1.75) : m > 0.12 ? lerp(1.75 * Math.min(1, m / 0.6), 5.6, sstep(0.82, 0.98, m)) : 0);       // a thumb stick pushed to its edge runs
       const [F, R] = k ? [f / k, r / k] : st && m > 0.12 ? [st[1] / Math.hypot(st[0], st[1]), st[0] / Math.hypot(st[0], st[1])] : [1, 0]; hero.hold = keys.has('jump') && !this.touring; hero.update(dt, [(s * F + c * R) * v, (-c * F + s * R) * v], env, rig.yaw); this.camera = rig.update(dt, hero, this.world);
     }
+    this.people.update(dt, env, this.camera.pos as Vec3, [hero.pos]);
+    for (const w of this.people.walkers) {                                // nobody walks through anybody
+      const p = w.body.pos, dx = hero.pos[0] - p[0], dz = hero.pos[2] - p[2], d = Math.hypot(dx, dz);
+      if (d < 0.6 && d > 1e-4 && Math.abs(hero.pos[1] - p[1]) < 1.5) { hero.pos[0] = p[0] + dx / d * 0.6; hero.pos[2] = p[2] + dz / d * 0.6; }
+    }
     hero.cape.write();
   }
   #tourStep(dt: number) {
@@ -125,8 +131,8 @@ export async function createGame(canvas: HTMLCanvasElement, onProgress: (text: s
   const body = buildBodyInBackground();
   await gpu.finish(p => onProgress('Compiling shaders', p * 0.1));
   await world.generate(sunAt(16.39), (text, p) => onProgress(text, 0.1 + p * 0.8));
-  onProgress('Dressing the wanderer', 0.95); renderer.init(await body);
+  onProgress('Dressing the wanderer', 0.95); const people = new People(world); renderer.init(await body, people);
   onProgress('Lighting the lanterns', 0.99); hero.teleport(0.6, 146, Math.PI);
-  return new Game(world, env, hero, renderer);
+  return new Game(world, env, hero, renderer, people);
 }
 export { WEATHER };

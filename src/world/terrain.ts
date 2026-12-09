@@ -71,17 +71,19 @@ export interface Terrain {
   ctrl: Tex;
 }
 /** Raises the terrain: hills, the mountain ring (lower where the sun sets), the pagoda hill and the lake; gullies; then the path and the pagoda's pad */
-export function shapeTerrain(G: GPU, sunDir: Vec3, pagoda: Vec3): Terrain {
+/** pads(heights so far, path): building pads to level, x, z, flat radius, height, radius cleared of grass, after the pagoda's own */
+export function shapeTerrain(G: GPU, sunDir: Vec3, pagoda: Vec3, pads: (h: Float32Array, path: Float32Array) => number[] = () => []): Terrain {
   const a = G.tex('R32F', RES, RES), b = G.tex('R32F', RES, RES), az = norm([sunDir[0], sunDir[2], 0]);
   G.pass('gen_height_base', a, {}, { 'g.sunAz': ['4f', [az[0], az[1], 0, 0]] });
   G.pass('gen_height_erode', b, { src: a });
-  const path = layPath(read(G, b), pagoda), n = path.length / 4;
-  const pathTex = G.tex('RGBA32F', n, 1), pads = G.tex('RGBA32F', 1, 1);
-  G.upload(pathTex, 'RGBA', 'FLOAT', path); G.upload(pads, 'RGBA', 'FLOAT', new Float32Array([pagoda[0], pagoda[2], 17, pagoda[1]]));
+  const pre = read(G, b), path = layPath(pre, pagoda), n = path.length / 4, P = [pagoda[0], pagoda[2], 17, pagoda[1], 17, ...pads(pre, path)], np = P.length / 5;
+  const pathTex = G.tex('RGBA32F', n, 1), padTex = G.tex('RGBA32F', np * 2, 1), padData = new Float32Array(np * 8);
+  for (let i = 0; i < np; i++) padData.set([P[i * 5], P[i * 5 + 1], P[i * 5 + 2], P[i * 5 + 3], P[i * 5 + 4], 0, 0, 0], i * 8);
+  G.upload(pathTex, 'RGBA', 'FLOAT', path); G.upload(padTex, 'RGBA', 'FLOAT', padData);
   const height = G.tex('R32F', RES, RES), ctrl = G.tex('RGBA8', RES, RES), normal = G.tex('RG16F', RES, RES);
-  G.pass('gen_height_final', [height, ctrl], { src: b, path: pathTex, pads }, { n: ['1ui', n], nPads: ['1ui', 1] });
+  G.pass('gen_height_final', [height, ctrl], { src: b, path: pathTex, pads: padTex }, { n: ['1ui', n], nPads: ['1ui', np] });
   G.pass('gen_normals', normal, { h: height });
   const h = read(G, height);
-  for (const x of [a, b, pathTex, pads]) G.free(x);
+  for (const x of [a, b, pathTex, padTex]) G.free(x);
   return { h, path, height, normal, ctrl };
 }

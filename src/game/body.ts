@@ -195,7 +195,7 @@ export function buildBody(): MeshData {
   hat.tube(rim, new Array(57).fill(0.0065), 6, { color: [0.7, 0.6, 0.45], mat: MAT.STRAW });
   hat.tube([add(hc, [0, 0.17, -0.017]), add(hc, [0, 0.19, -0.019])], [0.012, 0.005], 8, { color: [0.5, 0.1, 0.05], mat: MAT.CLOTH });
   for (const s of [-1, 1]) hat.tube([[s * 0.105, 1.70, 0.0], [s * 0.084, 1.60, 0.025], [s * 0.05, 1.535, 0.055], [0, 1.512, 0.068]], [0.004, 0.004, 0.004, 0.004], 5, { color: [0.45, 0.04, 0.03], mat: MAT.CLOTH });
-  m.rigid(hat, B.head);
+  const hatAt = m.i.length; m.rigid(hat, B.head); const swordsAt = m.i.length;
   // katana and wakizashi worn at the left hip, edge up
   for (const [length, off, roll] of [[0.72, [0.185, 1.045, 0.10], 0], [0.44, [0.170, 1.075, 0.125], 0.10]] as const) {
     const k = new Mesh(), d = norm([0.17 + roll, -0.60, -0.78]), x = norm(cross(d, UP)), y = cross(x, d), pts: Vec3[] = [], rr: number[] = [], brass: Vec3 = [0.34, 0.25, 0.11];
@@ -207,7 +207,7 @@ export function buildBody(): MeshData {
     k.tube(hp, hr, 10, { color: [0.10, 0.085, 0.10], mat: MAT.CLOTH }); k.tube([hp[28], mad(hp[28], d, -0.014)], [0.0185, 0.012], 10, { color: brass, mat: MAT.WOOD | METAL });
     m.rigid(k, B.pelvis);
   }
-  return m.build();
+  return { ...m.build(), hat: hatAt, swords: swordsAt };
 }
 
 /** Builds the body in a worker (js/body-worker.js, next to this bundle), or here if workers are not available */

@@ -5,7 +5,7 @@
 for t in webkit-run image-diff sheet; do [ -x tools/bin/$t ] || { mkdir -p tools/bin; swiftc -O tools/$t.swift -o tools/bin/$t; }; done
 out=${1:?usage: tools/scenes.sh <folder>}; mkdir -p "$out"; n=0
 while read -r q; do
-  n=$((n + 1)); tools/bin/webkit-run "http://127.0.0.1:8765/test.html?$q" "$out/$n.png" 150 1280 720 | grep -v "IOS\|DONE" | sed "s/^/$n: /" | cut -c1-160
+  n=$((n + 1)); tools/bin/webkit-run "http://127.0.0.1:8765/test.html?$q" "$out/$n.png" 600 1280 720 | grep -v "IOS\|DONE" | sed "s/^/$n: /" | cut -c1-160
 done <<'LIST'
 cam=3,2,150,0,-3&frames=40
 cam=3,2,150,0,-3&frames=40&light&scale=0.6&size=1200x675

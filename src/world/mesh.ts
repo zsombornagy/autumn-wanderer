@@ -6,7 +6,7 @@ export const MAT = { SOIL: 0, PATH: 1, ROCK: 2, SNOW: 3, PEBBLE: 4, BARK: 5, WOO
 export const TRIPLANAR = 0x100, MOSSY = 0x200, EMISSIVE = 0x400, METAL = 0x800, SKIN = 0x1000, LATTICE = 0x2000;
 
 /** 40-byte vertices (48 when skinned), as the shaders read them */
-export interface MeshData { vertices: Float32Array; indices: Uint32Array; radius: number }
+export interface MeshData { vertices: Float32Array; indices: Uint32Array; radius: number; /** the body: where the hat's and the swords' indices begin */ hat?: number; swords?: number }
 
 export const ID: Readonly<Quat> = [0, 0, 0, 1];
 /** Colour and ambient occlusion in 8 bits each */

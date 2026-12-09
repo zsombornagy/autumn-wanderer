@@ -13,6 +13,7 @@ vec2 rainRipple(vec2 xz, float t, float amount) {
 // Puts rain and snow on any g-buffer surface. N: shading normal, G: geometric normal, porous: how much water darkens it, cover: local snow multiplier
 void weatherSurface(inout vec3 alb, inout float rough, inout vec3 N, inout float transl, vec3 wp, vec3 G, float porous, float cover, sampler2D noise) {
     float sc = u.weather.z * cover, wet = u.weather.w; if (sc < 0.004 && wet < 0.004) return; float k = 0.0;
+    if (u.counts.w > 0u) { float in_ = shelter(wp).x; sc *= 1.0 - in_; wet *= 1.0 - in_; }               // dry under a roof
     if (sc > 0.004) {
         float n = texture(noise, wp.xz / 2.9 + wp.y * 0.11).x * 0.6 + texture(noise, wp.xz / 0.62 + wp.y * 0.3).w * 0.4; float up = G.y * 0.72 + N.y * 0.28; float lo = mix(1.12, 0.22, sqrt(saturate(sc)));
         k = smoothstep(lo, lo + 0.20, up + (n - 0.5) * 0.55); float sp = texture(noise, wp.xz / 0.19).w;
@@ -46,6 +47,7 @@ PrecOut precip_vs() {
     vec3 w = h.xyz * box + off; if (snow) w += vec3(sin(t * (0.7 + h2.x) + h.x * 50.0), 0.35 * sin(t * 1.3 + h.y * 40.0), cos(t * (0.6 + h2.y) + h.z * 45.0)) * (0.25 + 0.45 * h2.z);
     vec3 c = u.camPos.xyz + u.camFwd.xyz * S * 0.42; w = c + (fract((w - c) / box + 0.5) - 0.5) * box;
     vec4 cp = u.viewProjNJ * vec4(w, 1); float z = cp.w; PrecOut o; o.uv = q; o.z = z; o.soft = float(snow ? 1 : 0); o.col = vec4(0); o.pos = vec4(0, 0, -1, 1); if (z < 0.35 || h2.w > amount) return o;
+    if (u.counts.w > 0u && shelter(w).x > 0.5) return o;                  // no rain indoors
     vec3 V = normalize(w - u.camPos.xyz); float px = 2.0 * length(u.camUp.xyz) * u.outSize.w * z; float a; vec3 ax, ay;
     if (snow) { float r = 0.0060 + 0.0080 * h2.x * h2.x; float blur = 0.010 * saturate(1.6 - z) * 1.2; float R = max(r + blur, px * 1.15); a = min(1.0, r / R * 1.25) * 0.95; ax = normalize(u.camRight.xyz) * R; ay = normalize(u.camUp.xyz) * R; }
     else { vec3 v = normalize(vec3(u.wind.x * u.weather2.z * 0.85, -9.5, u.wind.y * u.weather2.z * 0.85)); float len = 0.09 + 0.10 * h2.x + 0.004 * z; float r = 0.0009 + 0.0009 * h2.y * h2.y, R = max(r, px * 0.60); a = min(1.0, r / R) * 0.55; ay = v * len; ax = normalize(cross(v, V)) * R; }

@@ -136,10 +136,10 @@ void main() {
     float flat_ = 1.0 - smoothstep(pw * 0.8, pw * 0.8 + 11.0, best);
     h = mix(h, ph, flat_ * flat_ * (3.0 - 2.0 * flat_));
     float kill = 0.0;
-    for (uint i = 0u; i < U_nPads; i++) {          // building pads: xz, radius, height
-        float d = length(p - texelFetch(U_pads, ivec2(int(i), 0), 0).xy);
-        h = mix(h, texelFetch(U_pads, ivec2(int(i), 0), 0).w, 1.0 - smoothstep(texelFetch(U_pads, ivec2(int(i), 0), 0).z, texelFetch(U_pads, ivec2(int(i), 0), 0).z * 1.5 + 3.0, d));
-        kill = max(kill, 1.0 - smoothstep(texelFetch(U_pads, ivec2(int(i), 0), 0).z * 0.9, texelFetch(U_pads, ivec2(int(i), 0), 0).z * 1.1, d));
+    for (uint i = 0u; i < U_nPads; i++) {          // building pads, two texels each: xz, radius, height; the radius cleared of grass
+        vec4 pad = texelFetch(U_pads, ivec2(int(i) * 2, 0), 0); float clear = texelFetch(U_pads, ivec2(int(i) * 2 + 1, 0), 0).x, d = length(p - pad.xy);
+        h = mix(h, pad.w, 1.0 - smoothstep(pad.z, pad.z * 1.5 + 3.0, d));
+        if (clear > 0.0) kill = max(kill, 1.0 - smoothstep(clear * 0.9, clear * 1.1, d));
     }
     float edge = tfbm(p / 3.0, vec2(4096), 3, 7.0) * 1.3;
     float pm = 1.0 - smoothstep(pw * 0.55, pw * 1.25, best + edge);

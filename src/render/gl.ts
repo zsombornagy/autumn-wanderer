@@ -249,5 +249,6 @@ export class Block {
   }
   set(m: string, v: Nums, index = 0) { this.f.set(v as ArrayLike<number>, this.at[m] + index * v.length); }
   setU(m: string, v: Nums) { this.u.set(v, this.at[m]); }
-  upload() { const g = this.gpu.g; g.bindBuffer(g.UNIFORM_BUFFER, this.b); g.bufferSubData(g.UNIFORM_BUFFER, 0, this.f); g.bindBufferBase(g.UNIFORM_BUFFER, this.unit, this.b); }
+  upload() { const g = this.gpu.g; g.bindBuffer(g.UNIFORM_BUFFER, this.b); g.bufferSubData(g.UNIFORM_BUFFER, 0, this.f); this.bind(); }
+  bind() { this.gpu.g.bindBufferBase(this.gpu.g.UNIFORM_BUFFER, this.unit, this.b); }
 }

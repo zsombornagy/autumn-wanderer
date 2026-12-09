@@ -59,7 +59,7 @@ export function makeTorii(fourLegged: boolean) {
 }
 
 /** A hipped roof with upturned corners, tiles on top and rafters under the eaves */
-function roof(m: Mesh, y: number, eave: number, top: number, rise: number, lift: number) {
+export function roof(m: Mesh, y: number, eave: number, top: number, rise: number, lift: number) {
   const NU = 28, NV = 10;
   const P = (s: number, u: number, v: number, dy: number): Vec3 => {
     const w = lerp(eave, top, v) + 0.5 * lift * Math.pow(Math.abs(u), 5) * (1 - v) * (1 - v), yy = y + rise * (0.45 * v + 0.55 * v * v) + lift * Math.pow(Math.abs(u), 3.2) * Math.pow(1 - v, 2) + dy;

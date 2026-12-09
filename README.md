@@ -45,6 +45,8 @@ TypeScript drives WebGL 2 directly. There are no libraries at run time: TypeScri
 - 4 × 4 km heightfield built on the GPU: ridged noise, slope-aligned erosion gullies, a lake basin and a path carved along a spline
 - Twelve procedural PBR materials (rock, bark, roof tile, cloth, straw and others) with height-aware blending
 - Recursive branching trees, a five-storey pagoda, torii gates, stone lanterns and rocks, all built from code
+- A settled valley: thatched farmhouses and a shrine hall you can walk into (dry inside when it rains, lit by a hearth and lamps), wayside shrines, rows of stone jizō, burnt temple ruins, ruined gateways and raked dry gardens, placed on flat ground along the path and out in the hills
+- People walking the path, each in their own clothes, slowing for others and stopping at shrines to bow
 - CDLOD terrain, three detail levels per tree, and impostors baked at start-up for about 22,000 trees
 
 **Character**
@@ -113,9 +115,11 @@ src/quality.ts        everything that differs on phones
 src/kit.ts            what the test pages use
 src/math.ts           vectors, matrices, quaternions, noise
 src/game/             game.ts (controls, camera rig, tour, loading), hero.ts cape.ts (animation, cloth), environment.ts (clock, weather, lightning),
+                      people.ts (the people walking the path),
                       body.ts body-worker.ts (the character's mesh, from distance fields)
 src/world/            world.ts (generation in order, ground, collision, textures), terrain.ts (heights, path), placement.ts (where everything goes),
-                      nature.ts (trees, shrubs, rocks), buildings.ts (pagoda, gates, lanterns, steps, pier), mesh.ts (boxes, lathes, tubes),
+                      nature.ts (trees, shrubs, rocks), buildings.ts (pagoda, gates, lanterns, steps, pier), village.ts (houses, hall, shrines,
+                      ruins, gardens, and where they stand), mesh.ts (boxes, lathes, tubes),
                       simplify.ts (cheaper meshes)
 src/shaders/          the GLSL: common, worldgen, atmosphere, weather, terrain, grass, meshes, trees, lighting, water, post
 src/render/           renderer.ts (the frame, in order) and its parts: frame, sky, fog, shadows, terrain, scenery (trees, rocks, props, impostors),

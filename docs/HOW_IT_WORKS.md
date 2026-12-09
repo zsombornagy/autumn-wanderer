@@ -70,6 +70,12 @@ Nothing is downloaded but the code (under 1 MB). Building the world takes about 
 
 **Buildings and placement.** Pagoda, torii gates, lanterns, steps and pier are assembled from bevelled boxes, lathes and tubes. About 22,000 trees and 4,300 rocks are placed by rules: conifers high up, ginkgo and maple groves low down, nothing on the path, and a clear opening view.
 
+**The village** (`village.ts`). Farmhouses, a shrine hall, wayside shrines, jizō, temple ruins, gateways and dry gardens are each a *plan*: one mesh, drawn instanced like the other props, plus what the game needs to know in the building's own frame. That is walls to bump into (boxes with a height range, so the wanderer walks under eaves and steps over a fallen beam), floors to stand on (the tops of boxes, so steps and raised floors just work), rooms, lamps and rocks. Sites are chosen right after the path is laid and before the terrain's final pass: a list says roughly where along the path each building is wanted, and a search nearby finds ground flat enough at the height the path will leave it. A few more ruins and shrines are scattered off the path in the hills. Each site becomes a pad that the final pass levels and clears of grass, and trees, shrubs, rocks and lanterns keep out of its yard.
+
+**Indoors.** The nearest eight rooms go to the shaders as boxes. Inside one, rain is not drawn, surfaces stay dry, and sky light fades from the open front towards the back wall, so a house is dim by day and lit by its hearth and paper lamp at night. The sun's shadows already come from the roof.
+
+**People** (`people.ts`). Fifteen people walk stretches of the path, most of them in the village. They use the same procedural walk as the wanderer (`hero.ts`) without the cape, the swords or footprints, and are drawn from the same skinned mesh, simplified, with or without the hat. Their clothes are uniforms of the garment shader, so each wears its own colours. They keep to their side of the path, slow down behind whoever is in front, turn back at the ends of their stretch, and sometimes stop at a shrine and bow. Far from the camera only their positions are kept up.
+
 ---
 
 ## 3. One frame, step by step
@@ -292,6 +298,8 @@ The pagoda is built side by side: each of the four sides draws its own beams, ba
 |---|---|
 | `src/world/world.ts`, `terrain.ts`, `placement.ts` | generation in order, ground, collision; heights and path; where everything goes |
 | `src/world/nature.ts`, `buildings.ts`, `mesh.ts` | trees, shrubs, rocks; pagoda, gates, lanterns, pier; procedural models |
+| `src/world/village.ts` | houses, the hall, shrines, ruins, gardens: meshes, walls, floors, rooms; choosing their sites |
+| `src/game/people.ts` | the people walking the path |
 | `src/game/environment.ts` | clock, weather, lightning, key light |
 | `src/game/body.ts`, `hero.ts`, `cape.ts` | the body from distance fields; movement and posing; cloth |
 | `src/game/game.ts`, `src/main.ts`, `src/touch.ts` | camera, controls and cinematic tour; page, menu, input |

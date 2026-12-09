@@ -10,6 +10,7 @@
 #define MAX_LIGHTS 16
 #define MAX_BONES 24
 #define MAX_STEPS 48
+#define MAX_ROOMS 8
 // the fog volume: its size depends on the device (src/quality.ts), the program that uses it defines it
 #ifndef FROXEL_W
 #define FROXEL_W 160
@@ -69,7 +70,7 @@ layout(std140) uniform FrameBlock {
     vec4 post;              // x focus distance, y dof strength, z fog density, w debug view
     vec4 lightPos[MAX_LIGHTS];   // w radius
     vec4 lightCol[MAX_LIGHTS];
-    uvec4 counts;           // x lights, y footprints, z lightning is the key light
+    uvec4 counts;           // x lights, y footprints, z lightning is the key light, w rooms
     vec4 skySun;            // the real sun direction (sunDir is the key light: sun, moon or lightning). w night 0..1
     vec4 moon;              // moon radiance above the atmosphere, w emissive scale
     vec4 weather;           // x rain, y snowfall, z snow on the ground, w wetness
@@ -80,6 +81,8 @@ layout(std140) uniform FrameBlock {
     vec4 flash;             // lightning: direction to the bolt, w brightness
     vec4 flashCol;
     vec4 steps[MAX_STEPS];  // footprints: xyz, w heading (negative scale marks the left foot)
+    vec4 roomA[MAX_ROOMS];  // the nearest rooms of buildings: centre, w yaw
+    vec4 roomB[MAX_ROOMS];  // half size, w open (the front, +z in the room's frame, is open)
 } u;
 // the wanderer's bones, this frame and the last
 layout(std140) uniform SkinBlock { mat4 bones[MAX_BONES]; mat4 prevBones[MAX_BONES]; } sk;
@@ -218,6 +221,17 @@ vec2 motionVec(vec4 cur, vec4 prev) {
     return (a - b) * vec2(0.5, -0.5);
 }
 float linDepth(float d) { return u.params.y / max(d, 1e-7); }
+// Inside a building: x how far inside a room p is (0 outside, 1 more than 15 cm in), y how much of the sky reaches it, through the open front
+vec2 shelter(vec3 p) {
+    vec2 r = vec2(0, 1);
+    for (uint i = 0u; i < u.counts.w; i++) {
+        vec3 d = p - u.roomA[i].xyz; float c = cos(u.roomA[i].w), s = sin(u.roomA[i].w); vec3 l = vec3(c * d.x - s * d.z, d.y, s * d.x + c * d.z), e = abs(l) - u.roomB[i].xyz;
+        float inside = 1.0 - smoothstep(-0.15, 0.1, max(e.x, max(e.y, e.z))); if (inside <= 0.0) continue;
+        float sky = mix(0.16, 1.0, exp(-(u.roomB[i].z - l.z) / (0.9 + 0.9 * u.roomB[i].z * u.roomB[i].w * 0.35)));
+        r = vec2(max(r.x, inside), min(r.y, mix(1.0, sky, inside)));
+    }
+    return r;
+}
 vec3 worldFromDepth(vec2 uv, float d) {
     vec4 p = u.invViewProj * vec4(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0, d, 1);
     return p.xyz / p.w;

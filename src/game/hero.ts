@@ -46,8 +46,10 @@ export class Hero {
   /** roll: time since it began (-1: none), and whether it still has to turn to the way the player steers */
   rollT = -1; rollTurn = false;
 
-  /** Put it in the world with teleport() once the ground exists */
-  constructor(readonly world: World, capeRate: number) { this.cape = new Cape(capeRate); this.pos = [0, 0, 0]; this.slopeY = 0; }
+  /** bowing, 0..1 (people at a shrine) */
+  pray = 0;
+  /** Put it in the world with teleport() once the ground exists. main: the wanderer, with a cape, swords and footprints; otherwise one of the people of the valley */
+  constructor(readonly world: World, capeRate: number, readonly main = true) { this.cape = new Cape(main ? capeRate : 30); this.pos = [0, 0, 0]; this.slopeY = 0; }
   teleport(x: number, z: number, heading: number) { this.pos = [x, this.world.ground(x, z), z]; this.slopeY = this.pos[1]; this.heading = this.lastHeading = heading; this.speed = 0; this.turn = 0; this.steps = []; this.fresh = true; this.prep = -1; this.flying = false; this.vy = 0; this.air = 0; this.crouch = 0; this.impact = 0; this.gliding = false; this.glide = 0; this.height = 0; this.rollT = -1; }
   jump() { if (!this.flying && this.prep < 0 && this.rollT < 0) this.prep = 0; }
   roll() { if (!this.flying && this.prep < 0 && this.rollT < 0) { this.rollT = 0; this.rollTurn = true; } }
@@ -81,12 +83,13 @@ export class Hero {
     if (!this.flying) { this.phase += v / stride(v, this.run) * dt; this.phase -= Math.floor(this.phase); }
     // slow layers: gaze, reaction to the weather
     let lk = 0; if (lookYaw !== null) { lk = wrapAngle(Math.PI - lookYaw - this.heading); lk = Math.abs(lk) > 2.2 ? 0 : clamp(lk, -0.75, 0.75); } this.gaze += (lk - this.gaze) * damp(3, dt);
-    const wx = env.now, wind = env.wind; this.hatHold += (sstep(1.8, 2.3, wx.wind) - this.hatHold) * damp(2.2, dt); this.bow += (Math.max(wx.rain * 0.16, wx.snow * 0.14) + sstep(1.6, 2.6, wx.wind) * 0.1 - this.bow) * damp(1.5, dt);
+    const wx = env.now, wind = env.wind; this.hatHold += (sstep(1.8, 2.3, wx.wind) - this.hatHold) * damp(2.2, dt); this.bow += (Math.max(wx.rain * 0.16, wx.snow * 0.14, this.pray * 0.45) + sstep(1.6, 2.6, wx.wind) * 0.1 - this.bow) * damp(1.5, dt);
     const c = Math.cos(this.heading), s = Math.sin(this.heading), wl: Vec3 = [wind[0] * c - wind[2] * s, 0, wind[0] * s + wind[2] * c], l = len(wl), gust = 1 + 0.35 * vnoise(this.time * 0.8, 3, 5);      // wind in the body frame
     this.side += (clamp((wl[0] - wl[0] / Math.max(l, 0.1) * 3.4 * Math.min(1, l / 3.4)) * 0.03, -0.16, 0.16) * gust - this.side) * damp(3, dt);
     const brace = clamp(-wl[2] * 0.013 * sstep(1.5, 2.4, wx.wind), -0.05, 0.14) * gust;
 
     this.skin.copyWithin(BONES * 16, 0, BONES * 16); this.#pose(v, brace); if (this.fresh) { this.skin.copyWithin(BONES * 16, 0, BONES * 16); this.fresh = false; }
+    if (!this.main) return;
     const P = (b: number, q: Vec3) => transform(this.skin, b * 16, q), cap = (a: Vec3, b: Vec3, r: number): Capsule => [...a, ...b, r], limb = (a: number, b: number, r: number) => cap(P(a, REST[a]), P(a, REST[b]), r);
     const caps = [cap(P(0, [0, 0.95, 0]), P(1, [0, 1.15, 0]), 0.178), cap(P(1, [0, 1.15, 0]), P(2, [0, 1.36, -0.01]), 0.17), cap(P(2, [-0.15, 1.402, -0.012]), P(2, [0.15, 1.402, -0.012]), 0.082),
       limb(4, 5, 0.168), limb(5, 6, 0.168), limb(7, 8, 0.168), limb(8, 9, 0.168), limb(10, 11, 0.102), limb(11, 12, 0.102), limb(13, 14, 0.102), limb(14, 15, 0.102),
@@ -160,7 +163,7 @@ export class Hero {
     const r = this.rollT < 0 ? 1 : this.rollT / ROLL, curl = sstep(0, 0.22, r) * (1 - sstep(0.7, 1, r)), spin = TAU * sstep(0.1, 0.84, r);
     if (curl > 0.001) for (const [f, s] of [[fL, 1], [fR, -1]] as const) { f.p = mix3(f.p, [s * 0.11, 0.14, 0.16], curl); f.pitch = lerp(f.pitch, 0.7, curl); f.planted *= 1 - curl; }
     [fL, fR].forEach((f, i) => {
-      const pl = f.planted > 0.5 && amp > 0.4; if (pl && !this.planted[i]) { this.steps.push([...add(pos, qrot(qH, [f.p[0], f.p[1], f.p[2] - 0.02])), this.heading]); if (this.steps.length > MAX_STEPS) this.steps.shift(); } this.planted[i] = pl;
+      const pl = f.planted > 0.5 && amp > 0.4 && this.main; if (pl && !this.planted[i]) { this.steps.push([...add(pos, qrot(qH, [f.p[0], f.p[1], f.p[2] - 0.02])), this.heading]); if (this.steps.length > MAX_STEPS) this.steps.shift(); } this.planted[i] = pl;
     });
     // pelvis: vaults over the planted leg when walking, drops into it when running
     const mid = (phase - duty * 0.5) * 2 * TAU, bobW = 0.021 * cos(mid) - 0.034, bobR = -0.05 * cos(mid) - 0.08, side1 = cos((phase - duty * 0.5) * TAU);
@@ -196,7 +199,7 @@ export class Hero {
         if (k < 0.001) return;
         const [j, e] = ik(P[u], mix3(P[u + 2], target, k), len(off(u + 1, u)), len(off(u + 2, u + 1)), mix3(sub(P[u + 1], P[u]), pole, k)); P[u + 1] = j; P[u + 2] = e; Q[u] = aim(u, u + 1, P[u], j); Q[u + 1] = aim(u + 1, u + 2, j, e); Q[u + 2] = slerp(Q[u + 2], hand, k);
       };
-      if (s > 0) reach(add(P[0], qrot(qP, sub([0.205, 1.135, 0.085], REST[0]))), qmul(qP, fromTo(down, norm([-0.22, -0.62, 0.62]))), qrot(qC, [0.3, -0.75, -0.6]), sstep(0.75, 0.15, run) * 0.96 * (1 - air) * (1 - crouch * 0.6) * (1 - glide) * (1 - curl));
+      if (s > 0 && this.main) reach(add(P[0], qrot(qP, sub([0.205, 1.135, 0.085], REST[0]))), qmul(qP, fromTo(down, norm([-0.22, -0.62, 0.62]))), qrot(qC, [0.3, -0.75, -0.6]), sstep(0.75, 0.15, run) * 0.96 * (1 - air) * (1 - crouch * 0.6) * (1 - glide) * (1 - curl));
       else reach(add(P[3], qrot(qN, sub([-0.205, 1.605, 0.185], REST[3]))), qmul(qN, fromTo(down, norm([0.1, 0.8, 0.4]))), qrot(qC, [-0.75, -0.75, 0.35]), this.hatHold * (1 - 0.75 * run) * (1 - glide) * (1 - curl));
     }
     // gliding tips the whole body forward about the chest, and banks it into turns; a roll turns it over about the middle of the ball.
