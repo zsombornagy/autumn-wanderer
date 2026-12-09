@@ -153,20 +153,16 @@ GBuf terrain_fs(TerrOut in_) {
         s.alb = mix(s.alb, r.alb, k); s.rough = mix(s.rough, r.rough, k); s.ao = mix(s.ao, r.ao, k); transl *= 1.0 - k;
         nrm = normalize(mix(nrm, normalize(N + rn * (1.1 + 1.3 * bl)), k));
     }
-    // snow
+    // snow on the peaks
     N = normalize(N); vec3 Nb = normalize(normalAt(U_Nt, xz + vec2(9, 0)) + normalAt(U_Nt, xz - vec2(9, 0)) + normalAt(U_Nt, xz + vec2(0, 9)) + normalAt(U_Nt, xz - vec2(0, 9)) + N);
     float sn = smoothstep(255.0, 375.0, p.y + (n1 - 0.5) * 110.0 + (n3 - .5) * 120.0) * smoothstep(0.52, 0.70, Nb.y * .75 + N.y * .25 + (n2 - .5) * .14);
     if (sn > 0.002) { s.alb = mix(s.alb, vec3(.78, .82, .88), sn); s.rough = mix(s.rough, 0.6, sn); nrm = normalize(mix(nrm, N, sn * 0.75)); transl *= 1.0 - sn; s.ao = mix(s.ao, 1.0, sn * .7); }
     // wet band at the waterline
     float wet = smoothstep(0.42, 0.02, p.y + (n2 - .5) * .16); s.alb *= mix(1.0, 0.45, wet); s.rough = mix(s.rough, 0.18, wet * 0.9);
-    float cover = (1.0 - 0.45 * tr.x) * (1.0 - 0.75 * forest) * smoothstep(0.05, 0.5, p.y); weatherSurface(s.alb, s.rough, nrm, transl, p, N, 1.0 - 0.6 * rk, cover, U_noise);
+    weatherSurface(s.alb, s.rough, p, N, 1.0 - 0.6 * rk);
     // puddles collect in the flat, worn parts
     if (u.weather.w > 0.05 && dist < 260.0) { float pn = texture(U_noise, xz / 6.1 + .2).x * .62 + texture(U_noise, xz / 2.2).w * .38 + 0.10 * ctrl.x - 0.35 * gm - s.h * 0.10; float pud = smoothstep(0.66 - 0.15 * u.weather.w, 0.70 - 0.15 * u.weather.w, pn) * smoothstep(0.972, 0.992, N.y) * (1.0 - u.weather.z) * smoothstep(0.1, 0.6, u.weather.w);
         if (pud > 0.0) { vec2 rg = rainRipple(xz, u.camPos.w, u.weather.x) * smoothstep(22.0, 6.0, dist) * u.weather.x; s.alb = mix(s.alb, s.alb * .42, pud); s.rough = mix(s.rough, 0.05, pud); nrm = normalize(mix(nrm, normalize(vec3(-rg.x, 1, -rg.y)), pud)); transl *= 1.0 - pud; s.ao = mix(s.ao, 1.0, pud); } }
-    // footprints pressed into the snow
-    if (u.weather.z > 0.12 && distance(xz, u.player.xz) < 24.0) { float dent = 0.0; vec2 dg = vec2(0);
-        for (uint i = 0u; i < u.counts.y; i++) { vec2 d = xz - u.steps[i].xz; if (dot(d, d) > 0.09) continue; float a = u.steps[i].w, c = cos(a), sn2 = sin(a); vec2 q = vec2(d.x * c - d.y * sn2, d.x * sn2 + d.y * c) / vec2(0.062, 0.145); float r = length(q); float k = smoothstep(1.25, 0.8, r); dent = max(dent, k); dg += (d / 0.12) * smoothstep(.65, 1.0, r) * smoothstep(1.45, 1.05, r); }
-        float k = smoothstep(.12, .5, u.weather.z) * step(0.3, s.alb.b); s.alb *= 1.0 - 0.42 * dent * k; s.ao *= 1.0 - 0.35 * dent * k; nrm = normalize(nrm + vec3(dg.x, 0, dg.y) * 0.9 * k); }
     GBuf o; o.albedo = vec4(sqrt(saturate(s.alb)), s.ao * (1.0 - 0.35 * under) * (1.0 - 0.35 * tr.x)); o.normal = octEnc(nrm); o.mat = vec4(s.rough, transl, 0, 0.5); o.motion = motionVec(in_.cur, in_.prev); return o;
 }
 void main() { writeGBuf(terrain_fs(receiveTerrOut())); }

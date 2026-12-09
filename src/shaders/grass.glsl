@@ -1,6 +1,6 @@
 // ================================================================ GPU-driven grass
 // Places the plants of one tile of ground, once: one vertex per cell, written out by transform feedback (src/render/grass.ts keeps those with height).
-// grid: xy first cell, z spacing, w kind (0 grass, 1 pampas, 2 spider lily). Snow is applied when drawing: a grass blade carries the snow
+// grid: xy first cell, z spacing, w kind (0 grass, 1 pampas, 2 spider lily). 
 // cover that buries it in the fraction of its kind
 #pragma vertex grass_place
 uniform vec4 U_grid;
@@ -71,11 +71,11 @@ uniform sampler2D U_Nt;  // sLin
 GrassOut grass_vs() {
     uint vid = uint(gl_VertexID);
     uint iid = uint(gl_InstanceID);
-    // fades at the ends of the ring; snow buries most grass blades and shortens the rest
-    vec4 bb = a1; float snow = u.weather.z, dc = distance(a0.xz, u.camPos.xz), fd = 1.0 - smoothstep(U_range.y - U_range.w, U_range.y, dc);
+    // fades at the ends of the ring
+    vec4 bb = a1; float dc = distance(a0.xz, u.camPos.xz), fd = 1.0 - smoothstep(U_range.y - U_range.w, U_range.y, dc);
     if (U_range.x > 0.0) fd *= smoothstep(U_range.x, U_range.x + U_range.z, dc);
     int kind = int(floor(bb.w));
-    if (kind == 0) fd *= bb.w / 0.499 > 1.0 - 0.82 * snow ? 0.0 : 1.0 - 0.42 * snow; else if (kind == 2) fd *= 1.0 - 0.8 * snow;
+    if (kind == 0 && bb.w / 0.499 > 1.0) fd = 0.0;
     bb.x *= fd; bb.y *= U_wide; GrassOut o;
     if (bb.x < 0.02) { o.pos = vec4(0, 0, -2, 1); return o; }
     float h = bb.x; vec3 root = a0.xyz;
@@ -109,8 +109,8 @@ GrassOut grass_vs() {
     GrassLook gl = grassLook(root.xz, U_noise);
     float v = 0.72 + 0.56 * bb.z;
     o.col = mix(gl.root, gl.tip * v, pow(t, 0.85)); o.col = mix(o.col, o.col * vec3(1.25, .95, .6), step(0.86, fract(bb.z * 13.7)));
-    float sk = u.weather.z * 0.8 * smoothstep(-0.1, 0.8, t) * (0.72 + 0.28 * fract(bb.z * 5.1)); o.col = mix(o.col, vec3(.78, .83, .90), sk); o.col *= 1.0 - 0.28 * u.weather.w * (1.0 - sk);
-    o.ao = mix(0.22, 1.0, smoothstep(0.0, 0.85, t)); o.ao = mix(o.ao, 0.45 + .55 * t, saturate(dist / 120.0)); o.ao = mix(o.ao, 1.0, 0.7 * u.weather.z); o.transl = 0.75 * t + .1;
+    o.col *= 1.0 - 0.28 * u.weather.w;
+    o.ao = mix(0.22, 1.0, smoothstep(0.0, 0.85, t)); o.ao = mix(o.ao, 0.45 + .55 * t, saturate(dist / 120.0)); o.transl = 0.75 * t + .1;
     o.uv = vec2(s, t); o.kind = float(kind); o.hash = bb.z;
     o.pos = u.viewProj * vec4(p0, 1); o.cur = u.viewProjNJ * vec4(p0, 1); o.prev = u.prevViewProjNJ * vec4(p1, 1); return o;
 }
@@ -143,7 +143,7 @@ GBuf plume_fs(GrassOut in_) {
             if (abs(x) < 0.07 && q.y < -.15) col = vec3(.10, .16, .04);
         } else { if (abs(x) > .05) discard; col = vec3(.085, .14, .035); }
     }
-    col = mix(col, vec3(.80, .84, .90), u.weather.z * smoothstep(.5, 1.0, t) * .7); col *= 1.0 - .25 * u.weather.w;
+    col *= 1.0 - .25 * u.weather.w;
     GBuf o; o.albedo = vec4(sqrt(saturate(col)), mix(0.35, 1.0, t)); o.normal = octEnc(normalize(in_.n)); o.mat = vec4(0.75, tr, 0, 0.25); o.motion = motionVec(in_.cur, in_.prev); return o;
 }
 void main() { writeGBuf(plume_fs(receiveGrassOut())); }

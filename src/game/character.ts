@@ -67,7 +67,7 @@ export class Character {
     if (!this.flying) { this.phase += v / stride(v, this.run) * dt; this.phase -= Math.floor(this.phase); }
     // slow layers: gaze, reaction to the weather
     let lk = 0; if (lookYaw !== null) { lk = wrapAngle(Math.PI - lookYaw - this.heading); lk = Math.abs(lk) > 2.2 ? 0 : clamp(lk, -0.75, 0.75); } this.gaze += (lk - this.gaze) * damp(3, dt);
-    const wx = env.now, wind = env.wind; this.hatHold += (sstep(1.8, 2.3, wx.wind) - this.hatHold) * damp(2.2, dt); this.bow += (Math.max(wx.rain * 0.16, wx.snow * 0.14, this.pray * 0.45) + sstep(1.6, 2.6, wx.wind) * 0.1 - this.bow) * damp(1.5, dt);
+    const wx = env.now, wind = env.wind; this.hatHold += (sstep(1.8, 2.3, wx.wind) - this.hatHold) * damp(2.2, dt); this.bow += (Math.max(wx.rain * 0.16, this.pray * 0.45) + sstep(1.6, 2.6, wx.wind) * 0.1 - this.bow) * damp(1.5, dt);
     const c = Math.cos(this.heading), s = Math.sin(this.heading), wl: Vec3 = [wind[0] * c - wind[2] * s, 0, wind[0] * s + wind[2] * c], l = len(wl), gust = 1 + 0.35 * vnoise(this.time * 0.8, 3, 5);      // wind in the body frame
     this.side += (clamp((wl[0] - wl[0] / Math.max(l, 0.1) * 3.4 * Math.min(1, l / 3.4)) * 0.03, -0.16, 0.16) * gust - this.side) * damp(3, dt);
     const brace = clamp(-wl[2] * 0.013 * sstep(1.5, 2.4, wx.wind), -0.05, 0.14) * gust;

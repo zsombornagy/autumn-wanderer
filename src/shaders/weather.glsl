@@ -10,21 +10,16 @@ vec2 rainRipple(vec2 xz, float t, float amount) {
     }
     return g * 0.55;
 }
-// Puts rain and snow on any g-buffer surface. N: shading normal, G: geometric normal, porous: how much water darkens it, cover: local snow multiplier
-void weatherSurface(inout vec3 alb, inout float rough, inout vec3 N, inout float transl, vec3 wp, vec3 G, float porous, float cover, sampler2D noise) {
-    float sc = u.weather.z * cover, wet = u.weather.w; if (sc < 0.004 && wet < 0.004) return; float k = 0.0;
-    if (u.counts.w > 0u) { float in_ = shelter(wp).x; sc *= 1.0 - in_; wet *= 1.0 - in_; }               // dry under a roof
-    if (sc > 0.004) {
-        float n = texture(noise, wp.xz / 2.9 + wp.y * 0.11).x * 0.6 + texture(noise, wp.xz / 0.62 + wp.y * 0.3).w * 0.4; float up = G.y * 0.72 + N.y * 0.28; float lo = mix(1.12, 0.22, sqrt(saturate(sc)));
-        k = smoothstep(lo, lo + 0.20, up + (n - 0.5) * 0.55); float sp = texture(noise, wp.xz / 0.19).w;
-        alb = mix(alb, vec3(.80, .85, .92) * (0.92 + 0.10 * n), k); rough = mix(rough, 0.55 - 0.2 * smoothstep(.62, .8, sp), k); N = normalize(mix(N, normalize(G + vec3(0, .25, 0) + vec3(n - .5, 0, sp - .5) * 0.10), k * 0.85)); transl = mix(transl, 0.12, k);
-    }
-    float w = wet * (1.0 - k); alb *= mix(1.0, 0.58, w * porous); rough = mix(rough, max(rough * 0.42, 0.12 + 0.10 * porous), w * saturate(0.55 + 0.55 * G.y) * 0.9);
+// Wets any g-buffer surface in the rain, except under a roof. G: geometric normal, porous: how much water darkens it
+void weatherSurface(inout vec3 alb, inout float rough, vec3 wp, vec3 G, float porous) {
+    float wet = u.weather.w; if (wet < 0.004) return;
+    if (u.counts.w > 0u) { float in_ = shelter(wp).x; wet *= 1.0 - in_; }               // dry under a roof
+    float w = wet; alb *= mix(1.0, 0.58, w * porous); rough = mix(rough, max(rough * 0.42, 0.12 + 0.10 * porous), w * saturate(0.55 + 0.55 * G.y) * 0.9);
 }
 
-// ================================================================ falling rain and snow (stateless particles wrapped around the camera)
+// ================================================================ falling rain (stateless particles wrapped around the camera)
 struct PrecOut { vec4 pos; vec2 uv; vec4 col; float z; float soft; };
-// p: x count split, y kind 0 rain 1 snow
+// p: x count split
 // PrecOut: from the vertex to the fragment shader
 VARYING vec2 PrecOut_uv;
 VARYING vec4 PrecOut_col;
@@ -42,19 +37,18 @@ PrecOut precip_vs() {
     uint vid = uint(gl_VertexID);
     uint iid = uint(gl_InstanceID);
     const vec2 q6[6] = vec2[6]( vec2(-1, -1), vec2(1, -1), vec2(1, 1), vec2(-1, -1), vec2(1, 1), vec2(-1, 1) ); vec2 q = q6[vid];
-    vec4 h = hashCell(ivec2(iid, 21), 601u), h2 = hashCell(ivec2(iid, 22), 602u); bool snow = U_p.y > 0.5; float t = u.camPos.w;
-    float S = float(iid) < U_p.x ? 20.0 : 60.0; vec3 box = vec3(S, S * 0.5, S); vec3 off = snow ? u.snowOff.xyz : u.rainOff.xyz; float amount = snow ? u.weather.y : u.weather.x;
-    vec3 w = h.xyz * box + off; if (snow) w += vec3(sin(t * (0.7 + h2.x) + h.x * 50.0), 0.35 * sin(t * 1.3 + h.y * 40.0), cos(t * (0.6 + h2.y) + h.z * 45.0)) * (0.25 + 0.45 * h2.z);
+    vec4 h = hashCell(ivec2(iid, 21), 601u), h2 = hashCell(ivec2(iid, 22), 602u);
+    float S = float(iid) < U_p.x ? 20.0 : 60.0; vec3 box = vec3(S, S * 0.5, S); vec3 off = u.rainOff.xyz; float amount = u.weather.x;
+    vec3 w = h.xyz * box + off;
     vec3 c = u.camPos.xyz + u.camFwd.xyz * S * 0.42; w = c + (fract((w - c) / box + 0.5) - 0.5) * box;
-    vec4 cp = u.viewProjNJ * vec4(w, 1); float z = cp.w; PrecOut o; o.uv = q; o.z = z; o.soft = float(snow ? 1 : 0); o.col = vec4(0); o.pos = vec4(0, 0, -1, 1); if (z < 0.35 || h2.w > amount) return o;
+    vec4 cp = u.viewProjNJ * vec4(w, 1); float z = cp.w; PrecOut o; o.uv = q; o.z = z; o.soft = 0.0; o.col = vec4(0); o.pos = vec4(0, 0, -1, 1); if (z < 0.35 || h2.w > amount) return o;
     if (u.counts.w > 0u && shelter(w).x > 0.5) return o;                  // no rain indoors
     vec3 V = normalize(w - u.camPos.xyz); float px = 2.0 * length(u.camUp.xyz) * u.outSize.w * z; float a; vec3 ax, ay;
-    if (snow) { float r = 0.0060 + 0.0080 * h2.x * h2.x; float blur = 0.010 * saturate(1.6 - z) * 1.2; float R = max(r + blur, px * 1.15); a = min(1.0, r / R * 1.25) * 0.95; ax = normalize(u.camRight.xyz) * R; ay = normalize(u.camUp.xyz) * R; }
-    else { vec3 v = normalize(vec3(u.wind.x * u.weather2.z * 0.85, -9.5, u.wind.y * u.weather2.z * 0.85)); float len = 0.09 + 0.10 * h2.x + 0.004 * z; float r = 0.0009 + 0.0009 * h2.y * h2.y, R = max(r, px * 0.60); a = min(1.0, r / R) * 0.55; ay = v * len; ax = normalize(cross(v, V)) * R; }
+    { vec3 v = normalize(vec3(u.wind.x * u.weather2.z * 0.85, -9.5, u.wind.y * u.weather2.z * 0.85)); float len = 0.09 + 0.10 * h2.x + 0.004 * z; float r = 0.0009 + 0.0009 * h2.y * h2.y, R = max(r, px * 0.60); a = min(1.0, r / R) * 0.55; ay = v * len; ax = normalize(cross(v, V)) * R; }
     w += ax * q.x + ay * q.y; o.pos = u.viewProjNJ * vec4(w, 1);
     a *= smoothstep(0.35, 0.9, z) * smoothstep(S * 0.95, S * 0.6, z) * (S > 30.0 ? smoothstep(6.0, 11.0, z) : 1.0);
-    vec3 amb = shIrradiance(U_sh, vec3(0, 1, 0)) / PI, hz = shIrradiance(U_sh, -V) / PI; float fwd = hg(dot(V, u.sunDir.xyz), snow ? 0.45 : 0.75); vec3 c3 = snow ? (amb * 0.9 + hz * 0.6) * 1.25 + u.sunColor.rgb * (fwd + 0.05) * 0.5 : (amb * 0.8 + hz * 0.4) * 1.25 + u.sunColor.rgb * fwd * 1.1;
-    c3 += u.flashCol.rgb * 0.16; for (uint i = 0u; i < u.counts.x; i++) { vec3 l = u.lightPos[i].xyz - w; float d2 = dot(l, l), r = u.lightPos[i].w; if (d2 < r * r) c3 += u.lightCol[i].rgb * sq(saturate(1.0 - d2 / (r * r))) / (d2 + 0.3) * (snow ? 0.22 : 0.16); }
+    vec3 amb = shIrradiance(U_sh, vec3(0, 1, 0)) / PI, hz = shIrradiance(U_sh, -V) / PI; float fwd = hg(dot(V, u.sunDir.xyz), 0.75); vec3 c3 = (amb * 0.8 + hz * 0.4) * 1.25 + u.sunColor.rgb * fwd * 1.1;
+    c3 += u.flashCol.rgb * 0.16; for (uint i = 0u; i < u.counts.x; i++) { vec3 l = u.lightPos[i].xyz - w; float d2 = dot(l, l), r = u.lightPos[i].w; if (d2 < r * r) c3 += u.lightCol[i].rgb * sq(saturate(1.0 - d2 / (r * r))) / (d2 + 0.3) * 0.16; }
     o.col = vec4(c3, a); return o;
 }
 void main() { sendPrecOut(precip_vs()); }
@@ -64,7 +58,7 @@ layout(location = 0) out vec4 color;
 uniform sampler2D U_D;  // sNear
 vec4 precip_fs(PrecOut in_) {
     float sd = linDepth(textureLod(U_D, in_.pos.xy * u.outSize.zw, 0.0).x); if (sd < in_.z) discard;
-    float f = in_.soft > 0.5 ? smoothstep(1.0, 0.25, length(in_.uv)) : (1.0 - in_.uv.x * in_.uv.x) * smoothstep(1.0, 0.2, abs(in_.uv.y)); float a = in_.col.a * f * saturate((sd - in_.z) * 4.0); return vec4(in_.col.rgb * a, a);
+    float f = (1.0 - in_.uv.x * in_.uv.x) * smoothstep(1.0, 0.2, abs(in_.uv.y)); float a = in_.col.a * f * saturate((sd - in_.z) * 4.0); return vec4(in_.col.rgb * a, a);
 }
 void main() { color = precip_fs(receivePrecOut()); }
 #pragma end

@@ -1,6 +1,6 @@
 // The game: the valley, the clock and weather, the wanderer under the player's control, the people of the valley, the camera and the
 // tour, updated once per frame. createGame() builds it all
-import { Environment, WEATHER, sunAt } from './environment.js';
+import { Environment, GOLDEN_HOUR, WEATHER, sunAt } from './environment.js';
 import { Character } from './character.js';
 import { People } from './people.js';
 import { CameraRig } from './camera.js';
@@ -14,8 +14,8 @@ import { World } from '../world/world.js';
 import { quality } from '../quality.js';
 import type { Vec2 } from '../math.js';
 
-/** Where the wanderer starts, and the hour (the golden hour, with the sun over the lake) */
-const START: [x: number, z: number, heading: number] = [0.6, 146, Math.PI], START_HOUR = 16.39;
+/** Where the wanderer starts */
+const START: [x: number, z: number, heading: number] = [0.6, 146, Math.PI];
 
 export class Game {
   /** actions held down */
@@ -77,7 +77,7 @@ export async function createGame(canvas: HTMLCanvasElement, onProgress: (text: s
   const gpu = new GPU(canvas, { light }), q = quality(gpu), env = new Environment(), world = new World(gpu, q), hero = new Character(world.collision, q.capeRate), renderer = new Renderer(gpu, q, world, env, hero);
   const body = buildBodyInBackground();
   await gpu.finish(p => onProgress('Compiling shaders', p * 0.1));
-  await world.generate(sunAt(START_HOUR), (text, p) => onProgress(text, 0.1 + p * 0.8));
+  await world.generate(sunAt(GOLDEN_HOUR), (text, p) => onProgress(text, 0.1 + p * 0.8));
   onProgress('Dressing the wanderer', 0.95); const people = new People(world); renderer.init(await body, people);
   onProgress('Lighting the lanterns', 0.99); hero.teleport(...START);
   return new Game(world, env, hero, renderer, people);

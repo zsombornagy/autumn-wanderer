@@ -6,6 +6,7 @@ import type { Path } from './path.js';
 import { pick, type TreeModel } from './nature.js';
 import { toWorld, type Plan, type Site } from './village.js';
 import { PAGODA_YAW } from './buildings.js';
+import { Grid } from './grid.js';
 
 /** Instances: position, scale, rotation, tint (11 floats), then extra values per kind */
 export interface Layout {
@@ -61,12 +62,8 @@ export function place(h: Float32Array, way: Path, models: TreeModel[], pagoda: V
     [0, -152, -262, 1.0, [0.74, 0.085, 0.018]], [3, -110, -280, 1.0, [0.92, 0.60, 0.065]], [1, -108, -250, 1.1, [0.80, 0.13, 0.022]], [2, -146, -288, 1.0, [0.84, 0.2, 0.025]]];
   for (const t of framing) addTree(...t);
   // the forest: conifers on the slopes, maples and ginkgos in the valley, kept apart by a grid of taken spots
-  const occ = new Map<number, Vec3[]>(), key = (x: number, z: number) => Math.floor(x / 16) * 100003 + Math.floor(z / 16);
-  const take = (x: number, z: number, r: number) => { const k = key(x, z), a = occ.get(k); if (a) a.push([x, z, r]); else occ.set(k, [[x, z, r]]); };
-  const free = (x: number, z: number, r: number) => {
-    for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) for (const o of occ.get(key(x + a * 16, z + b * 16)) ?? []) if (Math.hypot(o[0] - x, o[1] - z) < o[2] + r) return false;
-    return true;
-  };
+  const taken = new Grid<Vec3>(16), take = (x: number, z: number, r: number) => taken.add(x, z, [x, z, r]);
+  const free = (x: number, z: number, r: number) => { for (const o of taken.around(x, z)) if (Math.hypot(o[0] - x, o[1] - z) < o[2] + r) return false; return true; };
   for (const t of framing) take(t[1], t[2], 3.5);
   for (const s of sites) take(s.x, s.z, village[s.plan].radius + 2.5);         // a little yard round every building
   let conifers = 0;

@@ -2,20 +2,19 @@
 import { RNG, add, damp, dot, len, lerp, mad, mix3, mul, norm, sat, sstep, sub, vnoise, type Nums, type Vec2, type Vec3 } from '../math.js';
 
 /** A weather and its strengths; the environment blends between them */
-export interface Weather { name: string; overcast: number; rain: number; snow: number; wind: number; fog: number; storm: number }
+export interface Weather { name: string; overcast: number; rain: number; wind: number; fog: number; storm: number }
 type Strength = Exclude<keyof Weather, 'name'>;
-const STRENGTHS: Strength[] = ['overcast', 'rain', 'snow', 'wind', 'fog', 'storm'];
+const STRENGTHS: Strength[] = ['overcast', 'rain', 'wind', 'fog', 'storm'];
 /** What the environment needs to know about the camera */
 export interface View { pos: Nums; fwd: Nums }
 
-const W = (name: string, overcast: number, rain: number, snow: number, wind: number, fog: number, storm: number): Weather => ({ name, overcast, rain, snow, wind, fog, storm });
-export const WEATHER: Weather[] = [
-  W('Clear', 0, 0, 0, 1, 1, 0), W('Windy', 0.28, 0, 0, 2.3, 0.8, 0), W('Rain', 0.9, 0.65, 0, 1.2, 1.6, 0),
-  W('Thunderstorm', 1, 1, 0, 2.5, 1.8, 1),
-];
+const W = (name: string, overcast: number, rain: number, wind: number, fog: number, storm: number): Weather => ({ name, overcast, rain, wind, fog, storm });
+export const WEATHER: Weather[] = [W('Clear', 0, 0, 1, 1, 0), W('Windy', 0.28, 0, 2.3, 0.8, 0), W('Rain', 0.9, 0.65, 1.2, 1.6, 0), W('Thunderstorm', 1, 1, 2.5, 1.8, 1)];
 /** How the weather moves on by itself: for each weather, how likely each next one is */
 const NEXT = [[0, 0.45, 0.4, 0.15], [0.55, 0, 0.35, 0.1], [0.45, 0.25, 0, 0.3], [0.25, 0.25, 0.5, 0]];
-export const TIMES: [name: string, hour: number][] = [['Golden hour', 16.39], ['Dusk', 17.72], ['Night', 4.6], ['Dawn', 6.75], ['Midday', 12]];
+/** The hour of the opening view: the sun low over the lake. Night, as N goes to it */
+export const GOLDEN_HOUR = 16.39, NIGHT_HOUR = 4.6;
+export const TIMES: [name: string, hour: number][] = [['Golden hour', GOLDEN_HOUR], ['Dusk', 17.72], ['Night', NIGHT_HOUR], ['Dawn', 6.75], ['Midday', 12]];
 const day = (h: number) => h - 24 * Math.floor(h / 24);
 /** A day while the clock runs, s: about 3.5 minutes of daylight and 1.5 of night */
 const DAY = 300;
@@ -56,7 +55,7 @@ export function sunAt(hour: number): Vec3 {
     const H = (h - 12) * Math.PI / 12, p = 38 * Math.PI / 180, d = -5 * Math.PI / 180, { sin, cos } = Math;
     return [-cos(d) * sin(H), sin(p) * sin(d) + cos(p) * cos(d) * cos(H), cos(p) * sin(d) - sin(p) * cos(d) * cos(H)];
   };
-  const r = enu(16.39), t = Math.atan2(-0.866, 0.5) - Math.atan2(-r[2], r[0]), s = enu(hour), c = Math.cos(t), n = Math.sin(t);
+  const r = enu(GOLDEN_HOUR), t = Math.atan2(-0.866, 0.5) - Math.atan2(-r[2], r[0]), s = enu(hour), c = Math.cos(t), n = Math.sin(t);
   return [s[0] * c + s[2] * n, s[1], s[0] * n - s[2] * c];
 }
 /** The same optical depth integral the sky lookup tables use */
@@ -70,8 +69,8 @@ function transmittance(d: Nums): Vec3 {
 }
 
 export class Environment {
-  hour = 16.39; goal: number | null = null; rate = 0; index = 0; now: Weather = { ...WEATHER[0] }; snowCover = 0; wet = 0; gust = 1; windDir = 0.35;
-  rainOff: Vec3 = [0, 0, 0]; snowOff: Vec3 = [0, 0, 0]; leafOff: Vec2 = [0, 0]; prevLeafOff: Vec2 = [0, 0];
+  hour = GOLDEN_HOUR; goal: number | null = null; rate = 0; index = 0; now: Weather = { ...WEATHER[0] }; wet = 0; gust = 1; windDir = 0.35;
+  rainOff: Vec3 = [0, 0, 0]; leafOff: Vec2 = [0, 0]; prevLeafOff: Vec2 = [0, 0];
   holdStorm = false; strike: Strike | null = null; timer = 3; rng = new RNG(77); t = 0;
   /** Seconds a whole day lasts while the clock runs by itself, 0 to stop it. Nights go by twice as fast as days */
   dayLength = DAY;
@@ -94,11 +93,11 @@ export class Environment {
   nextTime() { const cur = this.goal === null ? this.hour : day(this.goal), order = [...TIMES].sort((a, b) => a[1] - b[1]), n = order.find(t => t[1] > cur + 0.05) ?? order[0]; this.goTo(n[1]); return n[0]; }
   /** Stops or starts the clock */
   toggleClock() { this.dayLength = this.dayLength ? 0 : DAY; return this.dayLength ? 'The clock runs' : `The clock stands at ${this.clock}`; }
-  toggleNight() { const n = this.night > 0.5; this.goTo(n ? 16.39 : 4.6); return n ? 'Golden hour' : 'Night'; }
+  toggleNight() { const n = this.night > 0.5; this.goTo(n ? GOLDEN_HOUR : NIGHT_HOUR); return n ? 'Golden hour' : 'Night'; }
 
   // ---- weather
   nextWeather() { this.index = (this.index + 1) % WEATHER.length; this.blend = 0.55; this.weatherIn = this.rng.r(60, 120); return WEATHER[this.index].name; }
-  setWeather(i: number) { this.index = i; this.blend = 0.55; this.now = { ...WEATHER[i] }; this.snowCover = this.now.snow > 0 ? 1 : 0; this.wet = this.now.rain > 0 ? 1 : 0; }
+  setWeather(i: number) { this.index = i; this.blend = 0.55; this.now = { ...WEATHER[i] }; this.wet = this.now.rain > 0 ? 1 : 0; }
   lightning(p: Vec3) { this.strike = new Strike(p, Math.floor(this.rng.f() * 0xffffff)); }
   get wind(): Vec3 { const v = 3.4 * this.now.wind * this.gust; return [Math.cos(this.windDir) * v, 0, Math.sin(this.windDir) * v]; }
 
@@ -108,19 +107,17 @@ export class Environment {
     // the weather drifts from one kind to another, slowly: a minute or two each, half a minute to turn
     if (this.autoWeather && !this.frozen && (this.weatherIn -= dt) <= 0) {
       let r = this.rng.f(), i = 0; const p = NEXT[this.index]; while (i < p.length - 1 && (r -= p[i]) > 0) i++;
-      this.index = i; this.blend = 0.08; this.weatherIn = this.index === 3 ? this.rng.r(40, 70) : this.rng.r(60, 130);
+      this.index = i; this.blend = 0.08; this.weatherIn = WEATHER[i].storm > 0 ? this.rng.r(40, 70) : this.rng.r(60, 130);
     }
     const n = this.now, w = WEATHER[this.index], k = damp(this.blend, dt);
     for (const f of STRENGTHS) n[f] += (w[f] - n[f]) * k;
     n.name = w.name;
-    this.snowCover = n.snow > 0.05 ? Math.min(1, this.snowCover + n.snow * dt / 14) : Math.max(0, this.snowCover - dt / (n.rain > 0.2 ? 9 : 18));
     this.wet = n.rain > 0.05 ? Math.min(1, this.wet + n.rain * dt / 7) : Math.max(0, this.wet - dt / 30);
     this.t += dt; this.gust = 1 + 0.3 * vnoise(this.t * 0.35, 1, 2) * Math.min(1.6, n.wind);
     const dx = Math.cos(this.windDir), dz = Math.sin(this.windDir), v = 3.4 * n.wind * this.gust, wrap = (x: number) => x - 240 * Math.floor(x / 240);
     this.prevLeafOff = this.leafOff; this.leafOff = [this.leafOff[0] + dx * n.wind * dt, this.leafOff[1] + dz * n.wind * dt];
     const wrap3 = (a: Vec3): Vec3 => [wrap(a[0]), wrap(a[1]), wrap(a[2])];
     this.rainOff = wrap3(add(this.rainOff, [dx * v * 0.85 * dt, -9.5 * dt, dz * v * 0.85 * dt]));
-    this.snowOff = wrap3(add(this.snowOff, [dx * v * 0.95 * dt, (-1.25 - 0.4 * n.wind) * dt, dz * v * 0.95 * dt]));
     if (this.strike && (this.strike.age += dt) > Strike.LIFE) this.strike = null;
     if (n.storm > 0.6 && !this.holdStorm && (this.timer -= dt) <= 0) {      // strikes land in front of the camera, so that they are seen
       this.timer = this.rng.r(3.5, 10);

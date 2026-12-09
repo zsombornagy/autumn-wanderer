@@ -40,7 +40,7 @@ GBuf leaf_fs(MeshOut in_) {
     seeThrough(in_.wp, in_.pos);
     lodFade(in_.fade, in_.pos.xy); uint l = in_.mat & 0xffu; vec4 c = texture(U_F0, vec3(in_.uv, float(l))); if (c.a < 0.42) discard; vec4 n = texture(U_F1, vec3(in_.uv, float(l)));
     vec3 N = normalize(in_.n); vec3 nts = vec3(n.xy * 2.0 - 1.0, 1); N = normalize(N + (perturb(N, in_.wp, in_.uv, normalize(nts)) - N) * 0.6);
-    vec3 alb = sq(c.rgb * 1.2) * in_.col.rgb; float rough = 0.55, tr = n.z * (l == 2u ? 0.45 : 0.95); weatherSurface(alb, rough, N, tr, in_.wp, normalize(in_.n), 0.45, 0.72, U_noise);
+    vec3 alb = sq(c.rgb * 1.2) * in_.col.rgb; float rough = 0.55, tr = n.z * (l == 2u ? 0.45 : 0.95); weatherSurface(alb, rough, in_.wp, normalize(in_.n), 0.45);
     GBuf o; o.albedo = vec4(sqrt(saturate(alb)), n.w * in_.col.a); o.normal = octEnc(N); o.mat = vec4(rough, tr, 0, 0.35); o.motion = motionVec(in_.cur, in_.prev); return o;
 }
 void main() { writeGBuf(leaf_fs(receiveMeshOut())); }
@@ -123,7 +123,7 @@ GBuf imp_fs(ImpOut in_) {
     vec2 gx = dFdx(in_.uv0), gy = dFdy(in_.uv0);       // the per-pixel view switch breaks implicit derivatives
     vec4 a = textureGrad(U_A, uv, gx, gy), n = textureGrad(U_B, uv, gx, gy); if (a.a < 0.36) discard; a.rgb /= a.a; n /= a.a;
     vec3 alb = sq(a.rgb) * mix(vec3(1), in_.tint, saturate(n.w)) * mix(0.35, 1.0, n.z); vec3 N = qrot(in_.q, octDec(n.xy * 2.0 - 1.0));
-    float rough = .7, tr = in_.tr * saturate(n.w); weatherSurface(alb, rough, N, tr, in_.wp, N, 0.45, 0.72, U_noise);
+    float rough = .7, tr = in_.tr * saturate(n.w); weatherSurface(alb, rough, in_.wp, N, 0.45);
     GBuf o; o.albedo = vec4(sqrt(saturate(alb)), n.z); o.normal = octEnc(N); o.mat = vec4(rough, tr, 0, 0.2); o.motion = motionVec(in_.cur, in_.prev); return o;
 }
 void main() { writeGBuf(imp_fs(receiveImpOut())); }

@@ -1,5 +1,5 @@
 // Grass, pampas and lilies. The placement shader runs once per tile of ground; only the plants that exist are kept, in a buffer per tile.
-// Every frame then draws the visible tiles. Distance fade and snow are applied in the vertex shader
+// Every frame then draws the visible tiles. the vertex shader fades them out with distance
 import type { GPU } from './gl.js';
 import { sees, type FrameView } from './frame.js';
 import type { Quality } from '../quality.js';

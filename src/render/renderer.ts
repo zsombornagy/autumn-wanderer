@@ -21,6 +21,11 @@ import type { MeshData } from '../world/mesh.js';
 
 export const VIEWS = ['final', 'albedo', 'normals', 'material', 'depth', 'motion', 'occlusion', 'lighting', 'fog', 'cascades', 'clouds', 'shadowmap', 'sky'];
 const MAX_LIGHTS = 16, MAX_ROOMS = 8;
+/** Offsets of the at most n entries of a list (stride floats each) with the smallest distance d(offset), nearest first */
+function nearest(list: Float32Array, stride: number, n: number, d: (k: number) => number) {
+  const all: [number, number][] = []; for (let k = 0; k < list.length; k += stride) all.push([d(k), k]);
+  return all.sort((a, b) => a[0] - b[0]).slice(0, n).map(([, k]) => k);
+}
 /** Low-discrepancy sequence for the sub-pixel jitter of temporal anti-aliasing */
 const halton = (i: number, b: number) => { let f = 1, r = 0; for (; i > 0; i = Math.floor(i / b)) { f /= b; r += f * (i % b); } return r; };
 
@@ -144,21 +149,17 @@ export class Renderer {
     U.set('jitter', [jx, jy, 0, 0]); U.set('renderSize', [this.rw, this.rh, 1 / this.rw, 1 / this.rh]); U.set('outSize', [this.outW, this.outH, 1 / this.outW, 1 / this.outH]);
     U.set('wind', [Math.cos(env.windDir), Math.sin(env.windDir), wx.wind, 0]); U.set('player', [...heroPos, 0.7]); U.set('prevPlayer', [...p.hero, 0]);
     U.set('params', [this.frame, NEAR, this.exposure, dt]); U.set('post', [cam.focus, cam.dof, wx.fog, 0]);
-    U.set('weather', [wx.rain, wx.snow, env.snowCover, env.wet]); U.set('weather2', [wx.overcast, 0, len(env.wind), 0]); U.set('rainOff', env.rainOff); U.set('snowOff', env.snowOff); U.set('leafOff', [...env.leafOff, ...env.prevLeafOff]);
+    U.set('weather', [wx.rain, 0, 0, env.wet]); U.set('weather2', [wx.overcast, 0, len(env.wind), 0]); U.set('rainOff', env.rainOff); U.set('leafOff', [...env.leafOff, ...env.prevLeafOff]);
     const s = env.strike; U.set('flash', s ? [...norm([s.pos[0] - cam.pos[0], s.pos[1] + 260 - cam.pos[1], s.pos[2] - cam.pos[2]]), s.intensity] : [0, 0, 0, 0]); U.set('flashCol', env.flashColor);
     // the nearest lanterns, flickering, brighter at night
-    const L = world.lights, near: [number, number][] = [];
-    for (let k = 0; k < L.length; k += 7) near.push([(L[k] - cam.pos[0]) ** 2 + (L[k + 1] - cam.pos[1]) ** 2 + (L[k + 2] - cam.pos[2]) ** 2, k]);
-    near.sort((a, b) => a[0] - b[0]); near.length = Math.min(near.length, MAX_LIGHTS);
-    near.forEach(([, k], n) => {
+    const L = world.lights, near = nearest(L, 7, MAX_LIGHTS, k => (L[k] - cam.pos[0]) ** 2 + (L[k + 1] - cam.pos[1]) ** 2 + (L[k + 2] - cam.pos[2]) ** 2);
+    near.forEach((k, n) => {
       const f = (0.9 + 0.1 * vnoise(this.time * 5, L[k], L[k + 2])) * lerp(1, 0.3, env.night);
       U.set('lightPos', [L[k], L[k + 1], L[k + 2], L[k + 3] * lerp(1, 1.7, env.night)], n); U.set('lightCol', [L[k + 4] * f, L[k + 5] * f, L[k + 6] * f, 0], n);
     });
     // the nearest rooms: indoors there is no rain and little sky
-    const R = world.rooms, rooms: [number, number][] = [];
-    for (let k = 0; k < R.length; k += 8) rooms.push([(R[k] - cam.pos[0]) ** 2 + (R[k + 2] - cam.pos[2]) ** 2, k]);
-    rooms.sort((a, b) => a[0] - b[0]); rooms.length = Math.min(rooms.length, MAX_ROOMS);
-    rooms.forEach(([, k], n) => { U.set('roomA', R.subarray(k, k + 4), n); U.set('roomB', R.subarray(k + 4, k + 8), n); });
+    const R = world.rooms, rooms = nearest(R, 8, MAX_ROOMS, k => (R[k] - cam.pos[0]) ** 2 + (R[k + 2] - cam.pos[2]) ** 2);
+    rooms.forEach((k, n) => { U.set('roomA', R.subarray(k, k + 4), n); U.set('roomB', R.subarray(k + 4, k + 8), n); });
     U.setU('counts', [near.length, 0, env.flashIsKey ? 1 : 0, rooms.length]);
     const { lx, ly, lz } = this.shadows.fit(U, this.frame, cam, fwd, ty, asp, env.keyDir);
     U.upload();

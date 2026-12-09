@@ -3,6 +3,7 @@
 import { add, len, lerp, norm, sstep, sub, type Vec2, type Vec3 } from '../math.js';
 import type { Camera } from '../render/frame.js';
 import type { Game } from './game.js';
+import { GOLDEN_HOUR } from './environment.js';
 
 /** One shot of the tour: length in seconds, where the wanderer starts, walking speed, time, weather, lightning [time, x, z], and the camera at local time 0..1 */
 interface Shot { len: number; start: Vec2; walk?: number; head?: number; hour?: number; weather?: number; bolts?: Vec3[]; cam: (g: Game, t: number) => Camera }
@@ -44,7 +45,7 @@ export class Tour {
     let t = this.t % TOUR_LENGTH, i = 0; while (i < SHOTS.length - 1 && t >= SHOTS[i].len) t -= SHOTS[i++].len;
     const s = SHOTS[i], { env, hero } = g;
     if (this.shot !== i) {                    // a cut: set the scene, and let the wanderer walk for a moment so that the shot starts mid-stride
-      this.shot = i; env.setHour(s.hour ?? 16.39); env.setWeather(s.weather ?? 0); env.holdStorm = true; g.renderer.cut(); hero.teleport(s.start[0], s.start[1], Math.PI + (s.head ?? 0));
+      this.shot = i; env.setHour(s.hour ?? GOLDEN_HOUR); env.setWeather(s.weather ?? 0); env.holdStorm = true; g.renderer.cut(); hero.teleport(s.start[0], s.start[1], Math.PI + (s.head ?? 0));
       for (let k = 0; k < 90; k++) this.#walk(g, s, 1 / 60);
       env.update(0, g.camera, g.ground);
     }

@@ -161,10 +161,10 @@ vec3 applyFar(vec3 c, vec3 P, sampler2D Sky, sampler2D sh) {
     vec3 v = P - u.camPos.xyz; float dist = length(v); vec3 d = v / max(dist, 1e-3); float x = max(dist - FROXEL_FAR * 0.0, 0.0);
     float y0 = max(u.camPos.y, 0.0), y1 = max(P.y, 0.0); float H = 130.0; float dy = y1 - y0; float avg = abs(dy) > 1.0 ? H * (exp(-y0 / H) - exp(-y1 / H)) / dy : exp(-y0 / H); vec3 ext = (vec3(.000050, .000072, .000115) + 0.00012 * avg * u.post.z) * x; vec3 T = exp(-ext);
     vec3 in_ = skyLUT(Sky, normalize(vec3(d.x, max(d.y, 0.0) * 0.5 + 0.035, d.z)), u.skySun.xyz); in_ = mix(in_, fogAmbient(sh), 0.35); c = c * T + in_ * (1.0 - T);
-    float pr = u.weather.x * 0.0012 + u.weather.y * u.weather.y * 0.0085 + u.weather.y * 0.0012; if (pr > 0.0) { float k = exp(-pr * max(dist - 6.0, 0.0)); c = c * k + precipHaze(sh) * (1.0 - k); } return c;
+    float pr = u.weather.x * 0.0012; if (pr > 0.0) { float k = exp(-pr * max(dist - 6.0, 0.0)); c = c * k + precipHaze(sh) * (1.0 - k); } return c;
 }
-// clouds and sky seen through falling rain or snow
-vec3 skyHaze(vec3 c, vec3 d, sampler2D sh) { float pr = u.weather.x * 0.0012 + u.weather.y * u.weather.y * 0.0085 + u.weather.y * 0.0012; float k = exp(-pr * min(420.0 / max(d.y, 0.03), 6000.0)); return c * k + precipHaze(sh) * (1.0 - k); }
+// clouds and sky seen through falling rain
+vec3 skyHaze(vec3 c, vec3 d, sampler2D sh) { float pr = u.weather.x * 0.0012; float k = exp(-pr * min(420.0 / max(d.y, 0.03), 6000.0)); return c * k + precipHaze(sh) * (1.0 - k); }
 #pragma kernel composite
 layout(location = 0) out vec4 o;
 uniform ivec3 U_outSize;

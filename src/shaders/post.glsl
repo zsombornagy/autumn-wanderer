@@ -65,7 +65,7 @@ uniform sampler2D U_s;  // sLin
 uniform sampler2D U_e;      // the last one
 void main() {
     float sum = 0.0, w = 0.0; for (int y = 0; y < 24; y++) for (int x = 0; x < 32; x++) { vec2 uv = (vec2(x, y) + .5) / vec2(32, 24); float l = luma(textureLod(U_s, uv, 0.0).rgb); float k = exp(-2.2 * length_squared(uv - vec2(.5, .58))); sum += log(clamp(l, mix(0.01, 0.002, u.skySun.w), 12.0)) * k; w += k; }
-    float avg = exp(sum / w); float ng = u.skySun.w, tw = smoothstep(0.12, 0.0, u.skySun.y) * (1.0 - ng); float target = clamp(mix(0.30, 0.21, ng) * (1.0 + 0.45 * u.weather.z) * (1.0 + 0.5 * tw) / avg, 0.06, mix(3.5, 11.0, max(ng, tw))); target = mix(target, mix(0.36, 5.0, ng), 0.25 * (1.0 - tw)); float k = u.params.x < 8.0 ? 1.0 : 1.0 - exp(-u.params.w * 1.4); o = vec4(u.params.x < 1.0 ? target : mix(texelFetch(U_e, ivec2(0), 0).x, target, k), 0, 0, 1);
+    float avg = exp(sum / w); float ng = u.skySun.w, tw = smoothstep(0.12, 0.0, u.skySun.y) * (1.0 - ng); float target = clamp(mix(0.30, 0.21, ng) * (1.0 + 0.5 * tw) / avg, 0.06, mix(3.5, 11.0, max(ng, tw))); target = mix(target, mix(0.36, 5.0, ng), 0.25 * (1.0 - tw)); float k = u.params.x < 8.0 ? 1.0 : 1.0 - exp(-u.params.w * 1.4); o = vec4(u.params.x < 1.0 ? target : mix(texelFetch(U_e, ivec2(0), 0).x, target, k), 0, 0, 1);
 }
 #pragma end
 
@@ -114,7 +114,7 @@ vec4 final_fs(FsOut in_) {
     vec3 c = textureLod(U_s, uv, 0.0).rgb; float ca = dot(cc, cc) * 0.0016; c.r = textureLod(U_s, uv - cc * ca, 0.0).r; c.b = textureLod(U_s, uv + cc * ca, 0.0).b;
     vec3 n = textureLod(U_s, uv + vec2(0, -t.y), 0.0).rgb, so = textureLod(U_s, uv + vec2(0, t.y), 0.0).rgb, e = textureLod(U_s, uv + vec2(t.x, 0), 0.0).rgb, w = textureLod(U_s, uv - vec2(t.x, 0), 0.0).rgb;
     float l = luma(tmW(c)), la = (luma(tmW(n)) + luma(tmW(so)) + luma(tmW(e)) + luma(tmW(w))) / 4.0; c *= clamp(1.0 + (l - la) * 0.85 / max(l, .03), 0.6, 1.5);      // sharpen
-    vec4 pr = textureLod(U_wx, uv, 0.0); c = c * (1.0 - pr.a) + pr.rgb;                   // rain and snow in front of the lens
+    vec4 pr = textureLod(U_wx, uv, 0.0); c = c * (1.0 - pr.a) + pr.rgb;                   // rain in front of the lens
     c = mix(c, textureLod(U_bl, uv, 0.0).rgb, 0.075); c *= texelFetch(U_ex, ivec2(0, 0), 0).x * u.params.z; c *= 1.0 - 0.42 * smoothstep(0.15, 0.85, length(cc * vec2(1.15, 1)));
     c = agx(c); float y = luma(c); c = pow(max(c, 0.0), vec3(1.18, 1.17, 1.13)); c = y + (c - y) * 1.0; float yl = luma(c); c = max(yl + (c - yl) * 1.32, 0.0);
     if (u.skySun.w > 0.0) { float nk = u.skySun.w * smoothstep(0.45, 0.05, yl); c = mix(c, yl * vec3(.74, .95, 1.32), nk * 0.45); }      // eyes lose colour in the dark

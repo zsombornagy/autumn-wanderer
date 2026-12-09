@@ -9,7 +9,6 @@
 #define WATER_LEVEL 0.0
 #define MAX_LIGHTS 16
 #define MAX_BONES 24
-#define MAX_STEPS 48
 #define MAX_ROOMS 8
 // the fog volume: its size depends on the device (src/quality.ts), the program that uses it defines it
 #ifndef FROXEL_W
@@ -70,17 +69,15 @@ layout(std140) uniform FrameBlock {
     vec4 post;              // x focus distance, y dof strength, z fog density, w debug view
     vec4 lightPos[MAX_LIGHTS];   // w radius
     vec4 lightCol[MAX_LIGHTS];
-    uvec4 counts;           // x lights, y footprints, z lightning is the key light, w rooms
+    uvec4 counts;           // x lights, y unused, z lightning is the key light, w rooms
     vec4 skySun;            // the real sun direction (sunDir is the key light: sun, moon or lightning). w night 0..1
     vec4 moon;              // moon radiance above the atmosphere, w emissive scale
-    vec4 weather;           // x rain, y snowfall, z snow on the ground, w wetness
-    vec4 weather2;          // x overcast, y leaf drift scale
+    vec4 weather;           // x rain, w wetness (y, z unused)
+    vec4 weather2;          // x overcast, z wind speed
     vec4 rainOff;           // integrated drop movement, so changing the wind never makes particles jump
-    vec4 snowOff;
     vec4 leafOff;           // xy now, zw previous frame
     vec4 flash;             // lightning: direction to the bolt, w brightness
     vec4 flashCol;
-    vec4 steps[MAX_STEPS];  // footprints: xyz, w heading (negative scale marks the left foot)
     vec4 roomA[MAX_ROOMS];  // the nearest rooms of buildings: centre, w yaw
     vec4 roomB[MAX_ROOMS];  // half size, w open (the front, +z in the room's frame, is open)
 } u;
