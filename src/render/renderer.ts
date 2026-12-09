@@ -13,7 +13,7 @@ import { Character } from './character.js';
 import { Effects } from './effects.js';
 import { Post } from './post.js';
 import type { Environment } from '../game/environment.js';
-import { TRAIL, type Hero } from '../game/hero.js';
+import type { Hero } from '../game/hero.js';
 import type { Quality } from '../quality.js';
 import type { World } from '../world/world.js';
 import type { MeshData } from '../world/mesh.js';
@@ -118,7 +118,6 @@ export class Renderer {
     this.onMark?.('water');
     G.pass('composite', t.hdr, { ...skyT, Lit: t.lit, D: t.depth, Fx: this.fog.volume, noise: T.noise2D });
     if (env.strike) this.effects.bolt(env.strike, t.hdr, t.depth);
-    this.effects.trail(this.hero.trail, this.hero.time, TRAIL, t.hdr, t.depth, this.post.lastExposure(f));
     this.onMark?.('composite');
 
     // post

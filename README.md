@@ -25,7 +25,6 @@ Video: [media/tour.mp4](media/tour.mp4), the cinematic tour.
 | WASD or arrows, Shift | walk, run |
 | Space | jump; hold it from high ground to glide on the cape |
 | X | roll |
-| Z or left click | the sword: the first press draws it with a cut, more presses chain cuts; it goes back after a few quiet seconds |
 | Mouse, scroll | look, zoom |
 | Q and E | move the clock: tap for ten minutes, hold to run |
 | T, N | next time of day, night on/off |
@@ -35,7 +34,7 @@ Video: [media/tour.mp4](media/tour.mp4), the cinematic tour.
 | C | cinematic tour |
 | F, H | fullscreen, hide the text |
 
-On a phone or tablet, the left side of the screen is a thumb stick, the right side turns the camera, two fingers there zoom, the round button jumps (hold it to glide), the small one beside it rolls, and the one above it cuts with the sword.
+On a phone or tablet, the left side of the screen is a thumb stick, the right side turns the camera, two fingers there zoom, the round button jumps (hold it to glide), and the small one beside it rolls.
 
 ## How it works
 
@@ -49,7 +48,7 @@ TypeScript drives WebGL 2 directly. There are no libraries at run time: TypeScri
 
 **Character**
 - Body and clothes modelled as signed distance fields, meshed with surface nets and skinned automatically
-- Procedural full-body animation with leg and arm IK: walking, running, jumping, gliding, rolling, sword cuts, turning, and reactions to wind and rain
+- Procedural full-body animation with leg and arm IK: walking, running, jumping, gliding, rolling, turning, and reactions to wind and rain
 - Garment patterns, stitching and wrinkles painted per pixel
 - Verlet cloth cape that collides with the body and reacts to the wind
 

@@ -13,8 +13,6 @@ export class Post {
     gpu.program('final', { vs: 'fs_vs', fs: 'final_fs' }); gpu.program('debug', { vs: 'fs_vs', fs: 'debug_fs' });
   }
   init() { this.exposure = [0, 1].map(() => this.gpu.tex('RGBA32F', 1, 1)); }
-  /** The exposure worked out last frame, for effects drawn into the scene before this frame's is known */
-  lastExposure(frame: number) { return this.exposure[~frame & 1]; }
   /** Output size targets */
   resize(w: number, h: number) {
     const G = this.gpu, T = (a: number, b: number) => G.tex('RGBA16F', a, b);

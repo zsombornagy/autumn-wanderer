@@ -120,28 +120,3 @@ layout(location = 0) out vec4 color;
 vec4 bolt_fs(BoltOut in_) { float r = abs(in_.uv.x) * in_.w; float core = exp(-r * r * 1.1), halo = 0.030 * exp(-r * 0.75) * smoothstep(1.0, 0.6, abs(in_.uv.x)); return vec4((vec3(.86, .92, 1.0) * core * 70.0 + vec3(.42, .50, 1.0) * halo * 60.0) * in_.br, 0); }
 void main() { color = bolt_fs(receiveBoltOut()); }
 #pragma end
-
-// ================================================================ the sword's trail
-struct TrailOut { vec4 pos; float a; float z; };
-// TrailOut: from the vertex to the fragment shader
-VARYING float TrailOut_a;
-VARYING float TrailOut_z;
-#ifdef VERTEX_SHADER
-void sendTrailOut(TrailOut o) { place(o.pos); TrailOut_a = o.a; TrailOut_z = o.z; }
-#else
-TrailOut receiveTrailOut() { TrailOut o; o.pos = gl_FragCoord; o.a = TrailOut_a; o.z = TrailOut_z; return o; }
-#endif
-#pragma vertex trail_vs
-layout(location = 0) in vec4 point;     // position, how strong (0 at the base, the fade at the tip)
-TrailOut trail_vs() { TrailOut o; o.pos = u.viewProj * vec4(point.xyz, 1); o.a = point.w; o.z = dot(point.xyz - u.camPos.xyz, u.camFwd.xyz); return o; }
-void main() { sendTrailOut(trail_vs()); }
-#pragma end
-#pragma fragment trail_fs
-layout(location = 0) out vec4 color;
-uniform sampler2D U_ex;
-uniform sampler2D U_D;  // sNear
-// a pale streak about as bright as white paper on screen, whatever the exposure; strongest at the tip. Behind something it fades:
-// half as strong just behind (the wanderer's own body, seen from behind), gone a metre further
-vec4 trail_fs(TrailOut in_) { float behind = in_.z - linDepth(texelFetch(U_D, ivec2(in_.pos.xy), 0).x), a = in_.a * in_.a * 0.8 * (behind <= 0.0 ? 1.0 : 0.55 * (1.0 - smoothstep(0.3, 1.2, behind))), ex = max(texelFetch(U_ex, ivec2(0), 0).x * u.params.z, 1e-4); return vec4(vec3(1.0, 0.97, 0.92) * 0.75 / ex * a, a); }
-void main() { color = trail_fs(receiveTrailOut()); }
-#pragma end
