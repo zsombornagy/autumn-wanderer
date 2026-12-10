@@ -1,11 +1,19 @@
 // Buildings, from boxes, lathes and tubes: torii gates, the pagoda, stone lanterns, path steps and the pier
 import { RNG, UP, add, cross, dot, fromTo, len, lerp, mul, norm, qrot, quat, sub, type Nums, type Quat, type Vec2, type Vec3 } from '../math.js';
 import { EMISSIVE, LATTICE, MAT, METAL, MOSSY, Mesh, SKIN, TRIPLANAR, rgba } from './mesh.js';
-import type { Box } from './village.js';
+import { allSides, box, parts, type Box, type Parts } from './parts.js';
 
 const vermilion: Vec3 = [0.62, 0.085, 0.028], darkWood: Vec3 = [0.085, 0.052, 0.034], plaster: Vec3 = [0.78, 0.74, 0.65], ink: Vec3 = [0.045, 0.045, 0.05];
 const WOOD = MAT.WOOD, STONE = MAT.MASONRY | TRIPLANAR, STONEM = STONE | MOSSY, TILE = MAT.TILE, CARVED = MAT.ROCK | TRIPLANAR | MOSSY;
 const Z: Vec3 = [0, 0, 1];
+
+/** A paper lantern hanging from y0 on a cord, its body from y1, radius r */
+export function chochin(m: Mesh, x: number, z: number, y0: number, y1: number, r: number) {
+  const h = r * 2.6, frame: Vec3 = [0.10, 0.065, 0.042];
+  m.tube([[x, y0, z], [x, y1 + h, z]], [0.008, 0.008], 5, { color: frame, mat: WOOD });
+  m.lathe([x, y1, z], [[0, 0], [r * 0.72, h * 0.03], [r, h * 0.28], [r, h * 0.72], [r * 0.72, h * 0.97], [0, h]], 16, { color: [1.0, 0.84, 0.6], mat: WOOD | EMISSIVE });
+  for (const y of [y1 - 0.01, y1 + h - 0.03]) m.lathe([x, y, z], [[r * 0.7, 0], [r * 0.7, 0.04]], 16, { color: frame, mat: WOOD });
+}
 
 /** A beam that curves up towards both ends: the lintels of a torii */
 function curvedBeam(m: Mesh, y: number, half: number, h: number, d: number, lift: number, color: Vec3, mat: number, slant: number) {
@@ -95,21 +103,22 @@ export function roof(m: Mesh, y: number, eave: number, top: number, rise: number
   }
 }
 
-/** Five-storey pagoda, about 36 m tall, on a stone platform */
-/** The pagoda's turn about the vertical, and what can be walked on: the terrace, and the steps down its front as a ramp */
+const gold: Vec3 = [0.66, 0.48, 0.18];
+/** The pagoda's turn about the vertical */
 export const PAGODA_YAW = 0.12;
-export const PAGODA_FLOORS: Box[] = [{ c: [0, 0.46, 0], h: [10.9, 0.46, 10.9] }, { c: [0, -0.4975, 12.15], h: [2.6, 0.5, 1.25], slope: 0.75 }];
-/** The pier's deck, from its landward end (the origin) out over the water towards -z */
-export const PIER_FLOORS: Box[] = [{ c: [0, 0.325, -6.9], h: [1.15, 0.325, 7.1] }];
-export function makePagoda() {
-  const m = new Mesh();
+/** The pagoda's ground storey: walls from the plinth (PLINTH) to the ceiling, outer and inner half width, the wooden floor, the doorway */
+const PLINTH = 1.5, CEIL = 5.8, OUT = 4.88, IN = 4.58, FLOOR = 1.8, DOOR = 1.4, DOOR_TOP = 4.1;
+/** Five-storey pagoda, about 36 m tall, on a stone terrace; the ground storey is a hall that can be entered through its front doors */
+export function makePagoda(): Parts {
+  const m = new Mesh(), solids: Box[] = [], G = WOOD | METAL;
   m.box([0, -1.4, 0], [10.5, 2.1, 10.5], undefined, { color: [1, 1, 1], mat: STONEM, bevel: 0.12 }); m.box([0, 0.78, 0], [10.9, 0.14, 10.9], undefined, { color: [1.0, 0.98, 0.94], mat: STONE, bevel: 0.05 });
   m.box([0, 1.1, 0], [7.2, 0.4, 7.2], undefined, { color: [1, 1, 1], mat: STONE, bevel: 0.08 });
   for (let k = 0; k < 6; k++) m.box([0, 0.78 - k * 0.30, 11.0 + k * 0.40], [2.6, 0.16, 0.42], undefined, { color: [0.95, 0.95, 0.92], mat: STONEM, bevel: 0.03 });
   let y = 1.5, hw = 5.0;
   for (let f = 0; f < 5; f++) {
     const h = f === 0 ? 4.3 : 3.0, ev = hw + 3.7 - f * 0.12;
-    m.box([0, y + h / 2, 0], [hw - 0.12, h / 2, hw - 0.12], undefined, { color: plaster, mat: MAT.CLOTH, bevel: 0.02, uvScale: 0.3, ao: 0.85 });
+    if (f > 0) { m.box([0, y + h / 2, 0], [hw - 0.12, h / 2, hw - 0.12], undefined, { color: plaster, mat: MAT.CLOTH, bevel: 0.02, uvScale: 0.3, ao: 0.85 }); solids.push(box([0, y + h / 2, 0], [hw - 0.12, h / 2, hw - 0.12])); }
+    solids.push(box([0, y + h + 1.0, 0], [ev - 0.4, 0.6, ev - 0.4]));                                                    // the roof, for the camera
     for (let s = 0; s < 4; s++) {
       const q = quat(s * Math.PI / 2, UP), T = (p: Nums) => add(qrot(q, p), [0, y, 0]), box = (c: Nums, size: Nums, o: { color: Nums, mat: number, bevel?: number, ao?: number }) => m.box(T(c), size, q, o);
       for (let c = 0; c < 3; c++) m.lathe(T([(c / 3 * 2 - 1) * hw, 0, hw]), [[0.24, 0], [0.23, h]], 16, { color: vermilion, mat: WOOD, uv: [0.8, 0.4] });
@@ -118,7 +127,13 @@ export function makePagoda() {
       for (const yy of [0.16, h * 0.62, h - 0.2]) box([0, yy, hw], [hw, 0.14 - thin, 0.13], { color: vermilion, mat: WOOD });
       // doors and latticed windows
       const dh = h * 0.28;
+      const entrance = f === 0 && s === 0;
       for (const d of [-1, 1]) {
+        if (entrance) {                                                                                         // swung open, into the hall
+          m.box([d * (DOOR - 0.06), PLINTH + (FLOOR - PLINTH + DOOR_TOP - PLINTH) / 2 - 0.02, IN - DOOR / 2], [0.05, (DOOR_TOP - FLOOR) / 2 - 0.02, DOOR / 2 - 0.02], undefined, { color: darkWood, mat: WOOD });
+          for (let r = 0; r < 4; r++) m.box([d * (DOOR - 0.12), FLOOR + 0.2 + r * 0.6, IN - DOOR / 2], [0.015, 0.035, DOOR / 2 - 0.08], undefined, { color: [0.55, 0.38, 0.13], mat: WOOD | METAL, bevel: 0.006 });
+          continue;
+        }
         box([d * hw / 6.4, dh + 0.25, hw + 0.02], [hw / 6.8, dh, 0.06], { color: darkWood, mat: WOOD });
         for (let r = 0; r < 4; r++) box([d * hw / 6.4, 0.45 + r * dh * 0.55, hw + 0.085], [hw / 7.4, 0.035, 0.02], { color: [0.55, 0.38, 0.13], mat: WOOD | METAL, bevel: 0.006 });
       }
@@ -153,7 +168,6 @@ export function makePagoda() {
     y += h + (last ? 4.1 : 2.45); hw -= 0.48;
   }
   // sōrin finial with nine rings
-  const gold: Vec3 = [0.66, 0.48, 0.18], G = WOOD | METAL;
   m.box([0, y + 0.2, 0], [0.65, 0.38, 0.65], undefined, { color: mul(gold, 0.8), mat: G, bevel: 0.05 });
   m.lathe([0, y + 0.55, 0], [[0.6, 0], [0.5, 0.3], [0.12, 0.5], [0.09, 8.4], [0, 8.7]], 16, { color: gold, mat: G });
   for (let k = 0; k < 9; k++) {
@@ -162,7 +176,53 @@ export function makePagoda() {
     for (let a = 0; a < 4; a++) m.box([0, y + 1.6 + k * 0.58, 0], [r - 0.04, 0.03 - a * 0.004, 0.03], quat(a * Math.PI / 4, UP), { color: gold, mat: G, bevel: 0.005 });
   }
   m.lathe([0, y + 7.6, 0], [[0, 0], [0.25, 0.14], [0.3, 0.35], [0.16, 0.6], [0, 0.85]], 16, { color: gold, mat: G });
-  return m;
+  const hall = pagodaHall(m);
+  return parts(m, { ...hall, solids: [...solids, ...hall.solids] });
+}
+
+/** The pagoda's ground storey as a hall: the walls with the doorway, a wooden floor, the heart pillar that runs up the tower, an altar with a
+ *  seated Buddha between candles, two paper lanterns; and the steps up the plinth. Draws into m, returns what to walk on and bump into */
+function pagodaHall(m: Mesh) {
+  const wall = { color: plaster, mat: MAT.CLOTH, bevel: 0.02, uvScale: 0.3, ao: 0.85 }, T = (CEIL - PLINTH) / 2, cy = PLINTH + T, side = (OUT - DOOR) / 2;
+  const walls = [box([0, cy, -(OUT + IN) / 2], [OUT, T, (OUT - IN) / 2]), ...[-1, 1].map(s => box([s * (OUT + IN) / 2, cy, 0], [(OUT - IN) / 2, T, OUT])),
+    ...[-1, 1].map(s => box([s * (DOOR + side), cy, (OUT + IN) / 2], [side, T, (OUT - IN) / 2])), box([0, (DOOR_TOP + CEIL) / 2, (OUT + IN) / 2], [DOOR, (CEIL - DOOR_TOP) / 2, (OUT - IN) / 2])];
+  const altar = box([0, FLOOR + 0.35, 0], [1.6, 0.35, 1.6]), pillar = box([0, (FLOOR + CEIL) / 2, 0], [0.34, (CEIL - FLOOR) / 2, 0.34]);
+  {
+    for (const b of walls) m.box(b.c, b.h, undefined, wall);
+    m.box([0, CEIL - 0.06, 0], [IN, 0.06, IN], undefined, { color: mul(darkWood, 1.3), mat: WOOD });                                 // ceiling
+    for (let k = -4; k <= 4; k++) m.box([k * 1.0, CEIL - 0.16, 0], [0.07, 0.07, IN], undefined, { color: vermilion, mat: WOOD });     // its beams
+    m.box([0, (PLINTH + FLOOR) / 2, 0], [IN, (FLOOR - PLINTH) / 2, IN], undefined, { color: [0.30, 0.21, 0.13], mat: WOOD, uvScale: 2 });  // boards
+    m.box([0, (PLINTH + FLOOR) / 2, (OUT + IN) / 2], [DOOR, (FLOOR - PLINTH) / 2, (OUT - IN) / 2], undefined, { color: darkWood, mat: WOOD });
+    m.lathe([0, FLOOR, 0], [[0.36, 0], [0.32, 0.12], [0.3, CEIL - FLOOR]], 16, { color: vermilion, mat: WOOD, uv: [0.8, 0.4] });          // heart pillar
+    // the altar: a lacquered dais round the heart pillar, gilt at its edges; the Buddha sits on a lotus facing the door, a halo behind
+    m.box(altar.c, altar.h, undefined, { color: [0.05, 0.03, 0.025], mat: WOOD, bevel: 0.02 });
+    for (const y of [FLOOR + 0.04, FLOOR + 0.68]) m.box([0, y, 0], [1.64, 0.035, 1.64], undefined, { color: gold, mat: WOOD | METAL, bevel: 0.01 });
+    const top = FLOOR + 0.7, bz = 0.95;
+    m.lathe([0, top, bz], [[0.62, 0], [0.7, 0.1], [0.62, 0.2], [0.48, 0.24]], 16, { color: gold, mat: WOOD | METAL });                // lotus
+    for (let k = 0; k < 12; k++) { const a = k / 12 * Math.PI * 2; m.box([Math.sin(a) * 0.62, top + 0.17, bz + Math.cos(a) * 0.62], [0.16, 0.08, 0.04], quat(a, UP), { color: gold, mat: WOOD | METAL, bevel: 0.03 }); }
+    m.lathe([0, top + 0.24, bz], [[0.52, 0], [0.55, 0.08], [0.48, 0.18], [0.3, 0.24], [0, 0.26]], 16, { color: gold, mat: WOOD | METAL });  // folded legs
+    m.lathe([0, top + 0.4, bz], [[0.3, 0], [0.33, 0.2], [0.3, 0.45], [0.2, 0.62], [0.09, 0.7], [0, 0.72]], 16, { color: gold, mat: WOOD | METAL });  // body
+    m.lathe([0, top + 1.1, bz], [[0, 0], [0.13, 0.03], [0.15, 0.14], [0.13, 0.27], [0.08, 0.33], [0.05, 0.4], [0, 0.42]], 16, { color: gold, mat: WOOD | METAL });  // head
+    m.lathe([0, top + 0.5, bz], [[0.18, 0], [0.14, 0.04]], 16, { color: gold, mat: WOOD | METAL });                                     // hands in the lap
+    for (let k = 0; k < 28; k++) { const a = (k / 28 - 0.5) * Math.PI * 1.7, l = k % 2 ? 0.3 : 0.42; m.box([Math.sin(a) * (0.22 + l / 2), top + 1.2 + Math.cos(a) * (0.22 + l / 2), bz - 0.3], [0.025, l / 2, 0.012], quat(-a, Z), { color: mul(gold, 0.9), mat: WOOD | METAL, bevel: 0.006 }); }  // halo of rays
+    for (const s of [-1, 1]) {                                                                                  // candles on tall stands
+      const x = s * 1.9, z = 1.9;
+      m.lathe([x, FLOOR, z], [[0.16, 0], [0.12, 0.05], [0.03, 0.1], [0.03, 1.0], [0.1, 1.04], [0.1, 1.07]], 10, { color: [0.12, 0.09, 0.05], mat: WOOD | METAL });
+      m.lathe([x, FLOOR + 1.07, z], [[0.035, 0], [0.035, 0.16], [0, 0.17]], 8, { color: [0.95, 0.9, 0.8], mat: WOOD });
+      m.lathe([x, FLOOR + 1.24, z], [[0, 0], [0.018, 0.02], [0.012, 0.06], [0, 0.09]], 8, { color: [1.0, 0.62, 0.22], mat: WOOD | EMISSIVE });
+    }
+    for (const x of [-2.6, 2.6]) chochin(m, x, 2.4, CEIL - 0.2, CEIL - 1.25, 0.2);
+    for (const [z, top] of [[7.4, 1.31], [7.8, 1.12]]) m.box([0, (0.92 + top) / 2, z], [1.6, (top - 0.92) / 2, 0.2], undefined, { color: [0.95, 0.95, 0.92], mat: STONEM, bevel: 0.03 });  // steps up the plinth
+    for (const x of [-0.8, 0.8]) m.box([x, FLOOR + 0.05, 2.7], [0.32, 0.05, 0.32], undefined, { color: [0.36, 0.06, 0.05], mat: MAT.CLOTH, bevel: 0.03 });  // cushions
+  }
+  // the plinth stands 0.58 m above the terrace: steps up its front, a ramp to walk; the hall's floor is a step above the plinth
+  return {
+    solids: [...walls, altar, pillar, box([0, 1.1, 0], [7.2, 0.4, 7.2]), ...allSides(box([0, PLINTH + 0.55, 6.54], [6.7, 0.4, 0.08])).slice(1)],
+    floors: [box([0, 0.46, 0], [10.9, 0.46, 10.9]), box([0, -0.4975, 12.15], [2.6, 0.5, 1.25], 0.75), box([0, 1.1, 0], [7.2, 0.4, 7.2]),
+      box([0, 1.21 - 0.3, 7.6], [1.6, 0.3, 0.4], 0.725), box([0, (PLINTH + FLOOR) / 2, 0], [IN, (FLOOR - PLINTH) / 2, IN]), box([0, (PLINTH + FLOOR) / 2, (OUT + IN) / 2], [DOOR, (FLOOR - PLINTH) / 2, (OUT - IN) / 2])],
+    rooms: [box([0, (FLOOR + CEIL) / 2, 0], [IN, (CEIL - FLOOR) / 2, IN])],
+    lights: [...[-2.6, 2.6].flatMap(x => [x, CEIL - 1.0, 2.4, 6.5, 1.0 * 4, 0.7 * 4, 0.38 * 4]), ...[-1.55, 1.55].flatMap(x => [x, FLOOR + 1.35, 1.9, 5, 1.0 * 2.5, 0.6 * 2.5, 0.25 * 2.5])],
+  };
 }
 
 /** Hexagonal stone lantern with a glowing paper window */
@@ -181,7 +241,8 @@ export function makeLantern() {
 export function makeStep() { const m = new Mesh(); m.box([0, -0.24, 0], [2.0, 0.26, 0.34], undefined, { color: [0.95, 0.95, 0.92], mat: CARVED, bevel: 0.035 }); return m; }
 
 /** Wooden pier reaching towards the torii in the lake */
-export function makePier() {
+/** The pier, from its landward end (the origin) out over the water towards -z; its deck is walkable */
+export function makePier(): Parts {
   const m = new Mesh(), r = new RNG(5), c: Vec3 = [0.36, 0.27, 0.19];
   for (let k = 0; k < 52; k++) {
     const x = r.r(-0.03, 0.03), y = 0.62 + r.r(-0.008, 0.008), w = 1.15 + r.r(-0.05, 0.05), q: Quat = quat(r.r(-0.012, 0.012), UP);
@@ -198,5 +259,5 @@ export function makePier() {
       }
     }
   }
-  return m;
+  return parts(m, { floors: [box([0, 0.325, -6.9], [1.15, 0.325, 7.1])] });
 }

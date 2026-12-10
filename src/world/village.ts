@@ -7,43 +7,23 @@ import { RNG, UP, add, clamp, lerp, mul, norm, quat, sstep, type Vec2, type Vec3
 import { EMISSIVE, MAT, METAL, MOSSY, Mesh, TRIPLANAR } from './mesh.js';
 import { heightAt } from './terrain.js';
 import type { Path } from './path.js';
-import type { Solid } from './collision.js';
-import { roof } from './buildings.js';
+import { chochin, roof } from './buildings.js';
+import { box, parts, type Box, type Parts, type Placement } from './parts.js';
 
-/** An axis-aligned box in the building's frame: centre, half size. As a floor, its top may slope down towards +z (ramps), m per m */
-export interface Box { c: Vec3; h: Vec3; slope?: number }
 /** The kinds of building */
 export type Kind = 'house' | 'hall' | 'hokora' | 'jizo' | 'ruin' | 'gate' | 'garden';
-/** What a kind of building is made of, before it is given its footprint */
-interface Parts {
-  mesh: Mesh;
-  /** what the wanderer and the camera bump into */
-  solids: Box[];
-  /** walkable tops: the top of each box is a floor */
-  floors: Box[];
-  /** inside: no rain, little sky. The front (+z) is open */
-  rooms: Box[];
-  /** lamps: x, y, z, radius, r, g, b */
-  lights: number[];
-  /** rocks to place with the other rocks: x, z, size */
-  rocks: Vec3[];
-}
 export interface Plan extends Parts {
   kind: Kind;
   /** footprint radius, and how far around the centre grass is cleared */
   radius: number; clear: number;
 }
-/** Where something stands: position, and the angle its front (+z) faces */
-export interface Placement { x: number; y: number; z: number; yaw: number }
 /** Where a building stands: which plan, position (y: its pad's height), and the angle its front faces */
 export interface Site extends Placement { plan: number }
 
 const vermilion: Vec3 = [0.62, 0.085, 0.028], darkWood: Vec3 = [0.10, 0.065, 0.042], wood: Vec3 = [0.34, 0.24, 0.15], plaster: Vec3 = [0.80, 0.76, 0.67];
 const charred: Vec3 = [0.055, 0.045, 0.04], paper: Vec3 = [0.92, 0.88, 0.78], straw: Vec3 = [0.50, 0.42, 0.29];
 const WOOD = MAT.WOOD, STONE = MAT.MASONRY | TRIPLANAR, STONEM = STONE | MOSSY, CARVED = MAT.ROCK | TRIPLANAR | MOSSY, X: Vec3 = [1, 0, 0];
-const B = (c: Vec3, h: Vec3): Box => ({ c, h });
-const parts = (mesh: Mesh, o: Partial<Omit<Parts, 'mesh'>> = {}): Parts =>
-  ({ mesh, solids: o.solids ?? [], floors: o.floors ?? [], rooms: o.rooms ?? [], lights: o.lights ?? [], rocks: o.rocks ?? [] });
+const B = box;
 
 /** A triangle, seen from both sides */
 function tri2(m: Mesh, a: Vec3, b: Vec3, c: Vec3, color: Vec3, mat: number) { m.face([a, b, c, c], color, mat); m.face([c, b, a, a], color, mat); }
@@ -70,12 +50,6 @@ function shoji(m: Mesh, c: Vec3, hw: number, hh: number, rot = 0) {
   for (let k = 0; k <= ny; k++) m.box(T([0, -hh + k * 2 * hh / ny, 0.03]), [hw, 0.014, 0.016], q, { color: wood, mat: WOOD, bevel: 0.004 });
 }
 /** A paper lantern hanging on a cord from y0, its bottom at y1 */
-function chochin(m: Mesh, x: number, z: number, y0: number, y1: number, r: number) {
-  const h = r * 2.6;
-  m.tube([[x, y0, z], [x, y1 + h, z]], [0.008, 0.008], 5, { color: darkWood, mat: WOOD });
-  m.lathe([x, y1, z], [[0, 0], [r * 0.72, h * 0.03], [r, h * 0.28], [r, h * 0.72], [r * 0.72, h * 0.97], [0, h]], 16, { color: [1.0, 0.84, 0.6], mat: WOOD | EMISSIVE });
-  for (const y of [y1 - 0.01, y1 + h - 0.03]) m.lathe([x, y, z], [[r * 0.7, 0], [r * 0.7, 0.04]], 16, { color: darkWood, mat: WOOD });
-}
 const post = (m: Mesh, x: number, z: number, y0: number, y1: number, r: number, color: Vec3) => m.box([x, (y0 + y1) / 2, z], [r, (y1 - y0) / 2, r], undefined, { color, mat: WOOD, bevel: r * 0.25 });
 
 // ---------------------------------------------------------------- the farmhouse: one room with a hearth, raised floor, thatched gable roof
@@ -378,12 +352,3 @@ export function chooseSites(h: Float32Array, path: Path, pagoda: Vec3, seed = 7)
   for (const s of sites) pads.push(s.x, s.z, RADIUS[s.plan] * 1.05, s.y, CLEAR[s.plan]);
   return { sites, pads };
 }
-
-// ---------------------------------------------------------------- instances: building frame to world
-/** A box of a building, placed in the world */
-export function solidOf(at: Placement, b: Box): Solid {
-  const c = Math.cos(at.yaw), s = Math.sin(at.yaw);
-  return { x: at.x + b.c[0] * c + b.c[2] * s, z: at.z - b.c[0] * s + b.c[2] * c, c, s, hx: b.h[0], hz: b.h[2], y0: at.y + b.c[1] - b.h[1], y1: at.y + b.c[1] + b.h[1], slope: b.slope };
-}
-/** A point of the building's frame in the world */
-export const toWorld = (at: Placement, p: Vec3): Vec3 => { const c = Math.cos(at.yaw), s = Math.sin(at.yaw); return [at.x + p[0] * c + p[2] * s, at.y + p[1], at.z - p[0] * s + p[2] * c]; };

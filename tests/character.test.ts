@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { Character } from '../src/game/character.js';
 import { Environment } from '../src/game/environment.js';
 import { Collision } from '../src/world/collision.js';
-import { solidOf } from '../src/world/village.js';
+import { solidOf } from '../src/world/parts.js';
 import { transform } from '../src/math.js';
 import { B, REST } from '../src/game/body.js';
 

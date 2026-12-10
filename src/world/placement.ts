@@ -4,7 +4,8 @@ import { RNG, UP, add, fbm, fromTo, lerp, mix3, mul, norm, qmul, quat, sat, sste
 import { heightAt, normalAt, SIZE } from './terrain.js';
 import type { Path } from './path.js';
 import { pick, type TreeModel } from './nature.js';
-import { toWorld, type Plan, type Site } from './village.js';
+import type { Plan, Site } from './village.js';
+import { toWorld } from './parts.js';
 import { PAGODA_YAW } from './buildings.js';
 import { Grid } from './grid.js';
 
@@ -119,7 +120,7 @@ export function place(h: Float32Array, way: Path, models: TreeModel[], pagoda: V
     placed(props[6 + s.plan], [s.x, s.y, s.z], 1, yaw(s.yaw), white);
     for (const [x, z, r] of village[s.plan].rocks) { const p = toWorld(s, [x, 0, z]); addRock(p[0], p[2], r, 0.3, true); }
   }
-  placed(pagodaAt, pagoda, 1, yaw(PAGODA_YAW), white); colliders.push(pagoda[0], pagoda[2], 10.5); obstacles.push(pagoda[0], pagoda[1] + 40, pagoda[2], -8.2);
+  placed(pagodaAt, pagoda, 1, yaw(PAGODA_YAW), white);                                                    // its walls and floors come with it (buildings.ts)
   placed(gateAt, TORII, 1.25, yaw(0.14), white);
   let acc = 0, since = 99, count = 0;
   for (let i = 4; i + 4 < path.length; i += 4) {

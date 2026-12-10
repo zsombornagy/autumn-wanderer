@@ -6,10 +6,11 @@ import type { Nums, Vec3 } from '../math.js';
 import { breathe } from '../breathe.js';
 import { RES, TERRAIN_KERNELS, heightAt, shapeTerrain } from './terrain.js';
 import { makeBroadleaf, makeCedar, makeRock, makeShrub, type Kind, type TreeModel } from './nature.js';
-import { PAGODA_FLOORS, PAGODA_YAW, PIER_FLOORS, makeLantern, makePagoda, makePier, makeStep, makeTorii } from './buildings.js';
+import { PAGODA_YAW, makeLantern, makePagoda, makePier, makeStep, makeTorii } from './buildings.js';
 import { place } from './placement.js';
 import { Path } from './path.js';
-import { chooseSites, plans, solidOf, toWorld, type Plan, type Site } from './village.js';
+import { chooseSites, plans, type Plan, type Site } from './village.js';
+import { solidOf, toWorld, type Parts, type Placement } from './parts.js';
 import { Collision, type Obstacle } from './collision.js';
 import type { Mesh as Shape } from './mesh.js';
 import type { Quality } from '../quality.js';
@@ -75,13 +76,15 @@ export class World {
     const chosen = { sites: [] as Site[] }, land = shapeTerrain(G, sunDir, this.pagoda, (h, path) => { const c = chooseSites(h, path, this.pagoda); chosen.sites = c.sites; return c.pads; }); this.sites = chosen.sites; this.h = land.h; this.path = land.path; t.height = land.height; t.normal = land.normal; t.ctrl = land.ctrl;
     await tick('Growing trees', 0.1);
     const kinds = species(), rocks = ROCK_FLATNESS.map((f, k) => [makeRock(100 + k * 7, 5, f), makeRock(100 + k * 7, 3, f)]);
-    const village = this.plans = plans(), props = [makePagoda(), makeTorii(true), makeTorii(false), makeStep(), makeLantern(), makePier(), ...village.map(p => p.mesh)];
+    const village = this.plans = plans(), pagoda = makePagoda(), pier = makePier();
+    const props = [pagoda.mesh, makeTorii(true), makeTorii(false), makeStep(), makeLantern(), pier.mesh, ...village.map(p => p.mesh)];
     await tick('Planting them', 0.15);
     const at = place(this.h, this.path, kinds, this.pagoda, this.sites, village);
     this.pier = at.pier; this.#collision(at.colliders, at.obstacles);
-    for (const b of PIER_FLOORS) this.collision.addFloor(solidOf({ x: this.pier[0], y: this.pier[1], z: this.pier[2], yaw: 0 }, b));
-    for (const b of PAGODA_FLOORS) this.collision.addFloor(solidOf({ x: this.pagoda[0], y: this.pagoda[1], z: this.pagoda[2], yaw: PAGODA_YAW }, b));
-    this.lights = new Float32Array([...at.lights, ...this.#buildings(village)]);
+    const lights = [...at.lights], rooms: number[] = [], [px, py, pz] = this.pagoda;
+    this.#build({ x: px, y: py, z: pz, yaw: PAGODA_YAW }, pagoda, lights, rooms); this.#build({ x: this.pier[0], y: this.pier[1], z: this.pier[2], yaw: 0 }, pier, lights, rooms);
+    for (const s of this.sites) this.#build(s, village[s.plan], lights, rooms);
+    this.lights = new Float32Array(lights); this.rooms = new Float32Array(rooms);
     this.models = kinds.map((m, k) => ({ kind: m.kind, w: m.size[0], h: m.size[1], wood: m.wood.map((x, l) => this.#mesh(`wood${k}.${l}`, x)), leaf: m.leaf.map((x, l) => this.#mesh(`leaf${k}.${l}`, x)), trees: this.#placed(at.trees[k], 13) }));
     this.rocks = rocks.map(([hi, lo], k) => ({ hi: this.#mesh(`rockHi${k}`, hi), lo: this.#mesh(`rockLo${k}`, lo), at: this.#placed(at.rocks[k], 12) }));
     this.props = props.map((m, k) => ({ mesh: this.#mesh(`prop${k}`, m, true), at: this.#placed(at.props[k], 11) }));
@@ -104,17 +107,12 @@ export class World {
     G.mipmaps(fol1); this.#foliageMips(fol0);
     this.tex = t as WorldTextures; await tick('Painting stone, bark and leaves', 1);
   }
-  /** Walls, floors and rooms of the buildings into the world. Returns their lamps */
-  #buildings(village: Plan[]) {
-    const lights: number[] = [], rooms: number[] = [];
-    for (const s of this.sites) {
-      const p = village[s.plan];
-      for (const b of p.solids) this.collision.addWall(solidOf(s, b));
-      for (const b of p.floors) this.collision.addFloor(solidOf(s, b));
-      for (const b of p.rooms) rooms.push(...toWorld(s, b.c), s.yaw, ...b.h, 1);
-      for (let i = 0; i < p.lights.length; i += 7) lights.push(...toWorld(s, [p.lights[i], p.lights[i + 1], p.lights[i + 2]]), ...p.lights.slice(i + 3, i + 7));
-    }
-    this.rooms = new Float32Array(rooms); return lights;
+  /** A building into the world: its walls and floors into collision, its rooms and lamps onto the lists */
+  #build(at: Placement, p: Parts, lights: number[], rooms: number[]) {
+    for (const b of p.solids) this.collision.addWall(solidOf(at, b));
+    for (const b of p.floors) this.collision.addFloor(solidOf(at, b));
+    for (const b of p.rooms) rooms.push(...toWorld(at, b.c), at.yaw, ...b.h, 1);
+    for (let i = 0; i < p.lights.length; i += 7) lights.push(...toWorld(at, [p.lights[i], p.lights[i + 1], p.lights[i + 2]]), ...p.lights.slice(i + 3, i + 7));
   }
   /** Coverage-preserving mip chain: every level reads the one above it, so the readable range is narrowed meanwhile */
   #foliageMips(x: Tex) {

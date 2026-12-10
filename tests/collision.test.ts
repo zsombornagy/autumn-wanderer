@@ -1,8 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Collision } from '../src/world/collision.js';
-import { solidOf } from '../src/world/village.js';
-import { PAGODA_FLOORS, PAGODA_YAW } from '../src/world/buildings.js';
+import { solidOf } from '../src/world/parts.js';
+import { PAGODA_YAW, makePagoda } from '../src/world/buildings.js';
 import type { Vec3 } from '../src/math.js';
 
 const flat = () => new Collision(() => 1);
@@ -17,14 +17,29 @@ test('a turned floor is tested in its own frame', () => {
   const c = flat(); c.addFloor(solidOf({ ...at, yaw: Math.PI / 2 }, { c: [0, 0.5, 0], h: [3, 0.5, 0.5] }));
   assert.equal(c.ground(10, 22), 2, 'long side now runs along z'); assert.equal(c.ground(12, 20), 1);
 });
-test('the pagoda steps are a ramp down from the terrace', () => {
-  const c = new Collision(() => 0), p = { x: 0, y: 40, z: 0, yaw: PAGODA_YAW };
-  for (const b of PAGODA_FLOORS) c.addFloor(solidOf(p, b));
-  const along = (d: number): [number, number] => [Math.sin(PAGODA_YAW) * d, Math.cos(PAGODA_YAW) * d];
-  assert.ok(Math.abs(c.ground(...along(5)) - 40.92) < 1e-9, 'terrace');
+const pagoda = () => {
+  const c = new Collision(() => 0), at = { x: 0, y: 40, z: 0, yaw: PAGODA_YAW }, p = makePagoda();
+  for (const b of p.floors) c.addFloor(solidOf(at, b)); for (const b of p.solids) c.addWall(solidOf(at, b));
+  return { c, along: (d: number, side = 0): [number, number] => [Math.sin(PAGODA_YAW) * d + Math.cos(PAGODA_YAW) * side, Math.cos(PAGODA_YAW) * d - Math.sin(PAGODA_YAW) * side] };
+};
+test('the pagoda: terrace, steps down its front, steps up the plinth, the hall floor', () => {
+  const { c, along } = pagoda();
+  assert.ok(Math.abs(c.ground(...along(9)) - 40.92) < 1e-9, 'terrace');
   assert.ok(Math.abs(c.ground(...along(11)) - (40.94 - 0.1 * 0.75)) < 1e-6, 'top of the steps');
   assert.ok(Math.abs(c.ground(...along(13.3)) - (40.94 - 2.4 * 0.75)) < 1e-6, 'bottom of the steps');
   assert.equal(c.ground(...along(14)), 0, 'beyond them, the terrain');
+  assert.ok(Math.abs(c.ground(...along(7.6)) - 41.21) < 1e-6, 'halfway up the plinth steps');
+  assert.ok(Math.abs(c.ground(...along(6)) - 41.5) < 1e-6, 'plinth');
+  assert.ok(Math.abs(c.ground(...along(2)) - 41.8) < 1e-6, 'the hall');
+});
+test('the pagoda hall: in through the doorway, not through the walls', () => {
+  const { c, along } = pagoda(), walkIn = (side: number) => {
+    const [x, z] = along(6, side), p: [number, number, number] = [x, 41.5, z];
+    for (let k = 0; k < 40; k++) { const [dx, dz] = along(-0.1); p[0] += dx; p[2] += dz; p[1] = c.ground(p[0], p[2]); c.collide(p, 0.3); }
+    return p[0] * Math.sin(PAGODA_YAW) + p[2] * Math.cos(PAGODA_YAW);                                  // how far along the axis it got
+  };
+  assert.ok(walkIn(0) < 3, 'through the door, into the hall');
+  assert.ok(walkIn(3) > 4.8, 'stopped by the wall beside the door');
 });
 test('collide() pushes out of walls between feet and head, and out of posts', () => {
   const c = flat(); c.addWall(solidOf(at, { c: [0, 1.5, 0], h: [0.1, 1.5, 2] })); c.addPost(0, 0, 0.5);
