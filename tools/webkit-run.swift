@@ -5,6 +5,13 @@
 import AppKit
 import WebKit
 
+// A window that never takes focus: it does not activate the app, cannot become key, and lets clicks through. It floats, so that
+// WebKit never finds it hidden behind other windows and slows the page down
+final class Quiet: NSPanel {
+    override var canBecomeKey: Bool { false }
+    override var canBecomeMain: Bool { false }
+}
+
 final class Host: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
     var web: WKWebView!, win: NSWindow!
     func userContentController(_ u: WKUserContentController, didReceive m: WKScriptMessage) {
@@ -22,10 +29,12 @@ final class Host: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
 setvbuf(stdout, nil, _IOLBF, 0)
 let a = CommandLine.arguments, app = NSApplication.shared
 guard a.count == 6 else { print("usage: webkit-run <url> <out.png> <timeout s> <width> <height>"); exit(64) }
-app.setActivationPolicy(.accessory)
+app.setActivationPolicy(.prohibited) // background only: never the active app, never takes focus
 let host = Host(), config = WKWebViewConfiguration(); config.userContentController.add(host, name: "log")
 host.web = WKWebView(frame: NSRect(x: 0, y: 0, width: Int(a[4])!, height: Int(a[5])!), configuration: config); host.web.navigationDelegate = host
-host.win = NSWindow(contentRect: host.web.frame, styleMask: [.titled], backing: .buffered, defer: false); host.win.contentView = host.web; host.win.orderFront(nil)
+host.win = Quiet(contentRect: host.web.frame, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+host.win.contentView = host.web; host.win.level = .floating; host.win.ignoresMouseEvents = true
+host.win.hidesOnDeactivate = false; host.win.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle]; host.win.orderFrontRegardless()
 host.web.load(URLRequest(url: URL(string: a[1])!))
 DispatchQueue.main.asyncAfter(deadline: .now() + (Double(a[3]) ?? 40)) { print("TIMEOUT"); exit(2) }
 app.run()
