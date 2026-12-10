@@ -138,6 +138,7 @@ export function makeHouse(seed: number): Parts {
   for (const [sx, sz] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) post(m, ax + sx * 0.17, az + sz * 0.17, F, F + 0.75, 0.018, darkWood);
   m.box([ax, F + 0.5, az], [0.16, 0.22, 0.16], undefined, { color: [1.0, 0.66, 0.34], mat: WOOD | EMISSIVE, bevel: 0.005 });
   for (const x of [-W / 2, W / 2]) chochin(m, x, 0.6, TOP - 0.05, TOP - 0.52, 0.16);                                // two paper lanterns on the tie beams, clear of a hat
+  const ex = (r.f() < 0.5 ? -1 : 1) * (door + 0.45), ez = D + 0.95; chochin(m, ex, ez, 2.84, 2.2, 0.15);              // one outside, under the eave beside the door, above the heads of passers-by
   const bx = 2.95, bz = 2.2;
   for (const [sx, sz] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) post(m, bx + sx * 0.15, bz + sz * 0.15, F, F + 0.7, 0.016, darkWood);
   m.box([bx, F + 0.47, bz], [0.14, 0.2, 0.14], undefined, { color: [1.0, 0.66, 0.34], mat: WOOD | EMISSIVE, bevel: 0.005 });
@@ -154,7 +155,7 @@ export function makeHouse(seed: number): Parts {
     floors: [B([0, F / 2, 0], [W, F / 2, D]), B([0, (F - 0.05) / 2, D + 0.47], [W + 0.1, (F - 0.05) / 2, 0.45]), B([0, 0.125, D + 1.25], [0.75, 0.125, 0.3])],
     rooms: [B([0, (F + RIDGE) / 2, 0], [W, (RIDGE - F) / 2 + 0.2, D])],
     lights: [ax, F + 0.55, az, 6.5, 1.0 * 4, 0.58 * 4, 0.26 * 4, 0, F + 0.35, hz, 5, 1.0 * 3, 0.36 * 3, 0.1 * 3, bx, F + 0.5, bz, 6, 1.0 * 3.5, 0.6 * 3.5, 0.28 * 3.5,
-      ...[-W / 2, W / 2].flatMap(x => [x, TOP - 0.3, 0.6, 7.5, 1.0 * 4, 0.7 * 4, 0.38 * 4])],
+      ...[-W / 2, W / 2].flatMap(x => [x, TOP - 0.3, 0.6, 7.5, 1.0 * 4, 0.7 * 4, 0.38 * 4]), ex, 2.4, ez, 8.5, 1.0 * 4.5, 0.6 * 4.5, 0.28 * 4.5],
   });
 }
 
