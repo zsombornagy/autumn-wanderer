@@ -1,13 +1,28 @@
 // The people of the valley: villagers, pilgrims and monks walking the path. Each has a stretch of path it goes up and down, keeping to its
 // side, slowing for whoever is in the way, and stopping now and then at a wayside shrine to bow. They are animated by the same procedural
 // walk as the wanderer (character.ts, pose.ts), without the cape; far from the camera only their position is kept up
-import { RNG, clamp, lerp, mix3, type Vec3 } from '../math.js';
+import { RNG, clamp, lerp, mix3, sstep, type Vec3 } from '../math.js';
 import { Character } from './character.js';
 import type { Environment } from './environment.js';
 import type { World } from '../world/world.js';
 import { kindOf } from '../world/village.js';
 
-/** Garment colours for hero_fs, linear: jacket, its woven pattern, trousers, sash and its pattern, scarf; and whether a straw hat is worn */
+/** A face for hero_fs and skin_vs: complexion (linear) and age 0..1; hair colour and style (0 short with a topknot, 1 shaved, 2 long
+ * and tied back); beard (0 none, 1 stubble, 2 moustache and chin tuft, 3 full); brow thickness 0..1; eye size (1 the wanderer's);
+ * feminine 0..1; and the shape: jaw width, nose, cheekbones, chin, each -1..1 */
+export interface Face {
+  skin: Vec3;
+  age: number;
+  hair: Vec3;
+  style: number;
+  beard: number;
+  brows: number;
+  eyes: number;
+  fem: number;
+  shape: [number, number, number, number];
+}
+/** Garment colours for hero_fs, linear: jacket, its woven pattern, trousers, sash and its pattern, scarf; whether a straw hat is worn;
+ * and the face under it */
 export interface Outfit {
   jacket: Vec3;
   pattern: Vec3;
@@ -16,6 +31,7 @@ export interface Outfit {
   sash2: Vec3;
   scarf: Vec3;
   hat: boolean;
+  face: Face;
 }
 /** The wanderer's own clothes */
 export const WANDERER: Outfit = {
@@ -26,7 +42,45 @@ export const WANDERER: Outfit = {
   sash2: [0.34, 0.16, 0.045],
   scarf: [0.3, 0.255, 0.19],
   hat: true,
+  face: {
+    skin: [0.5, 0.3, 0.195],
+    age: 0.2,
+    hair: [0.016, 0.012, 0.01],
+    style: 0,
+    beard: 1,
+    brows: 0.6,
+    eyes: 1,
+    fem: 0,
+    shape: [0.2, 0, 0.2, 0.1],
+  },
 };
+
+const SKINS: Vec3[] = [
+  [0.55, 0.34, 0.23],
+  [0.5, 0.3, 0.195],
+  [0.44, 0.26, 0.16],
+  [0.36, 0.2, 0.12],
+  [0.58, 0.39, 0.28],
+];
+/** A villager's face: a monk's head is shaved; a woman wears her hair long and tied back; the old go grey */
+function face(rng: RNG, monk: boolean): Face {
+  const fem = !monk && rng.f() < 0.4,
+    age = Math.pow(rng.f(), 1.3),
+    grey = Math.max(0, age - 0.5) * 2 * rng.r(0.4, 1),
+    dark: Vec3 = rng.f() < 0.8 ? [0.016, 0.012, 0.01] : [0.05, 0.03, 0.018],
+    m = (k: number) => rng.r(-1, 1) * k;
+  return {
+    skin: mix3(SKINS[Math.floor(rng.f() * SKINS.length)], [0.5, 0.3, 0.2], rng.r(0, 0.4)),
+    age,
+    hair: mix3(dark, [0.28, 0.27, 0.26], grey),
+    style: monk ? 1 : fem ? 2 : 0,
+    beard: fem || (monk && rng.f() < 0.7) ? 0 : Math.floor(rng.f() * (age > 0.4 ? 4 : 2.6)),
+    brows: rng.r(0.1, 1),
+    eyes: rng.r(0.92, 1.05) * (fem ? 1.04 : 1),
+    fem: fem ? 1 : 0,
+    shape: [m(1) - (fem ? 0.5 : 0), m(1), m(1), m(1) - (fem ? 0.3 : 0)],
+  };
+}
 
 const DYES: Vec3[] = [
   [0.02, 0.03, 0.066],
@@ -45,6 +99,14 @@ const SASHES: Vec3[] = [
   [0.03, 0.03, 0.03],
   [0.3, 0.12, 0.03],
 ];
+
+/** How much of a person to draw seen from the camera: all of them, unless the camera is about to go inside them. Distance from the
+ * camera to their body, a capsule from shin to crown, 0.3 m wide: gone within 0.35 m of it, whole from 0.8 m */
+export function seenFrom(cam: Vec3, feet: Vec3): number {
+  const y = clamp(cam[1], feet[1] + 0.3, feet[1] + 1.65),
+    d = Math.hypot(cam[0] - feet[0], cam[1] - y, cam[2] - feet[2]) - 0.3;
+  return sstep(0.05, 0.5, d);
+}
 
 export class Walker {
   readonly body: Character;
@@ -77,6 +139,7 @@ export class Walker {
       sash2: [rng.r(0.15, 0.35), rng.r(0.1, 0.2), rng.r(0.04, 0.1)],
       scarf: mix3([0.3, 0.255, 0.19], DYES[Math.floor(rng.f() * DYES.length)], rng.r(0, 0.8)),
       hat: !monk && rng.f() < 0.65,
+      face: face(rng, monk),
     };
     this.s = rng.r(from, to);
     this.dir = rng.f() < 0.5 ? 1 : -1;

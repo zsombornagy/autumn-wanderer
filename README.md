@@ -109,7 +109,7 @@ Dry gardens: raked gravel inside a stone border, with large rocks on islands of 
 
 ![One of the walkers](docs/img/places/people.jpg)
 
-Fifteen people walk along the path, most of them around the village. Each has a different outfit, and some wear a straw hat. They keep to one side of the path, step round each other and you at a walking pace (or wait, but never shuffle), and turn back at the ends of their stretch. At a shrine they sometimes stop and bow for a few seconds. They use the same procedural walk as the wanderer, without the cape.
+Fifteen people walk along the path, most of them around the village. Each has a different outfit and a face of their own: young or old, fair or tanned, with or without a beard; the monks' heads are shaved, and the women wear their hair in a bun. Some wear a straw hat. They keep to one side of the path, step round each other, you and the camera at a walking pace (or wait, but never shuffle), and turn back at the ends of their stretch. At a shrine they sometimes stop and bow for a few seconds. They use the same procedural walk as the wanderer, without the cape.
 
 ## How it works
 
@@ -183,7 +183,7 @@ runs the unit tests in `tests/` on Node, without a browser: maths, the path, col
 - `test.html?cam=3,2,150,0,-3` fixed camera: x, height above ground, z, yaw, pitch
 - `test.html?walk=1.75&follow=10,-4,4&weather=rain&time=15` walking, with the camera at yaw, pitch, distance
 - `test.html?tour=33&frames=200` a moment of the tour
-- `&press=jump@60` an action at a frame (`jump@60-300` holds it down until frame 300; the actions are listed in `src/game/input.ts`), `&pos=x,z,heading` where the wanderer starts, `&heights=x,z,radius` the ground around a point, `&orbit=90,4.2` the camera at an angle and distance from the wanderer, `&look=x,y,z,x,y,z` the camera from one point to another, `&strip=16,3` a filmstrip of 16 pictures 3 frames apart, `&trace=crouch,vy,footL` values of the wanderer per picture (a bone name gives its place and height above the ground)
+- `&press=jump@60` an action at a frame (`jump@60-300` holds it down until frame 300; the actions are listed in `src/game/input.ts`), `&pos=x,z,heading` where the wanderer starts, `&heights=x,z,radius` the ground around a point, `&orbit=90,4.2[,height,aim]` the camera at an angle and distance from the wanderer (or from villager `&who=i`), raised by height and aimed at that height above the feet (default 0.95), `&face=0.6[,angle]` the camera in front of a face (from the head bone; add `&still` to make the villagers stand and `&bare` to take their hats off, and it logs the face), `&look=x,y,z,x,y,z` the camera from one point to another, `&strip=16,3` a filmstrip of 16 pictures 3 frames apart, `&trace=crouch,vy,footL` values of the wanderer per picture (a bone name gives its place and height above the ground)
 - `&view=normals` a rendering pass, `&profile` time per pass, `&light` the phone quality
 - `&meet=3` the wanderer stands where villager 3 will pass; `&trace=npc` follows the nearest villager (distance, speed, stride, standing)
 - `&audio=10` renders ten seconds of the soundscape offline instead of pictures, draws its spectrogram and level, and logs the level every half second; `&only=steps,birds` or `&mix=wind:0,voices:2` solo or change parts of the mix (the parts are `MIX` in `src/audio/soundscape.ts`); `&bolt=60` a lightning strike at that frame

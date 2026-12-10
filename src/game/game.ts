@@ -118,7 +118,10 @@ export class Game {
       hero.update(dt, steer(held, this.stick, rig.yaw, this.autoWalk), env, rig.yaw);
       this.camera = rig.update(dt, hero, this.world.collision);
     }
-    this.people.update(dt, env, this.camera.pos, [hero.pos]);
+    // people step round the wanderer, and round the camera when it is down among them
+    const cam = this.camera.pos,
+      low = cam[1] - this.ground(cam[0], cam[2]) < 2.6;
+    this.people.update(dt, env, cam, low ? [hero.pos, cam] : [hero.pos]);
     for (const w of this.people.walkers) {
       // nobody walks through anybody
       const p = w.body.pos,

@@ -8,18 +8,24 @@ try {
   // stand on the path where villager i will come by in a few seconds: meet=i
   if (q.has('meet')) { const w = game.people.walkers[+q.get('meet')], p = game.world.path.at(w.s + w.dir * 7, w.dir * w.lane); hero.teleport(p.x, p.z, w.dir > 0 ? Math.PI : 0); rig.reset(hero.pos); }
   if (q.get('pos')) { const p = q.get('pos').split(',').map(Number); hero.teleport(p[0], p[1], (p[2] ?? 180) * rad); rig.reset(hero.pos); } if (q.get('follow')) { const f = q.get('follow').split(',').map(Number); rig.yaw = f[0] * rad; rig.pitch = f[1] * rad; rig.dist = f[2]; rig.reset(hero.pos); }
+  // still: the villagers stand where they are; bare: they take their hats off (to look at faces with who= and orbit=)
+  for (const w of game.people.walkers) { if (q.has('still')) w.wait = 1e9; if (q.has('bare')) w.outfit.hat = false; }
+  if (q.has('who') && q.get('face')) { const b = game.people.walkers[+q.get('who')].body; hero.teleport(b.pos[0] + 3, b.pos[2] + 3, 0); rig.reset(hero.pos); log(JSON.stringify(game.people.walkers[+q.get('who')].outfit.face, (k, v) => typeof v === 'number' ? +v.toFixed(2) : v)); } // near enough to be animated
   game.autoWalk = +(q.get('walk') ?? 0); if (q.get('tour')) { game.tour(true); game.film.t = +q.get('tour'); }
   const v = q.get('cam')?.split(',').map(Number), N = +(q.get('frames') ?? 60), sz = (q.get('size') ?? '1280x720').split('x').map(Number); document.getElementById('c').width = sz[0]; document.getElementById('c').height = sz[1]; r.resize(...sz, +(q.get('scale') ?? 0.667)); let up = 0, dr = 0, wall = 0;
   // the camera: cam= fixed, look=from x,y,z,to x,y,z[,fov] in world coordinates, or orbit=angle,distance,height around the wanderer, the angle from straight ahead of it
   const orbit = q.get('orbit')?.split(',').map(Number), look = q.get('look')?.split(',').map(Number), place = () => {
     if (v) { const cp = Math.cos(v[4] * rad); game.camera = { pos: [v[0], v[1] + Math.max(0, game.ground(v[0], v[2])), v[2]], fwd: [Math.sin(v[3] * rad) * cp, Math.sin(v[4] * rad), -Math.cos(v[3] * rad) * cp], fov: (v[5] ?? 50) * rad, focus: 12, dof: 0 }; }
     if (look) { const d = [look[3] - look[0], look[4] - look[1], look[5] - look[2]], l = Math.hypot(...d); game.camera = { pos: look.slice(0, 3), fwd: d.map(x => x / l), fov: (look[6] ?? 40) * rad, focus: l, dof: 0 }; }
-    if (orbit) { const o = q.has('who') ? game.people.walkers[+q.get('who')].body : hero, a = o.heading + orbit[0] * rad, at = [o.pos[0], o.pos[1] + 0.95, o.pos[2]], p = [at[0] + Math.sin(a) * orbit[1], at[1] + (orbit[2] ?? 0), at[2] + Math.cos(a) * orbit[1]], d = [at[0] - p[0], at[1] - p[1], at[2] - p[2]], l = Math.hypot(...d);
+    if (orbit) { const o = q.has('who') ? game.people.walkers[+q.get('who')].body : hero, a = o.heading + orbit[0] * rad, at = [o.pos[0], o.pos[1] + (orbit[3] ?? 0.95), o.pos[2]], p = [at[0] + Math.sin(a) * orbit[1], at[1] + (orbit[2] ?? 0), at[2] + Math.cos(a) * orbit[1]], d = [at[0] - p[0], at[1] - p[1], at[2] - p[2]], l = Math.hypot(...d);
       game.camera = { pos: p, fwd: d.map(x => x / l), fov: 40 * rad, focus: l, dof: 0 }; }
+    // face=distance[,angle]: the camera in front of a face (the wanderer's, or villager who=i), from its head bone
+    if (q.get('face')) { const [dist, ang = 0] = q.get('face').split(',').map(Number), o = q.has('who') ? game.people.walkers[+q.get('who')].body : hero, m = o.skin.subarray(3 * 16), x = (c, i) => m[i] * c[0] + m[4 + i] * c[1] + m[8 + i] * c[2], at = [0, 1, 2].map(i => x([0, 1.62, 0.03], i) + m[12 + i]), f = [0, 1, 2].map(i => x([Math.sin(ang * rad), 0, Math.cos(ang * rad)], i)), p = at.map((v, i) => v + f[i] * dist);
+      game.camera = { pos: p, fwd: f.map(v => -v), fov: 40 * rad, focus: dist, dof: 0 }; }
   };
   // the villager nearest the wanderer: distance, speed, stride (0 shuffling .. 1 walking) and whether it stands: trace=npc
   const npc = () => { const w = game.people.walkers.reduce((a, b) => Math.hypot(b.body.pos[0] - hero.pos[0], b.body.pos[2] - hero.pos[2]) < Math.hypot(a.body.pos[0] - hero.pos[0], a.body.pos[2] - hero.pos[2]) ? b : a), b = w.body;
-    return `d ${Math.hypot(b.pos[0] - hero.pos[0], b.pos[2] - hero.pos[2]).toFixed(2)} v ${b.speed.toFixed(2)} stride ${b.fade.toFixed(2)}${w.standing ? ' standing' : ''}`; };
+    const c = game.camera.pos, near = Math.min(...game.people.walkers.map(o => Math.hypot(o.body.pos[0] - c[0], o.body.pos[2] - c[2]))); return `d ${Math.hypot(b.pos[0] - hero.pos[0], b.pos[2] - hero.pos[2]).toFixed(2)} v ${b.speed.toFixed(2)} stride ${b.fade.toFixed(2)}${w.standing ? ' standing' : ''} camera to nearest ${near.toFixed(2)}`; };
   // a joint in the world, and its height above the ground: trace=footL,footR
   const joint = b => { const m = hero.skin.subarray(b * 16), [x, y, z] = REST[b], w = [0, 1, 2].map(i => m[i] * x + m[4 + i] * y + m[8 + i] * z + m[12 + i]); return `${w[0].toFixed(3)},${w[2].toFixed(3)} up ${(w[1] - game.ground(w[0], w[2])).toFixed(3)}`; };
   // heights=x,z,radius prints the ground around a point: a 9 x 9 grid, north (-z) up
@@ -71,6 +77,7 @@ try {
       for (let k = 0; k < every; k++) { game.update(1 / 60); place(); keysAt(N + f * every + k); r.render(game.camera, 1 / 60); }
       if (q.has('trace')) log(`${f}: ${q.get('trace').split(',').map(k => k + ' ' + (k in B ? joint(B[k]) : k === 'cam' ? game.camera.pos.map(v => v.toFixed(3)).join(',') : k === 'at' ? hero.pos.map(v => v.toFixed(3)).join(',') : k === 'npc' ? npc() : (+hero[k]).toFixed(3))).join('  ')}`);
       g.readPixels(0, 0, 1, 1, g.RGBA, g.UNSIGNED_BYTE, new Uint8Array(4)); bc.drawImage(src, (src.width - sw) / 2, (src.height - sh) / 2, sw, sh, (f % cols) * w, Math.floor(f / cols) * h, w, h);
+      await new Promise(r => requestAnimationFrame(r)); // let the browser breathe: hundreds of frames in one task can stall WebKit
     }
   } else bc.drawImage(document.getElementById('c'), 0, 0, 1280, 720);
   document.body.replaceChildren(b); await new Promise(f => setTimeout(f, 300));

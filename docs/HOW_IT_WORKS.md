@@ -76,7 +76,7 @@ Nothing is downloaded but the code (under 1 MB). Building the world takes about 
 
 **Indoors.** The nearest eight rooms go to the shaders as boxes. Inside one, rain is not drawn, surfaces stay dry, and sky light fades from the open front towards the back wall, so a house is dim by day and lit by its hearth and paper lamp at night. The sun's shadows already come from the roof.
 
-**People** (`people.ts`). Fifteen people walk stretches of the path, most of them in the village. They are the same `Character` as the wanderer (`character.ts`, animated by `pose.ts`) without the cape, and are drawn from the same skinned mesh, simplified, with or without the hat. Their clothes are uniforms of the garment shader, so each wears its own colours. They keep to their side of the path, step round whoever is in their way at a walking pace or wait (never creeping: at a crawl their feet would slide), turn back at the ends of their stretch, and sometimes stop at a shrine and bow. Far from the camera only their positions are kept up.
+**People** (`people.ts`). Fifteen people walk stretches of the path, most of them in the village. They are the same `Character` as the wanderer (`character.ts`, animated by `pose.ts`) without the cape, and are drawn from the same skinned mesh, simplified, with or without the hat. Their clothes and faces are uniforms of the garment shader, so each wears its own colours and has a face of their own (see *Faces* below). They keep to their side of the path, step round whoever is in their way (the camera too, when it is down among them) at a walking pace or wait (never creeping: at a crawl their feet would slide), turn back at the ends of their stretch, and sometimes stop at a shrine and bow. Far from the camera only their positions are kept up. Should the camera still come within a hand's breadth of one, they dither away (`seenFrom`) rather than fill the screen with the inside of a head.
 
 ---
 
@@ -231,6 +231,9 @@ The wanderer is modelled with **signed distance fields**: ellipsoids and cones t
 
 ### Garments
 The mesh carries shapes only. Lapels, woven crosses, sash pattern, stitching, stubble and eyes are drawn by `hero_fs` per pixel, in the coordinates of the resting pose. Edges stay sharp at any distance and patterns stick to the cloth. The same shader adds wrinkles as a height field that tilts the normal.
+
+### Faces
+The head is one surface-net mesh for everyone; a `Face` (`people.ts`) makes it someone. `skin_vs` reshapes it a little in the rest pose: a wider or narrower jaw, a bigger nose, higher cheekbones, a longer chin, a softer brow, and for women fuller hair and a bun. `paintHead` in `hero_fs` then paints it on the undeformed surface, so the details move with the shape: a complexion with warmer cheeks and a cooler jaw, shaded hollows (eye sockets, beside the nose, under the lip), almond eyes with a streaked iris, a catchlight and a lid line, tapering brows drawn as hairs, lips, the lines of age (forehead, crow's feet, nose to mouth), stubble, a moustache and chin tuft or a full beard, and a hairline that comes down to sideburns, or a centre parting, or a shaved head. Each villager draws age, complexion, hair, beard, brows, eye size and shape at random; monks are shaved, women beardless, and the old go grey. `test.html?who=3&face=0.6&still&bare` looks one in the face.
 
 ### Animation
 There are no keyframes. `src/game/character.ts` moves the character (walking, jumping, gliding, rolling); `src/game/pose.ts` computes its pose from speed, turning, acceleration and weather, and `motion.ts` holds the numbers both share:

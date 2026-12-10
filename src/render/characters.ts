@@ -4,7 +4,7 @@ import { simplify } from '../world/simplify.js';
 import { Block, MESH, SKIN, type GPU, type Textures, type Uniforms } from './gl.js';
 import type { MeshData } from '../world/mesh.js';
 import type { Character } from '../game/character.js';
-import { WANDERER, type Outfit, type People } from '../game/people.js';
+import { WANDERER, seenFrom, type Outfit, type People } from '../game/people.js';
 import type { Vec3 } from '../math.js';
 import type { Quality } from '../quality.js';
 
@@ -19,14 +19,19 @@ const NEAR_CELL = 0.011,
   MAX_DIST = 80,
   SHADOW_DIST = 45;
 
-/** Garment colours as hero_fs reads them */
-const look = (o: Outfit): Uniforms => ({
+/** Garment colours and the face, as hero_fs and skin_vs read them */
+const look = (o: Outfit, seen = 1): Uniforms => ({
+  seen: ['1f', [seen]],
   jacket: ['4f', [...o.jacket, 0]],
   pattern: ['4f', [...o.pattern, 0]],
   hakama: ['4f', [...o.hakama, 0]],
   sash: ['4f', [...o.sash, 0]],
   sash2: ['4f', [...o.sash2, 0]],
   scarf: ['4f', [...o.scarf, 0]],
+  skin: ['4f', [...o.face.skin, o.face.age]],
+  hair: ['4f', [...o.face.hair, o.face.style]],
+  face: ['4f', [o.face.beard, o.face.brows, o.face.eyes, o.face.fem]],
+  shape: ['4f', o.face.shape],
 });
 
 export class Characters {
@@ -122,7 +127,7 @@ export class Characters {
     for (const k of this.seen) {
       const w = this.people.walkers[k],
         p = w.body.pos;
-      G.use('npc', mat, look(w.outfit));
+      G.use('npc', mat, look(w.outfit, seenFrom(cam, p)));
       this.#person(k, Math.hypot(p[0] - cam[0], p[2] - cam[2]) > FAR);
     }
     g.bindVertexArray(null);
