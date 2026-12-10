@@ -4,7 +4,7 @@ import { INSTANCE, MESH, type Attribs, type GPU, type Tex, type Uniforms } from 
 import { sees, type FrameView } from './frame.js';
 import type { Shadows } from './shadows.js';
 import type { Quality } from '../quality.js';
-import type { Mesh, World } from '../world/world.js';
+import type { Assets, Mesh } from './assets.js';
 
 const MAX_INSTANCES = 60000, MOST_PER_KIND = 40000;
 /** impostors read only the instance buffer, so their attributes start at location 0 */
@@ -27,7 +27,7 @@ export class Scenery {
   private places: Place[] = []; private top = 0; private full = false;
   private readonly vaos = new Map<object, Map<number, WebGLVertexArrayObject>>();
 
-  constructor(private readonly gpu: GPU, private readonly q: Quality, private readonly world: World) {
+  constructor(private readonly gpu: GPU, private readonly q: Quality, private readonly assets: Assets) {
     const r = (n: string, vs: string, fs?: string) => gpu.program(n, { vs, fs });
     r('mesh', 'mesh_vs', 'mesh_fs'); r('tree', 'tree_vs', 'wood_fs'); r('leaf', 'tree_vs', 'leaf_fs'); r('impostor', 'imp_vs', 'imp_fs'); r('bake', 'bake_vs', 'bake_fs');
     r('shMesh', 'sh_mesh_vs'); r('shTree', 'sh_tree_vs'); r('shLeaf', 'sh_tree_vs', 'sh_leaf_fs');
@@ -64,7 +64,7 @@ export class Scenery {
   // ---------------------------------------------------------------- culling
   /** Picks what is seen and what casts shadows, at the right level of detail, and uploads the instances */
   cull(V: FrameView, shadows: Shadows, tight = false): DrawLists {
-    const { world, q } = this, cp = V.cam.pos, zoom = V.ty / Math.tan(25 * Math.PI / 180) * q.treeZoom;
+    const { assets, q } = this, cp = V.cam.pos, zoom = V.ty / Math.tan(25 * Math.PI / 180) * q.treeZoom;
     const out: DrawLists = { wood: [], leaf: [], imp: [], mesh: [], shWood: [[], [], [], []], shLeaf: [[], [], [], []], shMesh: [[], [], [], []] };
     const reaches = (c: number, x: number, y: number, z: number, r: number) => shadows.reaches(c, x, y, z, r, V.lx, V.ly, V.lz);
     let slot = 0; this.count = 0;
@@ -79,7 +79,7 @@ export class Scenery {
     const emit = (to: Run[], mesh: Mesh, r: { off: number, n: number }) => { if (r.n) to.push({ mesh, ...r }); };
     const always = () => 0;
 
-    world.models.forEach((m, k) => {
+    assets.models.forEach((m, k) => {
       // trees: two meshes up close, then impostors, with a cross-fade between each
       const big = m.kind !== 3, r0 = (big ? (m.kind === 2 ? 48 : 64) : 22) / zoom, r1 = (big ? (m.kind === 2 ? 135 : 170) : 60) / zoom, b0 = big ? 6 : 3, b1 = big ? 16 : 8, rMax = big ? 1700 : 300;
       const { n, inst: a, extra } = m.trees, D = this.dist, seen: number[] = [], sh: number[][] = [[], [], [], []];
@@ -95,7 +95,7 @@ export class Scenery {
       [l0, l1].forEach((r, lod) => { emit(out.wood, m.wood[lod], r); emit(out.leaf, m.leaf[lod], r); }); if (l2.n) out.imp.push({ k, ...l2 });
       sh.forEach((s, c) => { const r = run(a, s, always), lod = c < q.treeShadowLod1 ? 1 : 2; emit(out.shWood[c], m.wood[lod], r); emit(out.shLeaf[c], m.leaf[lod], r); });
     });
-    for (const { hi, lo, at } of world.rocks) {
+    for (const { hi, lo, at } of assets.rocks) {
       const near: number[] = [], far: number[] = [], sh: number[][] = [[], [], [], []], a = at.inst;
       for (let i = 0; i < at.n; i++) {
         const x = a[i * 12], y = a[i * 12 + 1], z = a[i * 12 + 2], R = at.extra[i], d = Math.sqrt((x - cp[0]) ** 2 + (y - cp[1]) ** 2 + (z - cp[2]) ** 2); if (d > R * 230 + 12) continue;
@@ -104,7 +104,7 @@ export class Scenery {
       }
       emit(out.mesh, hi, run(a, near, always)); emit(out.mesh, lo, run(a, far, always)); sh.forEach((s, c) => emit(out.shMesh[c], lo, run(a, s, always)));
     }
-    for (const { mesh, at } of world.props) {
+    for (const { mesh, at } of assets.props) {
       const see: number[] = [], far: number[] = [], sh: number[][] = [[], [], [], []], low = mesh.low ?? mesh, a = at.inst;
       for (let i = 0; i < at.n; i++) {
         const x = a[i * 12], y = a[i * 12 + 1], z = a[i * 12 + 2], R = mesh.radius * a[i * 12 + 3], d = Math.sqrt((x - cp[0]) ** 2 + (y - cp[1]) ** 2 + (z - cp[2]) ** 2); if (d > R * 260) continue;
@@ -122,22 +122,22 @@ export class Scenery {
   #draw(list: Run[]) { const g = this.gpu.g; for (const d of list) { g.bindVertexArray(this.#vao(d.mesh, d.off)); g.drawElementsInstanced(g.TRIANGLES, d.mesh.count, g.UNSIGNED_INT, 0, d.n); } }
   /** Rocks, props and near trees into the g-buffer */
   draw(D: DrawLists) {
-    const G = this.gpu, T = this.world.tex, mat = { C: T.matColor, Nn: T.matNormal, noise: T.noise2D };
+    const G = this.gpu, T = this.assets.tex, mat = { C: T.matColor, Nn: T.matNormal, noise: T.noise2D };
     G.use('mesh', mat); this.#draw(D.mesh); G.use('tree', mat); this.#draw(D.wood); G.use('leaf', { noise: T.noise2D, F0: T.fol0, F1: T.fol1 }); this.#draw(D.leaf);
   }
   drawImpostors(D: DrawLists) {
-    const G = this.gpu, g = G.g, T = this.world.tex, M = this.world.models;
+    const G = this.gpu, g = G.g, T = this.assets.tex, M = this.assets.models;
     G.use('impostor', { A: this.impA, B: this.impB, noise: T.noise2D }, { rows: ['1f', M.length] });
     for (const d of D.imp) { const m = M[d.k]; G.uniforms({ dim: ['4f', [m.w, m.h, d.k, m.kind]] }); g.bindVertexArray(this.#vao(null, d.off)); g.drawArraysInstanced(g.TRIANGLES, 0, 6, d.n); }
   }
   drawShadow(D: DrawLists, c: number, vp: Uniforms) {
-    const G = this.gpu, T = this.world.tex;
+    const G = this.gpu, T = this.assets.tex;
     G.use('shMesh', {}, vp); this.#draw(D.shMesh[c]); G.use('shTree', { noise: T.noise2D }, vp); this.#draw(D.shWood[c]); G.use('shLeaf', { noise: T.noise2D, F0: T.fol0 }, vp); this.#draw(D.shLeaf[c]);
   }
 
   /** Every species from eight sides, 256 x 256 pixels each: colour and normals, one row per species */
   #bakeImpostors() {
-    const G = this.gpu, g = G.g, T = this.world.tex, M = this.world.models, w = 2048, h = 256 * M.length, depth = G.tex('DEPTH_COMPONENT32F', w, h);
+    const G = this.gpu, g = G.g, T = this.assets.tex, M = this.assets.models, w = 2048, h = 256 * M.length, depth = G.tex('DEPTH_COMPONENT32F', w, h);
     this.impA = G.tex('RGBA8', w, h, { mips: 6 }); this.impB = G.tex('RGBA8', w, h, { mips: 6 });
     G.target([this.impA, this.impB], depth); G.depth(true, g.GEQUAL); g.clearColor(0, 0, 0, 0); g.clearDepth(0); g.clear(g.COLOR_BUFFER_BIT | g.DEPTH_BUFFER_BIT);
     G.use('bake', { C: T.matColor, F0: T.fol0, F1: T.fol1 });

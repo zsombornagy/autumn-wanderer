@@ -1,7 +1,7 @@
 // The sky: atmosphere lookup tables, the sky panorama, the clouds, and the ambient light they give (spherical harmonics)
 import type { GPU, Tex } from './gl.js';
 import type { Quality } from '../quality.js';
-import type { WorldTextures } from '../world/world.js';
+import type { WorldTextures } from './assets.js';
 
 // Clouds: one texel of every 4x4 block is computed per renewal in a small texture, then moved to its place in the big one
 const BAYER = [0, 10, 2, 8, 5, 15, 7, 13, 1, 11, 3, 9, 4, 14, 6, 12];

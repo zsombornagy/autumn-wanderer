@@ -2,14 +2,14 @@
 import { sees, type FrameView } from './frame.js';
 import type { GPU } from './gl.js';
 import type { Quality } from '../quality.js';
-import type { World } from '../world/world.js';
+import type { Assets } from './assets.js';
 
 export class Terrain {
   /** patches drawn this frame */
   nodes = 0;
   private vao!: WebGLVertexArrayObject; private count = 0; private nodeBuffer!: WebGLBuffer;
 
-  constructor(private readonly gpu: GPU, private readonly q: Quality, private readonly world: World) {
+  constructor(private readonly gpu: GPU, private readonly q: Quality, private readonly assets: Assets) {
     gpu.program('terrain', { vs: 'terrain_vs', fs: 'terrain_fs', defines: { TERRAIN_GRID: q.terrainGrid } });
   }
   init() {
@@ -22,7 +22,7 @@ export class Terrain {
   /** Picks the patches in view, front to back: corner x, z, size, morph range */
   cull(V: FrameView) {
     const cp = V.cam.pos, nodes: number[][] = [], visit = (x: number, z: number, s: number, l: number) => {
-      const R = 44 * 2 ** l, cx = x + s / 2, cz = z + s / 2, hc = this.world.heightAt(cx, cz); if (!sees(V, cx, hc, cz, s * 0.72 + (l > 2 ? s * 0.45 : 8))) return;
+      const R = 44 * 2 ** l, cx = x + s / 2, cz = z + s / 2, hc = this.assets.world.heightAt(cx, cz); if (!sees(V, cx, hc, cz, s * 0.72 + (l > 2 ? s * 0.45 : 8))) return;
       const dx = Math.max(Math.abs(cp[0] - cx) - s / 2, 0), dz = Math.max(Math.abs(cp[2] - cz) - s / 2, 0), dy = l < 4 ? Math.max(Math.abs(cp[1] - hc) - s * 0.8 - 4, 0) : 0;
       if (l > 0 && Math.hypot(dx, dy, dz) < R / 2) for (let a = 0; a < 4; a++) visit(x + (a & 1) * s / 2, z + (a >> 1) * s / 2, s / 2, l - 1); else nodes.push([x, z, s, R]);
     };
@@ -31,7 +31,7 @@ export class Terrain {
     this.nodes = nodes.length;
   }
   draw() {
-    const G = this.gpu, g = G.g, T = this.world.tex; if (!this.nodes) return;
+    const G = this.gpu, g = G.g, T = this.assets.tex; if (!this.nodes) return;
     G.use('terrain', { C: T.matColor, Nn: T.matNormal, noise: T.noise2D, H: T.height, Nt: T.normal, ctrlT: T.ctrl, treeT: T.treeMap });
     g.bindVertexArray(this.vao); g.drawElementsInstanced(g.TRIANGLES, this.count, g.UNSIGNED_SHORT, 0, this.nodes);
   }

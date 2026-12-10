@@ -19,16 +19,16 @@ export class Characters {
   private hero!: { skin: Block, body: Part, shadow: Part, capeVAO: WebGLVertexArrayObject, capeB: WebGLBuffer, prevB: WebGLBuffer };
   private crowd!: { near: Part[], far: Part[], skins: Block[] };
   /** people drawn this frame */
-  private seen: number[] = []; private people!: People;
+  private seen: number[] = []; private people!: People; private wanderer!: Character;
 
-  constructor(private readonly gpu: GPU, private readonly q: Quality, readonly wanderer: Character) {
+  constructor(private readonly gpu: GPU, private readonly q: Quality) {
     const r = (n: string, vs: string, fs?: string) => gpu.program(n, { vs, fs });
     r('hero', 'skin_vs', 'hero_fs'); r('cape', 'cape_vs', 'cloth_fs'); r('shHero', 'sh_skin_vs'); r('shCape', 'sh_cape_vs');
     r('npc', 'skin_vs', 'hero_fs'); r('shNpc', 'sh_skin_vs');
   }
-  /** mesh: the skinned body (buildBody); people: who walks the valley */
-  init(mesh: MeshData, people: People) {
-    const G = this.gpu, g = G.g, cape = this.wanderer.cape!, vb = G.buffer('ARRAY_BUFFER', mesh.vertices), hat = mesh.hat ?? mesh.indices.length;
+  /** wanderer: the player's character; mesh: the skinned body (buildBody); people: who walks the valley */
+  init(wanderer: Character, mesh: MeshData, people: People) {
+    this.wanderer = wanderer; const G = this.gpu, g = G.g, cape = this.wanderer.cape!, vb = G.buffer('ARRAY_BUFFER', mesh.vertices), hat = mesh.hat ?? mesh.indices.length;
     const part = (ix: Uint32Array): Part => { const vao = g.createVertexArray(); g.bindVertexArray(vao); G.attributes(vb, 48, SKIN); G.buffer('ELEMENT_ARRAY_BUFFER', ix); return { vao, count: ix.length }; };
     const simpler = (ix: Uint32Array, cell: number, strict = true) => part(simplify(mesh.vertices, 12, ix, cell, strict));
     const body = this.q.heroCell ? simpler(mesh.indices, this.q.heroCell) : part(mesh.indices), shadow = simpler(mesh.indices, this.q.heroShadowCell, false);

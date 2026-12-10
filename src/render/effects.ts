@@ -1,14 +1,14 @@
 // Weather drawn over the scene: lightning bolts, and rain in a layer of its own that the final pass blends in
 import type { GPU, Tex } from './gl.js';
 import type { Strike, Weather } from '../game/environment.js';
-import type { World } from '../world/world.js';
+import type { Assets } from './assets.js';
 
 export class Effects {
   /** rain, at output size; empty when nothing falls */
   precip: Tex | null = null; none!: Tex;
   private boltVAO!: WebGLVertexArrayObject; private boltB!: WebGLBuffer;
 
-  constructor(private readonly gpu: GPU, private readonly world: World) {
+  constructor(private readonly gpu: GPU, private readonly assets: Assets) {
     const r = (n: string, vs: string, fs: string) => gpu.program(n, { vs, fs });
     r('precip', 'precip_vs', 'precip_fs'); r('splash', 'splash_vs', 'splash_fs'); r('bolt', 'bolt_vs', 'bolt_fs');
   }
@@ -32,7 +32,7 @@ export class Effects {
     const G = this.gpu, g = G.g, out = this.precip;
     if (!out || wx.rain <= 0.01) return this.none;
     G.target([out]); g.viewport(0, 0, out.w, out.h); g.disable(g.DEPTH_TEST); g.clearColor(0, 0, 0, 0); g.clear(g.COLOR_BUFFER_BIT); G.blendOver();
-    G.use('splash', { D: depth, sh, H: this.world.tex.height }); G.quads(2600);
+    G.use('splash', { D: depth, sh, H: this.assets.tex.height }); G.quads(2600);
     G.use('precip', { D: depth, sh }, { p: ['4f', [9000, 0, 0, 0]] }); G.quads(26000);
     g.disable(g.BLEND); return out;
   }

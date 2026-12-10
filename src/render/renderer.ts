@@ -16,7 +16,7 @@ import { Post } from './post.js';
 import type { Environment } from '../game/environment.js';
 import type { Character } from '../game/character.js';
 import type { Quality } from '../quality.js';
-import type { World } from '../world/world.js';
+import type { Assets } from './assets.js';
 import type { MeshData } from '../world/mesh.js';
 
 export const VIEWS = ['final', 'albedo', 'normals', 'material', 'depth', 'motion', 'occlusion', 'lighting', 'fog', 'cascades', 'clouds', 'shadowmap', 'sky'];
@@ -58,6 +58,8 @@ export class Renderer {
 
   readonly sky: Sky; readonly fog: Fog; readonly shadows: Shadows; readonly scenery: Scenery; readonly terrain: Terrain;
   readonly grass: Grass; readonly characters: Characters; readonly effects: Effects; readonly post: Post;
+  /** the wanderer, from init() */
+  hero!: Character;
   private U!: Block; private t: Targets | null = null;
   private lamps = new LampSet(MAX_LIGHTS);
   private prev = { vp: identity() as Mat4, cam: [0, 0, 0] as Vec3, hero: [0, 0, 0] as Vec3, time: 0 };
@@ -65,18 +67,19 @@ export class Renderer {
   private queries: WebGLQuery[] = []; private query: WebGLQuery | null = null;
 
   /** Registers every shader; call init() once they are compiled */
-  constructor(readonly gpu: GPU, readonly q: Quality, readonly world: World, readonly env: Environment, readonly hero: Character) {
-    this.sky = new Sky(gpu, q); this.fog = new Fog(gpu, q); this.shadows = new Shadows(gpu, q); this.scenery = new Scenery(gpu, q, world);
-    this.terrain = new Terrain(gpu, q, world); this.grass = new Grass(gpu, q, world); this.characters = new Characters(gpu, q, hero);
-    this.effects = new Effects(gpu, world); this.post = new Post(gpu);
+  constructor(readonly gpu: GPU, readonly q: Quality, readonly assets: Assets, readonly env: Environment) {
+    this.sky = new Sky(gpu, q); this.fog = new Fog(gpu, q); this.shadows = new Shadows(gpu, q); this.scenery = new Scenery(gpu, q, assets);
+    this.terrain = new Terrain(gpu, q, assets); this.grass = new Grass(gpu, q, assets); this.characters = new Characters(gpu, q);
+    this.effects = new Effects(gpu, assets); this.post = new Post(gpu);
     gpu.program('ssao', { fs: 'ssao' }); gpu.program('lighting', { fs: 'lighting' }); gpu.program('composite', { fs: 'composite', defines: this.fog.defines });
     gpu.program('water', { vs: 'water_vs', fs: 'water_fs' }); gpu.program('particles', { vs: 'leaf_part_vs', fs: 'leaf_part_fs' });
   }
-  /** Call after the shaders are compiled and the world is generated. body: the wanderer's skinned mesh */
-  init(body: MeshData, people: People) {
+  /** Call after the shaders are compiled and the world is generated. hero: the wanderer; body: its skinned mesh */
+  init(hero: Character, body: MeshData, people: People) {
+    this.hero = hero;
     this.U = new Block(this.gpu, 'Frame', 0);
     for (const part of [this.sky, this.fog, this.shadows, this.terrain, this.effects, this.post, this.scenery]) part.init();
-    this.characters.init(body, people);
+    this.characters.init(hero, body, people);
   }
   resize(w: number, h: number, scale: number) {
     const G = this.gpu, nw = Math.max(64, Math.floor(w * scale) & ~1), nh = Math.max(64, Math.floor(h * scale) & ~1);
@@ -95,7 +98,7 @@ export class Renderer {
   cut() { this.frame = 0; this.sinceCut = 0; this.sky.full = true; }
 
   render(cam: Camera, dt: number) {
-    const G = this.gpu, g = G.g, { world, env, sky, shadows, scenery, characters, U } = this, T = world.tex, f = this.frame, t = this.t;
+    const G = this.gpu, g = G.g, { assets, env, sky, shadows, scenery, characters, U } = this, T = assets.tex, f = this.frame, t = this.t;
     if (!t) throw new Error('resize() before render()');
     this.time += dt; this.#beginTimer();
     const V = this.#constants(cam, dt), D = scenery.cull(V, shadows); this.terrain.cull(V);
@@ -104,7 +107,7 @@ export class Renderer {
     this.onMark?.('cull + upload');
 
     // sky, clouds, ambient light
-    if (!env.flashIsKey && dot(this.shadowedDir, env.keyDir) < Math.cos(0.0025)) { world.updateSun(env.keyDir); this.shadowedDir = env.keyDir; }
+    if (!env.flashIsKey && dot(this.shadowedDir, env.keyDir) < Math.cos(0.0025)) { this.assets.updateSun(env.keyDir); this.shadowedDir = env.keyDir; }
     sky.update(f, T, i => { U.set('params', [i, NEAR, this.exposure, 0]); U.upload(); });
     const sh = sky.ambient, skyT = { Sky: sky.view, Cl: sky.clouds, sh };
     this.onMark?.('sky + clouds');
@@ -153,7 +156,7 @@ export class Renderer {
   // ---------------------------------------------------------------- frame constants
   /** Camera, jitter, light, weather, lanterns and footprints into the frame uniforms; fits the shadow cascades; returns the view */
   #constants(cam: Camera, dt: number): FrameView {
-    const { env, hero, world, U } = this, wx = env.now, asp = this.outW / this.outH, view = viewMatrix(cam.pos, cam.fwd), nj = matMul(perspective(cam.fov, asp, NEAR), view), i = this.frame % 32 + 1;
+    const { env, hero, U } = this, world = this.assets.world, wx = env.now, asp = this.outW / this.outH, view = viewMatrix(cam.pos, cam.fwd), nj = matMul(perspective(cam.fov, asp, NEAR), view), i = this.frame % 32 + 1;
     const jx = (halton(i, 2) - 0.5) * 2 / this.rw, jy = (halton(i, 3) - 0.5) * 2 / this.rh, jm = identity(); jm[12] = jx; jm[13] = jy;
     const vp = matMul(jm, nj), heroPos = hero.pos;
     if (this.frame === 0) this.prev = { vp: nj, cam: cam.pos, hero: heroPos, time: this.time };

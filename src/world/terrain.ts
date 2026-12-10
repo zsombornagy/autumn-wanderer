@@ -1,12 +1,9 @@
-// The shape of the valley: generated on the GPU (gen_height_* in src/shaders/worldgen.glsl), then read back for everything the
-// processor needs to know about it (walking, placing trees, the camera). The path is laid out between two of the passes
+// The shape of the valley on the processor: the heights are generated on the GPU (render/assets.ts, gen_height_* in worldgen.glsl) and read
+// back; here they are looked up, smoothly, for walking, placing trees and the camera. The path is laid out on the heights between two passes
 import { clamp, lerp, norm, sstep, type Vec3 } from '../math.js';
-import type { GPU, Tex } from '../render/gl.js';
-import { Path } from './path.js';
 
 /** World size in metres, and heights per side */
 export const SIZE = 4096, RES = 2048;
-export const TERRAIN_KERNELS = ['gen_height_base', 'gen_height_erode', 'gen_height_final', 'gen_normals'];
 
 function spline(i: number, f: number) {
   const g = 1 - f;
@@ -28,7 +25,7 @@ export function normalAt(h: Float32Array, x: number, z: number): Vec3 {
 }
 
 /** The path from the far end of the valley up to the pagoda: x, y, z, half width per point. Heights follow the ground, smoothed */
-function layPath(h: Float32Array, pagoda: Vec3) {
+export function layPath(h: Float32Array, pagoda: Vec3) {
   const c = [[30, 420], [12, 330], [5, 262], [1.5, 205], [-1, 160], [-5, 128], [-19, 106], [-58, 105], [-112, 100], [-160, 70], [-192, 20], [-205, -45], [-196, -112], [-172, -170], [-146, -212], [-130, -247]];
   const p: number[][] = [];
   for (let k = 1; k < c.length - 2; k++) for (let s = 0; s < 14; s++) {         // Catmull-Rom through the control points
@@ -42,39 +39,4 @@ function layPath(h: Float32Array, pagoda: Vec3) {
   const last = hs.length - 1; hs[last] = pagoda[1];
   for (let i = 0; i < 9; i++) hs[last - i] = lerp(pagoda[1], hs[last - i], sstep(3, 9, i));
   return new Float32Array(p.flatMap(([x, z], i) => [x, hs[i], z, 1.75]));
-}
-/** Reads a single-channel float texture back. In strips, since the readable format has four channels */
-function read(G: GPU, x: Tex) {
-  const g = G.g, out = new Float32Array(x.w * x.h), rows = 256, strip = new Float32Array(x.w * rows * 4);
-  G.target([x]);
-  for (let y = 0; y < x.h; y += rows) {
-    g.readPixels(0, y, x.w, rows, g.RGBA, g.FLOAT, strip);
-    for (let i = 0; i < x.w * rows; i++) out[y * x.w + i] = strip[i * 4];
-  }
-  return out;
-}
-
-export interface Terrain {
-  /** heights, RES x RES, and the path */
-  h: Float32Array; path: Path;
-  height: Tex; normal: Tex;
-  /** r: path surface, g: closeness to the path, a: building pads (no grass) */
-  ctrl: Tex;
-}
-/** Raises the terrain: hills, the mountain ring (lower where the sun sets), the pagoda hill and the lake; gullies; then the path and the pagoda's pad */
-/** pads(heights so far, path): building pads to level, x, z, flat radius, height, radius cleared of grass, after the pagoda's own */
-export function shapeTerrain(G: GPU, sunDir: Vec3, pagoda: Vec3, pads: (h: Float32Array, path: Path) => number[] = () => []): Terrain {
-  const a = G.tex('R32F', RES, RES), b = G.tex('R32F', RES, RES), az = norm([sunDir[0], sunDir[2], 0]);
-  G.pass('gen_height_base', a, {}, { 'g.sunAz': ['4f', [az[0], az[1], 0, 0]] });
-  G.pass('gen_height_erode', b, { src: a });
-  const pre = read(G, b), path = new Path(layPath(pre, pagoda)), n = path.n, P = [pagoda[0], pagoda[2], 17, pagoda[1], 17, ...pads(pre, path)], np = P.length / 5;
-  const pathTex = G.tex('RGBA32F', n, 1), padTex = G.tex('RGBA32F', np * 2, 1), padData = new Float32Array(np * 8);
-  for (let i = 0; i < np; i++) padData.set([P[i * 5], P[i * 5 + 1], P[i * 5 + 2], P[i * 5 + 3], P[i * 5 + 4], 0, 0, 0], i * 8);
-  G.upload(pathTex, 'RGBA', 'FLOAT', path.points); G.upload(padTex, 'RGBA', 'FLOAT', padData);
-  const height = G.tex('R32F', RES, RES), ctrl = G.tex('RGBA8', RES, RES), normal = G.tex('RG16F', RES, RES);
-  G.pass('gen_height_final', [height, ctrl], { src: b, path: pathTex, pads: padTex }, { n: ['1ui', n], nPads: ['1ui', np] });
-  G.pass('gen_normals', normal, { h: height });
-  const h = read(G, height);
-  for (const x of [a, b, pathTex, padTex]) G.free(x);
-  return { h, path, height, normal, ctrl };
 }

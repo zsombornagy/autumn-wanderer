@@ -3,7 +3,7 @@
 import type { GPU } from './gl.js';
 import { sees, type FrameView } from './frame.js';
 import type { Quality } from '../quality.js';
-import type { World } from '../world/world.js';
+import type { Assets } from './assets.js';
 
 const MARGIN = 7, BATCH = 90000;
 
@@ -36,7 +36,7 @@ export class Grass {
   blades = 0;
   private job: { todo: Wanted[], n: number, fence: WebGLSync | null } | null = null;
   private readonly tf: WebGLTransformFeedback; private readonly out: WebGLBuffer; private cap = 0; private read: Float32Array | null = null;
-  constructor(readonly gpu: GPU, q: Quality, readonly world: World) {
+  constructor(readonly gpu: GPU, q: Quality, readonly assets: Assets) {
     gpu.program('grass', { vs: 'grass_vs', fs: 'grass_fs' }); gpu.program('plume', { vs: 'grass_vs', fs: 'plume_fs' });
     gpu.program('grassPlace', { vs: 'grass_place', feedback: ['tfA', 'tfB'] });
     this.density = q.grassDensity; this.tf = gpu.g.createTransformFeedback(); this.out = gpu.g.createBuffer();
@@ -50,14 +50,14 @@ export class Grass {
       for (let j = Math.floor((cz - R) / T); j <= Math.floor((cz + R) / T); j++) for (let i = Math.floor((cx - R) / T); i <= Math.floor((cx + R) / T); i++) {
         const key = (i + 4096) * 8192 + j + 4096; if (r.tiles.has(key)) continue;
         const x = (i + 0.5) * T, z = (j + 0.5) * T, d = Math.sqrt((x - cx) ** 2 + (z - cz) ** 2); if (d - half > R || d + half < r.r0 - MARGIN) continue;
-        if (onlyVisible && !sees(V, x, this.world.heightAt(x, z), z, half + 8)) continue;
+        if (onlyVisible && !sees(V, x, this.assets.world.heightAt(x, z), z, half + 8)) continue;
         list.push({ r, i, j, key, d: d / r.r1 });
       }
     }
     return list.sort((a, b) => a.d - b.d);
   }
   #start(list: Wanted[]) {
-    const G = this.gpu, g = G.g, T = this.world.tex, todo: Wanted[] = []; let n = 0;
+    const G = this.gpu, g = G.g, T = this.assets.tex, todo: Wanted[] = []; let n = 0;
     for (const t of list) { const c = t.r.cells ** 2; if (n && n + c > BATCH) break; todo.push(t); n += c; }
     G.use('grassPlace', { H: T.height, Nt: T.normal, noise: T.noise2D, ctrlT: T.ctrl, treeT: T.treeMap }); g.enable(g.RASTERIZER_DISCARD); g.bindVertexArray(G.emptyVAO);
     if (n > this.cap) { this.cap = Math.max(n, BATCH); g.bindBuffer(g.ARRAY_BUFFER, this.out); g.bufferData(g.ARRAY_BUFFER, this.cap * 32, g.STREAM_READ); g.bindBuffer(g.ARRAY_BUFFER, null); }
@@ -92,7 +92,7 @@ export class Grass {
     for (const r of this.rings) for (const [k, t] of r.tiles) if (Math.max(Math.abs(t.x - cx), Math.abs(t.z - cz)) > r.r1 + MARGIN + r.size * 1.5) { if (t.vao) { g.deleteVertexArray(t.vao); g.deleteBuffer(t.b); } r.tiles.delete(k); }
   }
   draw(V: FrameView) {
-    const G = this.gpu, g = G.g, T = this.world.tex, [cx, , cz] = V.cam.pos; this.blades = 0;
+    const G = this.gpu, g = G.g, T = this.assets.tex, [cx, , cz] = V.cam.pos; this.blades = 0;
     for (const r of this.rings) {
       const part = r.kind ? 1 : this.density;
       G.use(r.kind ? 'plume' : 'grass', { noise: T.noise2D, Nt: T.normal }, { seg: ['4ui', [r.seg, 0, 0, 0]], range: ['4f', [r.r0, r.r1, r.f0, r.f1]], wide: ['1f', part < 1 ? 1.3 : 1] });
