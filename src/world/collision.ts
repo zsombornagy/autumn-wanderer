@@ -1,11 +1,12 @@
 // What can be stood on and what is in the way: the terrain, floors (decks, terraces, the floors of buildings), walls, tree trunks and
 // other round posts for walking, and spheres and cylinders that the camera keeps clear of. Filled in once the valley is placed
+import type { Footing } from './parts.js';
 import { clamp, type Nums, type Vec3 } from '../math.js';
 import { Grid } from './grid.js';
 
 /** A box turned about the vertical: centre x, z, cos and sin of its yaw, half size, bottom and top. Its top may slope down
  *  towards its +z side by slope metres per metre (ramps) */
-export interface Solid { x: number; z: number; c: number; s: number; hx: number; hz: number; y0: number; y1: number; slope?: number }
+export interface Solid { x: number; z: number; c: number; s: number; hx: number; hz: number; y0: number; y1: number; slope?: number; footing?: Footing }
 /** A world point in a solid's frame: x, z */
 export const local = (o: Solid, x: number, z: number): [number, number] => { const dx = x - o.x, dz = z - o.z; return [o.c * dx - o.s * dz, o.s * dx + o.c * dz]; };
 /** For the camera: a sphere [x, y, z, radius], or a cylinder [x, top, z, -radius] standing on the ground */
@@ -32,10 +33,15 @@ export class Collision implements Surface {
   addFloor(o: Solid) { this.floors.add(o.x, o.z, o, Math.hypot(o.hx, o.hz) + 0.6); }
 
   /** Walkable height: the terrain, or the highest floor above x, z */
-  ground(x: number, z: number) {
-    let y = this.terrain(x, z);
-    for (const f of this.floors.at(x, z)) { const [lx, lz] = local(f, x, z); if (Math.abs(lx) <= f.hx && Math.abs(lz) <= f.hz) y = Math.max(y, f.slope ? f.y1 - f.slope * lz : f.y1); }
-    return y;
+  ground(x: number, z: number) { return Math.max(this.terrain(x, z), this.floorAt(x, z)?.top ?? -Infinity); }
+  /** The highest floor above x, z, and the height of its top there; null over open land */
+  floorAt(x: number, z: number): { floor: Solid, top: number } | null {
+    let best: { floor: Solid, top: number } | null = null;
+    for (const f of this.floors.at(x, z)) {
+      const [lx, lz] = local(f, x, z); if (Math.abs(lx) > f.hx || Math.abs(lz) > f.hz) continue;
+      const top = f.slope ? f.y1 - f.slope * lz : f.y1; if (!best || top > best.top) best = { floor: f, top };
+    }
+    return best;
   }
   /** Highest walkable surface within a hand's width, never below the water: what the camera has to stay above */
   floorNear(x: number, z: number) { const e = 0.22; return Math.max(this.ground(x, z), this.ground(x + e, z), this.ground(x - e, z), this.ground(x, z + e), this.ground(x, z - e), 0); }

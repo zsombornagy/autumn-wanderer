@@ -8,7 +8,7 @@ import { EMISSIVE, MAT, METAL, MOSSY, Mesh, TRIPLANAR } from './mesh.js';
 import { heightAt } from './terrain.js';
 import type { Path } from './path.js';
 import { chochin, roof } from './buildings.js';
-import { box, parts, type Box, type Parts, type Placement } from './parts.js';
+import { box, parts, stone, type Box, type Parts, type Placement } from './parts.js';
 
 /** The kinds of building */
 export type Kind = 'house' | 'hall' | 'hokora' | 'jizo' | 'ruin' | 'gate' | 'garden';
@@ -179,7 +179,7 @@ export function makeHall(): Parts {
     solids: [B([0, 2.5, -W], [W + 0.2, 1.6, 0.15]), B([-W, 2.5, 0], [0.15, 1.6, W + 0.2]), B([W, 2.5, 0], [0.15, 1.6, W + 0.2]),
       ...[-W / 3, W / 3].map(x => B([x, 2.5, W], [0.18, 1.6, 0.18])), B([0, 5.8, 0], [5.4, 1.6, 5.4]), B([0, F + 0.45, -W + 0.6], [1.5, 0.45, 0.7]), B([0, F + 0.3, W + 0.5], [0.62, 0.3, 0.32]),
       ...[-1, 1].map(s => B([s * 4.15, F + 0.4, 0], [0.06, 0.4, 4.15])), B([0, F + 0.4, -4.15], [4.15, 0.4, 0.06])],
-    floors: [B([0, 0.15, 0], [4.7, 0.15, 4.7]), B([0, F / 2, 0], [4.25, F / 2, 4.25]), B([0, 0.31, 4.45], [1.2, 0.31, 0.2])],
+    floors: [stone(B([0, 0.15, 0], [4.7, 0.15, 4.7])), B([0, F / 2, 0], [4.25, F / 2, 4.25]), stone(B([0, 0.31, 4.45], [1.2, 0.31, 0.2]))],
     rooms: [B([0, (F + TOP) / 2 + 0.1, 0], [W, (TOP - F) / 2 + 0.25, W])],
     lights: [0, F + 1.45, -W + 1.2, 6, 1.0 * 3.5, 0.62 * 3.5, 0.3 * 3.5, ...[-1.6, 1.6].flatMap(x => [x, TOP - 0.7, -0.4, 7.5, 1.0 * 4, 0.7 * 4, 0.38 * 4]), -2.4, TOP - 0.75, W + 0.25, 7, 1.0 * 3, 0.7 * 3, 0.4 * 3, 2.4, TOP - 0.75, W + 0.25, 7, 1.0 * 3, 0.7 * 3, 0.4 * 3],
   });
@@ -243,7 +243,7 @@ export function makeRuin(seed: number): Parts {
   }
   return parts(m, {
     solids: [...solids, B([0.6, H + 0.18, 0.9], [0.4, 0.2, 0.4])],
-    floors: [B([0, H / 2, 0], [W, H / 2, D]), B([0, 0.17, D + 0.55], [1.0, 0.17, 0.4])], rocks: [[-W - 0.8, D + 0.6, 0.55], [W + 1.2, -D + 0.3, 0.8], [W + 0.4, D + 0.9, 0.35]],
+    floors: [stone(B([0, H / 2, 0], [W, H / 2, D])), stone(B([0, 0.17, D + 0.55], [1.0, 0.17, 0.4]))], rocks: [[-W - 0.8, D + 0.6, 0.55], [W + 1.2, -D + 0.3, 0.8], [W + 0.4, D + 0.9, 0.35]],
   });
 }
 
@@ -288,7 +288,7 @@ export function makeGarden(seed: number): Parts {
   m.box([0, 0.42, D + 1.0], [1.6, 0.04, 0.22], undefined, { color: mul(wood, 0.8), mat: WOOD, bevel: 0.01 });
   for (const s of [-1, 1]) m.box([s * 1.3, 0.2, D + 1.0], [0.08, 0.2, 0.18], undefined, { color: [0.85, 0.84, 0.8], mat: CARVED, bevel: 0.03 });
   return parts(m, {
-    floors: [B([0, G / 2, 0], [W, G / 2, D])], solids: [B([0, 0.25, D + 1.0], [1.65, 0.22, 0.25])],
+    floors: [{ ...B([0, G / 2, 0], [W, G / 2, D]), footing: 'path' }], solids: [B([0, 0.25, D + 1.0], [1.65, 0.22, 0.25])],
     rocks: rocks.map(([x, z, s]) => [x, z, s] as Vec3),
   });
 }

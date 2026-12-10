@@ -10,7 +10,7 @@ import { PAGODA_YAW, makeLantern, makePagoda, makePier, makeStep, makeTorii } fr
 import { place } from './placement.js';
 import { Path } from './path.js';
 import { chooseSites, plans, type Plan, type Site } from './village.js';
-import { solidOf, toWorld, type Parts, type Placement } from './parts.js';
+import { solidOf, toWorld, type Footing, type Parts, type Placement } from './parts.js';
 import { Collision, type Obstacle } from './collision.js';
 import type { Mesh as Shape } from './mesh.js';
 import type { Quality } from '../quality.js';
@@ -124,6 +124,22 @@ export class World {
 
   // ---------------------------------------------------------------- height and collision
   heightAt(x: number, z: number) { return heightAt(this.h, x, z); }
+  /** What a foot at x, z lands on: a floor, shallow water, the path or grass */
+  footing(x: number, z: number): Footing {
+    const f = this.collision.floorAt(x, z), land = this.heightAt(x, z);
+    if (f && f.top >= land - 0.01) return f.floor.footing ?? 'wood';
+    if (land < 0.05) return 'water';
+    const c = this.path.closest(x, z); return c.d < c.width ? 'path' : 'grass';
+  }
+  /** Is p inside one of the buildings' rooms? */
+  indoors(p: Vec3) {
+    const R = this.rooms;
+    for (let k = 0; k < R.length; k += 8) {
+      const dx = p[0] - R[k], dz = p[2] - R[k + 2], c = Math.cos(R[k + 3]), s = Math.sin(R[k + 3]);
+      if (Math.abs(c * dx - s * dz) < R[k + 4] && Math.abs(s * dx + c * dz) < R[k + 6] && Math.abs(p[1] - R[k + 1]) < R[k + 5]) return true;
+    }
+    return false;
+  }
   /** Round posts for walking (x, z, radius) and obstacles for the camera (x, y, z, ±radius), from placement */
   #collision(posts: number[], obstacles: number[]) {
     for (let i = 0; i < posts.length; i += 3) this.collision.addPost(posts[i], posts[i + 1], posts[i + 2]);

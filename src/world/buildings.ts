@@ -1,7 +1,7 @@
 // Buildings, from boxes, lathes and tubes: torii gates, the pagoda, stone lanterns, path steps and the pier
 import { RNG, UP, add, cross, dot, fromTo, len, lerp, mul, norm, qrot, quat, sub, type Nums, type Quat, type Vec2, type Vec3 } from '../math.js';
 import { EMISSIVE, LATTICE, MAT, METAL, MOSSY, Mesh, SKIN, TRIPLANAR, rgba } from './mesh.js';
-import { allSides, box, parts, type Box, type Parts } from './parts.js';
+import { allSides, box, parts, stone, type Box, type Parts } from './parts.js';
 
 const vermilion: Vec3 = [0.62, 0.085, 0.028], darkWood: Vec3 = [0.085, 0.052, 0.034], plaster: Vec3 = [0.78, 0.74, 0.65], ink: Vec3 = [0.045, 0.045, 0.05];
 const WOOD = MAT.WOOD, STONE = MAT.MASONRY | TRIPLANAR, STONEM = STONE | MOSSY, TILE = MAT.TILE, CARVED = MAT.ROCK | TRIPLANAR | MOSSY;
@@ -218,8 +218,8 @@ function pagodaHall(m: Mesh) {
   // the plinth stands 0.58 m above the terrace: steps up its front, a ramp to walk; the hall's floor is a step above the plinth
   return {
     solids: [...walls, altar, pillar, box([0, 1.1, 0], [7.2, 0.4, 7.2]), ...allSides(box([0, PLINTH + 0.55, 6.54], [6.7, 0.4, 0.08])).slice(1)],
-    floors: [box([0, 0.46, 0], [10.9, 0.46, 10.9]), box([0, -0.4975, 12.15], [2.6, 0.5, 1.25], 0.75), box([0, 1.1, 0], [7.2, 0.4, 7.2]),
-      box([0, 1.21 - 0.3, 7.6], [1.6, 0.3, 0.4], 0.725), box([0, (PLINTH + FLOOR) / 2, 0], [IN, (FLOOR - PLINTH) / 2, IN]), box([0, (PLINTH + FLOOR) / 2, (OUT + IN) / 2], [DOOR, (FLOOR - PLINTH) / 2, (OUT - IN) / 2])],
+    floors: [...[box([0, 0.46, 0], [10.9, 0.46, 10.9]), box([0, -0.4975, 12.15], [2.6, 0.5, 1.25], 0.75), box([0, 1.1, 0], [7.2, 0.4, 7.2]),
+      box([0, 1.21 - 0.3, 7.6], [1.6, 0.3, 0.4], 0.725)].map(stone), box([0, (PLINTH + FLOOR) / 2, 0], [IN, (FLOOR - PLINTH) / 2, IN]), box([0, (PLINTH + FLOOR) / 2, (OUT + IN) / 2], [DOOR, (FLOOR - PLINTH) / 2, (OUT - IN) / 2])],
     rooms: [box([0, (FLOOR + CEIL) / 2, 0], [IN, (CEIL - FLOOR) / 2, IN])],
     lights: [...[-2.6, 2.6].flatMap(x => [x, CEIL - 1.0, 2.4, 6.5, 1.0 * 4, 0.7 * 4, 0.38 * 4]), ...[-1.55, 1.55].flatMap(x => [x, FLOOR + 1.35, 1.9, 5, 1.0 * 2.5, 0.6 * 2.5, 0.25 * 2.5])],
   };

@@ -3,18 +3,20 @@ import { createGame, type Game } from './game/game.js';
 import type { Camera } from './render/frame.js';
 import { touchControls } from './touch.js';
 import type { Action } from './game/input.js';
+import { Soundscape } from './audio/soundscape.js';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => { const e = document.getElementById(id); if (!e) throw new Error(`the page has no #${id}`); return e as T; };
 const canvas = $<HTMLCanvasElement>('view'), phone = matchMedia('(pointer: coarse)').matches;
 const SCALES = [0.34, 0.42, 0.5, 0.6, 0.72, 0.85, 1];
 /** Keys by position, so that any layout works. Fullscreen and hiding the text belong to the page, the rest to the game */
-const KEYS: Record<string, Action | 'fullscreen' | 'hideText'> = {
+const KEYS: Record<string, Action | 'fullscreen' | 'hideText' | 'sound'> = {
   KeyW: 'forward', ArrowUp: 'forward', KeyS: 'back', ArrowDown: 'back', KeyA: 'left', ArrowLeft: 'left', KeyD: 'right', ArrowRight: 'right', ShiftLeft: 'run', ShiftRight: 'run',
   KeyQ: 'earlier', KeyE: 'later', BracketLeft: 'earlier', BracketRight: 'later', KeyT: 'nextTime', KeyN: 'night', KeyR: 'weather', KeyP: 'clock', KeyL: 'lightning', KeyV: 'view', KeyC: 'tour',
-  KeyF: 'fullscreen', KeyH: 'hideText', KeyX: 'roll', Space: 'jump',
+  KeyF: 'fullscreen', KeyH: 'hideText', KeyM: 'sound', KeyX: 'roll', Space: 'jump',
 };
 // the published site keeps the code in v/<commit>/, so a page never mixes old and new files
 const VERSION = import.meta.url.match(/\/v\/(\w+)\//)?.[1] ?? 'dev';
+const sound = new Soundscape();
 let game: Game | null = null, touch = phone, letGo = () => {}, menu = true, showText = true, toastTimer = 0;
 
 function progress(text: string, p: number) { $('step').textContent = text; ($('bar').firstElementChild as HTMLElement).style.width = `${Math.round(p * 100)}%`; }
@@ -22,7 +24,7 @@ function fail(message: string) { $('loading').textContent = message; canvas.clas
 function toast(text: string) { if (!showText) return; const t = $('toast'); t.textContent = text; t.classList.add('on'); clearTimeout(toastTimer); toastTimer = window.setTimeout(() => t.classList.remove('on'), 1500); }
 
 function setMenu(on: boolean) {
-  menu = on; if (game) game.paused = on; $('intro').classList.toggle('off', !on); $('hud').hidden = on || !showText; $('pad').hidden = on; $('jump').hidden = on; $('roll').hidden = on; game?.held.clear(); letGo(); if (on) { void awake?.release(); awake = null; } else void stayAwake();
+  menu = on; if (game) game.paused = on; sound.setDucked(on); $('intro').classList.toggle('off', !on); $('hud').hidden = on || !showText; $('pad').hidden = on; $('jump').hidden = on; $('roll').hidden = on; game?.held.clear(); letGo(); if (on) { void awake?.release(); awake = null; } else void stayAwake();
   if (on && document.pointerLockElement) document.exitPointerLock();
 }
 /** Without a mouse lock (some browsers refuse it) dragging still turns the camera */
@@ -30,8 +32,10 @@ function lock() { if (touch) return; try { (canvas.requestPointerLock() as Promi
 /** Keeps the screen on while someone watches or walks */
 let awake: WakeLockSentinel | null = null;
 async function stayAwake() { if (phone && !menu && document.visibilityState === 'visible' && (!awake || awake.released)) try { awake = await navigator.wakeLock?.request('screen') ?? null; } catch { /* not allowed: the screen dims as usual */ } }
-function walk(g: Game) { g.tour(false); setMenu(false); lock(); }
-function tour(g: Game) { if (!g.touring) g.tour(true); setMenu(false); }
+function walk(g: Game) { sound.start(); g.tour(false); setMenu(false); lock(); }
+function tour(g: Game) { sound.start(); if (!g.touring) g.tour(true); setMenu(false); }
+/** Sound on or off, remembered */
+function mute(on: boolean) { sound.setMuted(on); $('sound').textContent = on ? 'Sound: off' : 'Sound: on'; }
 
 /** Laptops with a touch screen switch with whatever was used last */
 function useTouch(on: boolean) { touch = on; document.body.classList.toggle('touch', on); }
@@ -40,7 +44,8 @@ function zoom(g: Game, d: number) { g.rig.dist = Math.max(1.6, Math.min(12, g.ri
 function framed(cam: Camera, aspect: number): Camera { const t = Math.tan(cam.fov / 2), wide = Math.max(t, Math.min(0.36 / aspect, 0.8)); return wide > t ? { ...cam, fov: 2 * Math.atan(wide) } : cam; }
 
 function listen(game: Game) {
-  document.addEventListener('visibilitychange', stayAwake);
+  document.addEventListener('visibilitychange', () => { void stayAwake(); sound.pause(document.hidden); });
+  $('sound').onclick = () => { sound.start(); mute(!sound.muted); }; mute(sound.muted);
   addEventListener('pointerdown', e => useTouch(e.pointerType === 'touch'), true);
   letGo = touchControls(canvas, $('stick'), { active: () => !menu && !game.touring, stick: v => { game.stick = v; }, look: (x, y) => game.rig.look(x * 1.7, y * 1.7), zoom: d => zoom(game, d * 0.02) });
   for (const b of document.querySelectorAll<HTMLElement>('#pad [data-key]')) b.onclick = () => game.press(b.dataset.key as Action);
@@ -60,9 +65,10 @@ function listen(game: Game) {
     const k = KEYS[e.code]; if (!k || menu || e.metaKey || e.ctrlKey || e.altKey) return;
     e.preventDefault(); if (e.repeat) return;
     if (k === 'fullscreen') void (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen?.());
-    else if (k === 'hideText') { showText = !showText; $('hud').hidden = !showText; } else { game.held.add(k); game.press(k); }
+    else if (k === 'hideText') { showText = !showText; $('hud').hidden = !showText; }
+    else if (k === 'sound') { sound.start(); mute(!sound.muted); toast(sound.muted ? 'Sound off' : 'Sound on'); } else { game.held.add(k); game.press(k); }
   });
-  addEventListener('keyup', e => { const k = KEYS[e.code]; if (k && k !== 'fullscreen' && k !== 'hideText') game.held.delete(k); }); addEventListener('blur', () => { game.held.clear(); letGo(); });
+  addEventListener('keyup', e => { const k = KEYS[e.code]; if (k && k !== 'fullscreen' && k !== 'hideText' && k !== 'sound') game.held.delete(k); }); addEventListener('blur', () => { game.held.clear(); letGo(); });
   canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); stop(); fail('The graphics driver stopped the demo. Reload the page to start again.'); });
 }
 
@@ -99,7 +105,7 @@ function run(game: Game) {
     if (size !== `${nw} ${nh}`) { since = size ? now : -1e9; size = `${nw} ${nh}`; }
     if ((canvas.width !== nw || canvas.height !== nh) && now - since > 200) { canvas.width = nw; canvas.height = nh; }
     const w = canvas.width, h = canvas.height;
-    r.resize(w, h, governor.update(ms, r.gpuMs)); const t0 = performance.now(); game.update(dt); r.render(framed(game.camera, w / h), dt); fps += (1000 / ms - fps) * 0.05; cpu += (performance.now() - t0 - cpu) * 0.05;
+    r.resize(w, h, governor.update(ms, r.gpuMs)); const t0 = performance.now(); game.update(dt); sound.update(dt, game); r.render(framed(game.camera, w / h), dt); fps += (1000 / ms - fps) * 0.05; cpu += (performance.now() - t0 - cpu) * 0.05;
     document.body.classList.toggle('touring', game.touring);
     if (now - shown > 300 && showText && !menu) { shown = now; $('hud').textContent = `${game.env.clock}  ${game.env.now.name}  ${Math.round(fps)} fps  ${r.rw}×${r.rh} → ${w}×${h}${touch ? `  js ${cpu.toFixed(0)} ms  ${VERSION}` : game.touring ? '  C to walk' : '  Esc for controls'}`; }
   };
