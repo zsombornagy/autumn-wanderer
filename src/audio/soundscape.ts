@@ -8,7 +8,21 @@ import type { Game } from '../game/game.js';
 import type { Strike } from '../game/environment.js';
 
 /** How loud each part is, before the master volume */
-export const MIX = { wind: 0.35, whistle: 0.12, leaves: 0.16, rain: 0.2, roof: 0.45, water: 0.3, rush: 0.5, crickets: 0.03, birds: 0.05, steps: 1.2, voices: 0.9, thunder: 0.9, drips: 0.05 };
+export const MIX = {
+  wind: 0.35,
+  whistle: 0.12,
+  leaves: 0.16,
+  rain: 0.2,
+  roof: 0.45,
+  water: 0.3,
+  rush: 0.5,
+  crickets: 0.03,
+  birds: 0.05,
+  steps: 1.2,
+  voices: 0.9,
+  thunder: 0.9,
+  drips: 0.05,
+};
 /** Speed of sound, m/s */
 const SOUND_SPEED = 343;
 /** People further than this from the camera are not heard */
@@ -18,45 +32,102 @@ export class Soundscape {
   /** the mix, which the test page can change part by part */
   readonly mix = { ...MIX };
   ctx: Ctx | null = null;
-  private master!: GainNode; private noise!: Noise;
-  private wind!: Bed; private whistle!: Bed; private leaves!: Bed; private rain!: Bed; private roof!: Bed; private water!: Bed; private air!: Bed;
+  private master!: GainNode;
+  private noise!: Noise;
+  private wind!: Bed;
+  private whistle!: Bed;
+  private leaves!: Bed;
+  private rain!: Bed;
+  private roof!: Bed;
+  private water!: Bed;
+  private air!: Bed;
   private cricket!: GainNode;
   /** whether each foot was down last frame, per character; and whether it was in the air */
-  private feet = new Map<Character, { planted: boolean[], flying: boolean }>();
+  private feet = new Map<Character, { planted: boolean[]; flying: boolean }>();
   private voices = new Map<Character, number>();
   private strike: Strike | null = null;
-  private birdIn = 2; private dripIn = 1; private slow = 0; private shore = 0; private inside = 0;
+  private birdIn = 2;
+  private dripIn = 1;
+  private slow = 0;
+  private shore = 0;
+  private inside = 0;
   /** heard at all: on, unless the player turned it off (remembered) */
-  muted = (() => { try { return localStorage.getItem('sound') === 'off'; } catch { return false; } })();
+  muted = (() => {
+    try {
+      return localStorage.getItem('sound') === 'off';
+    } catch {
+      return false;
+    }
+  })();
   /** the menu is open: quieter */
   ducked = false;
 
   /** Starts the sound. Browsers only allow it in answer to a click or a key: call it from one. ctx: an offline context, for tests */
   start(ctx?: Ctx) {
-    if (this.ctx) { if (this.ctx instanceof AudioContext && this.ctx.state === 'suspended') void this.ctx.resume(); return; }
-    const c = this.ctx = ctx ?? new AudioContext({ latencyHint: 'playback' }), n = this.noise = makeNoise(c);
-    const comp = c.createDynamicsCompressor(); comp.threshold.value = -14; comp.ratio.value = 4; comp.connect(c.destination);
-    this.master = gain(c, this.level()); this.master.connect(comp);
+    if (this.ctx) {
+      if (this.ctx instanceof AudioContext && this.ctx.state === 'suspended') void this.ctx.resume();
+      return;
+    }
+    const c = (this.ctx = ctx ?? new AudioContext({ latencyHint: 'playback' })),
+      n = (this.noise = makeNoise(c));
+    const comp = c.createDynamicsCompressor();
+    comp.threshold.value = -14;
+    comp.ratio.value = 4;
+    comp.connect(c.destination);
+    this.master = gain(c, this.level());
+    this.master.connect(comp);
     const m = this.master;
-    this.wind = new Bed(c, n.brown, m, 'bandpass', 380, 0.5); this.whistle = new Bed(c, n.pink, m, 'bandpass', 1100, 7); this.leaves = new Bed(c, n.pink, m, 'highpass', 2800, 0.5, 0.9);
-    this.rain = new Bed(c, n.white, m, 'bandpass', 2600, 0.35); this.roof = new Bed(c, n.brown, m, 'lowpass', 420, 0.7, 1.3); this.water = new Bed(c, n.brown, m, 'lowpass', 520, 0.6, 0.8);
-    this.air = rush(c, n, m); this.cricket = crickets(c, m);
+    this.wind = new Bed(c, n.brown, m, 'bandpass', 380, 0.5);
+    this.whistle = new Bed(c, n.pink, m, 'bandpass', 1100, 7);
+    this.leaves = new Bed(c, n.pink, m, 'highpass', 2800, 0.5, 0.9);
+    this.rain = new Bed(c, n.white, m, 'bandpass', 2600, 0.35);
+    this.roof = new Bed(c, n.brown, m, 'lowpass', 420, 0.7, 1.3);
+    this.water = new Bed(c, n.brown, m, 'lowpass', 520, 0.6, 0.8);
+    this.air = rush(c, n, m);
+    this.cricket = crickets(c, m);
   }
-  private level() { return this.muted ? 0 : this.ducked ? 0.35 : 0.9; }
-  setMuted(on: boolean) { this.muted = on; try { localStorage.setItem('sound', on ? 'off' : 'on'); } catch { /* private mode */ } this.#master(); }
-  setDucked(on: boolean) { this.ducked = on; this.#master(); }
-  #master() { if (this.ctx) this.master.gain.setTargetAtTime(this.level(), this.ctx.currentTime, 0.15); }
+  private level() {
+    return this.muted ? 0 : this.ducked ? 0.35 : 0.9;
+  }
+  setMuted(on: boolean) {
+    this.muted = on;
+    try {
+      localStorage.setItem('sound', on ? 'off' : 'on');
+    } catch {
+      /* private mode */
+    }
+    this.#master();
+  }
+  setDucked(on: boolean) {
+    this.ducked = on;
+    this.#master();
+  }
+  #master() {
+    if (this.ctx) this.master.gain.setTargetAtTime(this.level(), this.ctx.currentTime, 0.15);
+  }
   /** The page is hidden: stop the audio thread; and back */
-  pause(on: boolean) { if (this.ctx instanceof AudioContext) void (on ? this.ctx.suspend() : this.ctx.resume()); }
+  pause(on: boolean) {
+    if (this.ctx instanceof AudioContext) void (on ? this.ctx.suspend() : this.ctx.resume());
+  }
 
   /** Follows the game. now: the context's clock (offline rendering passes its own) */
   update(dt: number, g: Game, now = this.ctx?.currentTime ?? 0) {
-    const c = this.ctx; if (!c) return;
-    const { env, hero, world } = g, cam = g.camera.pos, right = norm(cross(g.camera.fwd, [0, 1, 0])), wx = env.now, t = now + 0.02;
+    const c = this.ctx;
+    if (!c) return;
+    const { env, hero, world } = g,
+      cam = g.camera.pos,
+      right = norm(cross(g.camera.fwd, [0, 1, 0])),
+      wx = env.now,
+      t = now + 0.02;
     // a sound at p: quieter with distance, panned by direction; muffled by walls when only one of the two is indoors
     const spot = (p: Vec3, ref = 4): AudioNode => {
-      const d = sub(p, cam), dist = len(d), out = gain(c, ref / (ref + dist)), pan = c.createStereoPanner();
-      pan.pan.value = dist > 0.5 ? clamp((d[0] * right[0] + d[2] * right[2]) / dist, -0.9, 0.9) : 0; out.connect(pan).connect(this.master); return out;
+      const d = sub(p, cam),
+        dist = len(d),
+        out = gain(c, ref / (ref + dist)),
+        pan = c.createStereoPanner();
+      pan.pan.value = dist > 0.5 ? clamp((d[0] * right[0] + d[2] * right[2]) / dist, -0.9, 0.9) : 0;
+      out.connect(pan).connect(this.master);
+      return out;
     };
 
     // ---- the beds: every frame they glide towards what the weather, the place and the hour say. Slower things a few times a second
@@ -65,48 +136,96 @@ export class Soundscape {
       this.inside += ((world.indoors(cam) ? 1 : 0) - this.inside) * 0.5;
       this.shore = this.#shore(g);
     }
-    const inside = this.inside, out = 1 - 0.75 * inside, wind = wx.wind * env.gust, w = clamp(wind / 2.5, 0, 1.2), rain = wx.rain;   // wind 1 calm .. 2.5 storm
-    const day = 1 - env.night, dawn = sstep(5.2, 6.2, env.hour) * (1 - sstep(8, 9.5, env.hour));
+    const inside = this.inside,
+      out = 1 - 0.75 * inside,
+      wind = wx.wind * env.gust,
+      w = clamp(wind / 2.5, 0, 1.2),
+      rain = wx.rain; // wind 1 calm .. 2.5 storm
+    const day = 1 - env.night,
+      dawn = sstep(5.2, 6.2, env.hour) * (1 - sstep(8, 9.5, env.hour));
     this.wind.set(t, this.mix.wind * (0.04 + 0.96 * w * w) * out, (180 + 420 * w) * (1 - 0.6 * inside));
     this.whistle.set(t, this.mix.whistle * sstep(0.6, 1.0, w) * out, 900 + 500 * w + 150 * Math.sin(now * 0.3));
     this.leaves.set(t, this.mix.leaves * (0.1 + 0.9 * w * w) * out * (1 - 0.6 * rain), undefined, 0.6);
     this.rain.set(t, this.mix.rain * rain * (1 - 0.85 * inside), 2600 - 1400 * inside);
     this.roof.set(t, this.mix.roof * rain * inside);
     this.water.set(t, this.mix.water * this.shore * (0.6 + 0.4 * w) * (0.75 + 0.25 * Math.sin(now * 0.9)) * out, 400 + 300 * w);
-    const v = hero.flying || hero.gliding ? Math.hypot(hero.speed, hero.vy) : 0; this.air.set(t, this.mix.rush * sstep(3, 9, v), 400 + 60 * v, 0.1);
-    this.cricket.gain.setTargetAtTime(this.mix.crickets * sstep(0.3, 0.8, env.night) * (1 - sstep(0.1, 0.4, rain)) * (1 - 0.7 * inside) * (1 - 0.6 * sstep(1.2, 2.2, wind)), t, 0.8);
+    const v = hero.flying || hero.gliding ? Math.hypot(hero.speed, hero.vy) : 0;
+    this.air.set(t, this.mix.rush * sstep(3, 9, v), 400 + 60 * v, 0.1);
+    this.cricket.gain.setTargetAtTime(
+      this.mix.crickets * sstep(0.3, 0.8, env.night) * (1 - sstep(0.1, 0.4, rain)) * (1 - 0.7 * inside) * (1 - 0.6 * sstep(1.2, 2.2, wind)),
+      t,
+      0.8,
+    );
 
     // ---- birds by day, most at dawn, none in rain; drips after rain
     if ((this.birdIn -= dt) <= 0) {
       const rate = day * (1 - sstep(0.05, 0.3, rain)) * (1 - 0.6 * sstep(1.4, 2.4, wind)) * (1 + 2 * dawn) * out;
       this.birdIn = rate > 0.02 ? (0.6 + Math.random() * 4) / rate : 2;
-      if (rate > 0.02) { const a = Math.random() * Math.PI * 2, r = 12 + Math.random() * 30; bird(c, spot([cam[0] + Math.cos(a) * r, cam[1] + 6, cam[2] + Math.sin(a) * r], 20), t, Math.floor(Math.random() * 1e6), this.mix.birds); }
+      if (rate > 0.02) {
+        const a = Math.random() * Math.PI * 2,
+          r = 12 + Math.random() * 30;
+        bird(
+          c,
+          spot([cam[0] + Math.cos(a) * r, cam[1] + 6, cam[2] + Math.sin(a) * r], 20),
+          t,
+          Math.floor(Math.random() * 1e6),
+          this.mix.birds,
+        );
+      }
     }
     if ((this.dripIn -= dt) <= 0) {
-      const rate = Math.max(env.wet * 0.6, rain) * (0.4 + inside); this.dripIn = rate > 0.05 ? (0.05 + Math.random() * 0.6) / rate : 1;
-      if (rate > 0.05) { const a = Math.random() * Math.PI * 2, r = 1 + Math.random() * 6; drip(c, spot([cam[0] + Math.cos(a) * r, cam[1], cam[2] + Math.sin(a) * r]), t, this.mix.drips * (0.5 + Math.random())); }
+      const rate = Math.max(env.wet * 0.6, rain) * (0.4 + inside);
+      this.dripIn = rate > 0.05 ? (0.05 + Math.random() * 0.6) / rate : 1;
+      if (rate > 0.05) {
+        const a = Math.random() * Math.PI * 2,
+          r = 1 + Math.random() * 6;
+        drip(c, spot([cam[0] + Math.cos(a) * r, cam[1], cam[2] + Math.sin(a) * r]), t, this.mix.drips * (0.5 + Math.random()));
+      }
     }
 
     // ---- thunder: once per strike, as late as the sound needs to arrive
     if (env.strike && env.strike !== this.strike) {
       const d = Math.hypot(env.strike.pos[0] - cam[0], env.strike.pos[2] - cam[2]);
-      thunder(c, spot([env.strike.pos[0], cam[1], env.strike.pos[2]], 1e6), this.noise, t + Math.min(d / SOUND_SPEED, 9), d, this.mix.thunder * (1 - 0.4 * inside));
+      thunder(
+        c,
+        spot([env.strike.pos[0], cam[1], env.strike.pos[2]], 1e6),
+        this.noise,
+        t + Math.min(d / SOUND_SPEED, 9),
+        d,
+        this.mix.thunder * (1 - 0.4 * inside),
+      );
     }
     this.strike = env.strike;
 
     // ---- footsteps and landings: the wanderer, and the people near the camera. Murmurs as people pass each other or the wanderer
     const wet = Math.max(env.wet, rain);
-    this.#feet(hero, c, t, p => spot(p, 9), world.footing.bind(world), wet, 1);                // the wanderer is heard as if close by
+    this.#feet(hero, c, t, p => spot(p, 9), world.footing.bind(world), wet, 1); // the wanderer is heard as if close by
     for (const p of g.people.walkers) {
       const d = Math.hypot(p.body.pos[0] - cam[0], p.body.pos[2] - cam[2]);
-      if (d > HEARD || !p.near) { this.feet.delete(p.body); continue; }
+      if (d > HEARD || !p.near) {
+        this.feet.delete(p.body);
+        continue;
+      }
       this.#feet(p.body, c, t, spot, world.footing.bind(world), wet, 0.6);
       // someone within a few steps: a word soon (a greeting), otherwise now and then
-      const company = [hero, ...g.people.walkers.map(q => q.body)].some(o => o !== p.body && Math.hypot(o.pos[0] - p.body.pos[0], o.pos[2] - p.body.pos[2]) < 4);
+      const company = [hero, ...g.people.walkers.map(q => q.body)].some(
+        o => o !== p.body && Math.hypot(o.pos[0] - p.body.pos[0], o.pos[2] - p.body.pos[2]) < 4,
+      );
       let wait = (this.voices.get(p.body) ?? 3 + Math.random() * 8) - dt * (company ? 4 : 1);
       if (wait <= 0) {
-        const praying = p.body.pray > 0.5, i = g.people.walkers.indexOf(p), pitch = praying ? 95 : [105, 120, 140, 190, 215, 235][i % 6];
-        if (company || praying || Math.random() < 0.25) wait = murmur(c, spot([p.body.pos[0], p.body.pos[1] + 1.5, p.body.pos[2]], 3), t, pitch, this.mix.voices * (praying ? 0.6 : 1), i * 977 + Math.floor(now)) + (company ? 1.5 + Math.random() * 3 : 6 + Math.random() * 12);
+        const praying = p.body.pray > 0.5,
+          i = g.people.walkers.indexOf(p),
+          pitch = praying ? 95 : [105, 120, 140, 190, 215, 235][i % 6];
+        if (company || praying || Math.random() < 0.25)
+          wait =
+            murmur(
+              c,
+              spot([p.body.pos[0], p.body.pos[1] + 1.5, p.body.pos[2]], 3),
+              t,
+              pitch,
+              this.mix.voices * (praying ? 0.6 : 1),
+              i * 977 + Math.floor(now),
+            ) + (company ? 1.5 + Math.random() * 3 : 6 + Math.random() * 12);
         else wait = 4 + Math.random() * 8;
       }
       this.voices.set(p.body, wait);
@@ -114,18 +233,35 @@ export class Soundscape {
   }
 
   /** A step for each foot that has just come down, and a thud on landing */
-  #feet(ch: Character, c: Ctx, t: number, spot: (p: Vec3, ref?: number) => AudioNode, footing: (x: number, z: number) => ReturnType<Game['world']['footing']>, wet: number, loud: number) {
-    const last = this.feet.get(ch), on = footing(ch.pos[0], ch.pos[2]);
+  #feet(
+    ch: Character,
+    c: Ctx,
+    t: number,
+    spot: (p: Vec3, ref?: number) => AudioNode,
+    footing: (x: number, z: number) => ReturnType<Game['world']['footing']>,
+    wet: number,
+    loud: number,
+  ) {
+    const last = this.feet.get(ch),
+      on = footing(ch.pos[0], ch.pos[2]);
     if (last) {
-      if (!last.flying) ch.planted.forEach((down, i) => { if (down && !last.planted[i]) step(c, spot(ch.pos, 3), this.noise, t, on, this.mix.steps * loud, ch.run, wet); });
+      if (!last.flying)
+        ch.planted.forEach((down, i) => {
+          if (down && !last.planted[i]) step(c, spot(ch.pos, 3), this.noise, t, on, this.mix.steps * loud, ch.run, wet);
+        });
       if (last.flying && !ch.flying) thud(c, spot(ch.pos, 3), this.noise, t, on, this.mix.steps * loud * ch.impact);
     }
     this.feet.set(ch, { planted: [...ch.planted], flying: ch.flying });
   }
   /** 0..1: how near the lake's shore the camera is, from the land's height around it */
   #shore(g: Game) {
-    const [x, , z] = g.camera.pos; let near = 0;
-    for (const r of [4, 12, 30]) for (let k = 0; k < 8; k++) { const a = k / 8 * Math.PI * 2; if (g.world.heightAt(x + Math.cos(a) * r, z + Math.sin(a) * r) < 0) near = Math.max(near, 1 - r / 40); }
+    const [x, , z] = g.camera.pos;
+    let near = 0;
+    for (const r of [4, 12, 30])
+      for (let k = 0; k < 8; k++) {
+        const a = (k / 8) * Math.PI * 2;
+        if (g.world.heightAt(x + Math.cos(a) * r, z + Math.sin(a) * r) < 0) near = Math.max(near, 1 - r / 40);
+      }
     return near;
   }
 }

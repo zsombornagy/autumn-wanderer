@@ -13,13 +13,17 @@ test('at() walks along it, and side is to the right of the way it runs', () => {
   const p = L();
   assert.deepEqual([p.at(5).x, p.at(5).z], [0, -5]);
   assert.deepEqual([p.at(15).x, p.at(15).z], [5, -10]);
-  const r = p.at(5, 1); assert.ok(Math.abs(r.x - 1) < 1e-9 && Math.abs(r.z + 5) < 1e-9, 'facing -z, right is +x');
+  const r = p.at(5, 1);
+  assert.ok(Math.abs(r.x - 1) < 1e-9 && Math.abs(r.z + 5) < 1e-9, 'facing -z, right is +x');
   assert.deepEqual([p.at(-3).x, p.at(-3).z], [0, 0], 'clamped at the start');
   assert.deepEqual([p.at(99).x, p.at(99).z], [10, -10], 'clamped at the end');
 });
 test('closest() gives the distance, the place along it, its height and width', () => {
   const c = L().closest(3, -4);
-  assert.equal(c.d, 3); assert.equal(c.s, 4); assert.ok(Math.abs(c.y - 1.4) < 1e-6); assert.equal(c.width, 2);
+  assert.equal(c.d, 3);
+  assert.equal(c.s, 4);
+  assert.ok(Math.abs(c.y - 1.4) < 1e-6);
+  assert.equal(c.width, 2);
   assert.equal(L().distance(3, -4), 3);
   assert.equal(L().closest(4, -13).s, 14);
 });

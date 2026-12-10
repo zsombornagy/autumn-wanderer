@@ -149,10 +149,11 @@ npm install
 npm run watch               # or npm run build: bundles src/ into js/main.js (the demo) and js/kit.js (the test pages)
 npm run check               # type check
 npm test                    # unit tests, on Node
+npm run format              # Prettier: the layout of the code (CI checks it)
 python3 tools/serve.py      # then open http://localhost:8765
 ```
 
-`.github/workflows/pages.yml` type-checks, tests, builds and publishes the site to GitHub Pages on every push to `main`. Any other static web host works too. The published site keeps the code in `v/<commit>/`; the menu and, on phones, the top left line show that commit.
+`.github/workflows/pages.yml` type-checks, checks the formatting, tests, builds and publishes the site to GitHub Pages on every push to `main`. Any other static web host works too. The published site keeps the code in `v/<commit>/`; the menu and, on phones, the top left line show that commit.
 
 ## Phones and tablets
 

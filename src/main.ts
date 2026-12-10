@@ -5,71 +5,230 @@ import { touchControls } from './touch.js';
 import type { Action } from './game/input.js';
 import { Soundscape } from './audio/soundscape.js';
 
-const $ = <T extends HTMLElement = HTMLElement>(id: string) => { const e = document.getElementById(id); if (!e) throw new Error(`the page has no #${id}`); return e as T; };
-const canvas = $<HTMLCanvasElement>('view'), phone = matchMedia('(pointer: coarse)').matches;
+const $ = <T extends HTMLElement = HTMLElement>(id: string) => {
+  const e = document.getElementById(id);
+  if (!e) throw new Error(`the page has no #${id}`);
+  return e as T;
+};
+const canvas = $<HTMLCanvasElement>('view'),
+  phone = matchMedia('(pointer: coarse)').matches;
 const SCALES = [0.34, 0.42, 0.5, 0.6, 0.72, 0.85, 1];
 /** Keys by position, so that any layout works. Fullscreen and hiding the text belong to the page, the rest to the game */
 const KEYS: Record<string, Action | 'fullscreen' | 'hideText' | 'sound'> = {
-  KeyW: 'forward', ArrowUp: 'forward', KeyS: 'back', ArrowDown: 'back', KeyA: 'left', ArrowLeft: 'left', KeyD: 'right', ArrowRight: 'right', ShiftLeft: 'run', ShiftRight: 'run',
-  KeyQ: 'earlier', KeyE: 'later', BracketLeft: 'earlier', BracketRight: 'later', KeyT: 'nextTime', KeyN: 'night', KeyR: 'weather', KeyP: 'clock', KeyL: 'lightning', KeyV: 'view', KeyC: 'tour',
-  KeyF: 'fullscreen', KeyH: 'hideText', KeyM: 'sound', KeyX: 'roll', Space: 'jump',
+  KeyW: 'forward',
+  ArrowUp: 'forward',
+  KeyS: 'back',
+  ArrowDown: 'back',
+  KeyA: 'left',
+  ArrowLeft: 'left',
+  KeyD: 'right',
+  ArrowRight: 'right',
+  ShiftLeft: 'run',
+  ShiftRight: 'run',
+  KeyQ: 'earlier',
+  KeyE: 'later',
+  BracketLeft: 'earlier',
+  BracketRight: 'later',
+  KeyT: 'nextTime',
+  KeyN: 'night',
+  KeyR: 'weather',
+  KeyP: 'clock',
+  KeyL: 'lightning',
+  KeyV: 'view',
+  KeyC: 'tour',
+  KeyF: 'fullscreen',
+  KeyH: 'hideText',
+  KeyM: 'sound',
+  KeyX: 'roll',
+  Space: 'jump',
 };
 // the published site keeps the code in v/<commit>/, so a page never mixes old and new files
 const VERSION = import.meta.url.match(/\/v\/(\w+)\//)?.[1] ?? 'dev';
 const sound = new Soundscape();
-let game: Game | null = null, touch = phone, letGo = () => {}, menu = true, showText = true, toastTimer = 0;
+let game: Game | null = null,
+  touch = phone,
+  letGo = () => {},
+  menu = true,
+  showText = true,
+  toastTimer = 0;
 
-function progress(text: string, p: number) { $('step').textContent = text; ($('bar').firstElementChild as HTMLElement).style.width = `${Math.round(p * 100)}%`; }
-function fail(message: string) { $('loading').textContent = message; canvas.classList.remove('on'); $('intro').classList.remove('off'); $('actions').hidden = true; $('pad').hidden = true; $('jump').hidden = true; $('roll').hidden = true; document.body.classList.remove('ready'); $('loading').hidden = false; }
-function toast(text: string) { if (!showText) return; const t = $('toast'); t.textContent = text; t.classList.add('on'); clearTimeout(toastTimer); toastTimer = window.setTimeout(() => t.classList.remove('on'), 1500); }
+function progress(text: string, p: number) {
+  $('step').textContent = text;
+  ($('bar').firstElementChild as HTMLElement).style.width = `${Math.round(p * 100)}%`;
+}
+function fail(message: string) {
+  $('loading').textContent = message;
+  canvas.classList.remove('on');
+  $('intro').classList.remove('off');
+  $('actions').hidden = true;
+  $('pad').hidden = true;
+  $('jump').hidden = true;
+  $('roll').hidden = true;
+  document.body.classList.remove('ready');
+  $('loading').hidden = false;
+}
+function toast(text: string) {
+  if (!showText) return;
+  const t = $('toast');
+  t.textContent = text;
+  t.classList.add('on');
+  clearTimeout(toastTimer);
+  toastTimer = window.setTimeout(() => t.classList.remove('on'), 1500);
+}
 
 function setMenu(on: boolean) {
-  menu = on; if (game) game.paused = on; sound.setDucked(on); $('intro').classList.toggle('off', !on); $('hud').hidden = on || !showText; $('pad').hidden = on; $('jump').hidden = on; $('roll').hidden = on; game?.held.clear(); letGo(); if (on) { void awake?.release(); awake = null; } else void stayAwake();
+  menu = on;
+  if (game) game.paused = on;
+  sound.setDucked(on);
+  $('intro').classList.toggle('off', !on);
+  $('hud').hidden = on || !showText;
+  $('pad').hidden = on;
+  $('jump').hidden = on;
+  $('roll').hidden = on;
+  game?.held.clear();
+  letGo();
+  if (on) {
+    void awake?.release();
+    awake = null;
+  } else void stayAwake();
   if (on && document.pointerLockElement) document.exitPointerLock();
 }
 /** Without a mouse lock (some browsers refuse it) dragging still turns the camera */
-function lock() { if (touch) return; try { (canvas.requestPointerLock() as Promise<void> | undefined)?.catch(() => {}); } catch { /* dragging works */ } }
+function lock() {
+  if (touch) return;
+  try {
+    (canvas.requestPointerLock() as Promise<void> | undefined)?.catch(() => {});
+  } catch {
+    /* dragging works */
+  }
+}
 /** Keeps the screen on while someone watches or walks */
 let awake: WakeLockSentinel | null = null;
-async function stayAwake() { if (phone && !menu && document.visibilityState === 'visible' && (!awake || awake.released)) try { awake = await navigator.wakeLock?.request('screen') ?? null; } catch { /* not allowed: the screen dims as usual */ } }
-function walk(g: Game) { sound.start(); g.tour(false); setMenu(false); lock(); }
-function tour(g: Game) { sound.start(); if (!g.touring) g.tour(true); setMenu(false); }
+async function stayAwake() {
+  if (phone && !menu && document.visibilityState === 'visible' && (!awake || awake.released))
+    try {
+      awake = (await navigator.wakeLock?.request('screen')) ?? null;
+    } catch {
+      /* not allowed: the screen dims as usual */
+    }
+}
+function walk(g: Game) {
+  sound.start();
+  g.tour(false);
+  setMenu(false);
+  lock();
+}
+function tour(g: Game) {
+  sound.start();
+  if (!g.touring) g.tour(true);
+  setMenu(false);
+}
 /** Sound on or off, remembered */
-function mute(on: boolean) { sound.setMuted(on); $('sound').textContent = on ? 'Sound: off' : 'Sound: on'; }
+function mute(on: boolean) {
+  sound.setMuted(on);
+  $('sound').textContent = on ? 'Sound: off' : 'Sound: on';
+}
 
 /** Laptops with a touch screen switch with whatever was used last */
-function useTouch(on: boolean) { touch = on; document.body.classList.toggle('touch', on); }
-function zoom(g: Game, d: number) { g.rig.dist = Math.max(1.6, Math.min(12, g.rig.dist + d)); }
+function useTouch(on: boolean) {
+  touch = on;
+  document.body.classList.toggle('touch', on);
+}
+function zoom(g: Game, d: number) {
+  g.rig.dist = Math.max(1.6, Math.min(12, g.rig.dist + d));
+}
 /** Upright phones would see a narrow strip: open the view until it is wide enough */
-function framed(cam: Camera, aspect: number): Camera { const t = Math.tan(cam.fov / 2), wide = Math.max(t, Math.min(0.36 / aspect, 0.8)); return wide > t ? { ...cam, fov: 2 * Math.atan(wide) } : cam; }
+function framed(cam: Camera, aspect: number): Camera {
+  const t = Math.tan(cam.fov / 2),
+    wide = Math.max(t, Math.min(0.36 / aspect, 0.8));
+  return wide > t ? { ...cam, fov: 2 * Math.atan(wide) } : cam;
+}
 
 function listen(game: Game) {
-  document.addEventListener('visibilitychange', () => { void stayAwake(); sound.pause(document.hidden); });
-  $('sound').onclick = () => { sound.start(); mute(!sound.muted); }; mute(sound.muted);
+  document.addEventListener('visibilitychange', () => {
+    void stayAwake();
+    sound.pause(document.hidden);
+  });
+  $('sound').onclick = () => {
+    sound.start();
+    mute(!sound.muted);
+  };
+  mute(sound.muted);
   addEventListener('pointerdown', e => useTouch(e.pointerType === 'touch'), true);
-  letGo = touchControls(canvas, $('stick'), { active: () => !menu && !game.touring, stick: v => { game.stick = v; }, look: (x, y) => game.rig.look(x * 1.7, y * 1.7), zoom: d => zoom(game, d * 0.02) });
+  letGo = touchControls(canvas, $('stick'), {
+    active: () => !menu && !game.touring,
+    stick: v => {
+      game.stick = v;
+    },
+    look: (x, y) => game.rig.look(x * 1.7, y * 1.7),
+    zoom: d => zoom(game, d * 0.02),
+  });
   for (const b of document.querySelectorAll<HTMLElement>('#pad [data-key]')) b.onclick = () => game.press(b.dataset.key as Action);
   // on press, not release: a jump must not wait. Held down, it glides
   const jumpButton = $('jump');
-  jumpButton.addEventListener('pointerdown', e => { e.preventDefault(); jumpButton.setPointerCapture(e.pointerId); game.held.add('jump'); game.press('jump'); });
+  jumpButton.addEventListener('pointerdown', e => {
+    e.preventDefault();
+    jumpButton.setPointerCapture(e.pointerId);
+    game.held.add('jump');
+    game.press('jump');
+  });
   for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) jumpButton.addEventListener(t, () => game.held.delete('jump'));
-  $('roll').addEventListener('pointerdown', e => { e.preventDefault(); game.press('roll'); });
-  $('padWalk').onclick = () => walk(game); $('padMenu').onclick = () => setMenu(true);
-  $('walk').onclick = () => walk(game); $('tour').onclick = () => tour(game);
-  canvas.onclick = () => { if (!menu && !game.touring && !document.pointerLockElement) lock(); };
-  document.addEventListener('pointerlockchange', () => { if (!document.pointerLockElement && !menu && !game.touring) setMenu(true); });
-  document.addEventListener('mousemove', e => { if (!touch && !menu && !game.touring && (document.pointerLockElement || e.buttons & 1)) game.rig.look(e.movementX, e.movementY); });
-  addEventListener('wheel', e => { if (!menu) zoom(game, Math.sign(e.deltaY) * Math.min(Math.abs(e.deltaY), 60) * 0.008); }, { passive: true });
+  $('roll').addEventListener('pointerdown', e => {
+    e.preventDefault();
+    game.press('roll');
+  });
+  $('padWalk').onclick = () => walk(game);
+  $('padMenu').onclick = () => setMenu(true);
+  $('walk').onclick = () => walk(game);
+  $('tour').onclick = () => tour(game);
+  canvas.onclick = () => {
+    if (!menu && !game.touring && !document.pointerLockElement) lock();
+  };
+  document.addEventListener('pointerlockchange', () => {
+    if (!document.pointerLockElement && !menu && !game.touring) setMenu(true);
+  });
+  document.addEventListener('mousemove', e => {
+    if (!touch && !menu && !game.touring && (document.pointerLockElement || e.buttons & 1)) game.rig.look(e.movementX, e.movementY);
+  });
+  addEventListener(
+    'wheel',
+    e => {
+      if (!menu) zoom(game, Math.sign(e.deltaY) * Math.min(Math.abs(e.deltaY), 60) * 0.008);
+    },
+    { passive: true },
+  );
   addEventListener('keydown', e => {
     if (e.code === 'Escape' && !menu) return setMenu(true);
-    const k = KEYS[e.code]; if (!k || menu || e.metaKey || e.ctrlKey || e.altKey) return;
-    e.preventDefault(); if (e.repeat) return;
+    const k = KEYS[e.code];
+    if (!k || menu || e.metaKey || e.ctrlKey || e.altKey) return;
+    e.preventDefault();
+    if (e.repeat) return;
     if (k === 'fullscreen') void (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen?.());
-    else if (k === 'hideText') { showText = !showText; $('hud').hidden = !showText; }
-    else if (k === 'sound') { sound.start(); mute(!sound.muted); toast(sound.muted ? 'Sound off' : 'Sound on'); } else { game.held.add(k); game.press(k); }
+    else if (k === 'hideText') {
+      showText = !showText;
+      $('hud').hidden = !showText;
+    } else if (k === 'sound') {
+      sound.start();
+      mute(!sound.muted);
+      toast(sound.muted ? 'Sound off' : 'Sound on');
+    } else {
+      game.held.add(k);
+      game.press(k);
+    }
   });
-  addEventListener('keyup', e => { const k = KEYS[e.code]; if (k && k !== 'fullscreen' && k !== 'hideText' && k !== 'sound') game.held.delete(k); }); addEventListener('blur', () => { game.held.clear(); letGo(); });
-  canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); stop(); fail('The graphics driver stopped the demo. Reload the page to start again.'); });
+  addEventListener('keyup', e => {
+    const k = KEYS[e.code];
+    if (k && k !== 'fullscreen' && k !== 'hideText' && k !== 'sound') game.held.delete(k);
+  });
+  addEventListener('blur', () => {
+    game.held.clear();
+    letGo();
+  });
+  canvas.addEventListener('webglcontextlost', e => {
+    e.preventDefault();
+    stop();
+    fail('The graphics driver stopped the demo. Reload the page to start again.');
+  });
 }
 
 /** Lowers the internal resolution after 30 slow frames. Raises it only with time to spare, and never back to a step that failed.
@@ -78,44 +237,122 @@ function listen(game: Game) {
  *  reliably bring it back, so when that happens they settle for good at a steady 20 fps with the resolution one step lower. Only if that is
  *  still too slow do they step down further, and never far */
 const governor = {
-  i: 3, ceiling: phone ? 3 : 5, side: phone ? 1200 : 2560, slow: 0, slowMs: 0, fast: 0, avg: 16, limit: phone ? 39 : 20, before: null as { i: number, mean: number } | null, gap: phone ? 28 : 0,
+  i: 3,
+  ceiling: phone ? 3 : 5,
+  side: phone ? 1200 : 2560,
+  slow: 0,
+  slowMs: 0,
+  fast: 0,
+  avg: 16,
+  limit: phone ? 39 : 20,
+  before: null as { i: number; mean: number } | null,
+  gap: phone ? 28 : 0,
   update(ms: number, gpuMs: number) {
-    this.avg += (Math.min(ms, 100) - this.avg) * 0.06; if (this.avg > this.limit) { this.slow++; this.slowMs += Math.min(ms, 100); } else this.slow = this.slowMs = 0;
+    this.avg += (Math.min(ms, 100) - this.avg) * 0.06;
+    if (this.avg > this.limit) {
+      this.slow++;
+      this.slowMs += Math.min(ms, 100);
+    } else this.slow = this.slowMs = 0;
     this.fast = (gpuMs > 0 ? gpuMs < 8 : this.avg < (phone ? 34.5 : 17.5)) ? this.fast + 1 : 0;
     if (this.slow > 30) {
-      const mean = this.slowMs / this.slow; if (!this.before || mean < this.before.mean * 0.85) this.before = { i: this.i, mean };
-      if (phone) { if (this.gap === 28) { this.gap = 45; this.limit = 58; if (this.i > 2) this.ceiling = this.i = 2; } else if (this.i > 1) this.ceiling = --this.i; }
-      else if (this.before && (this.before.i - this.i >= 2 || this.i === 0)) { if (this.before.i > this.i) this.i = this.before.i; this.limit = mean * 1.25; this.before = null; this.ceiling = this.i; } else this.ceiling = --this.i;
-      this.slow = this.slowMs = this.fast = 0; this.avg = 16;
+      const mean = this.slowMs / this.slow;
+      if (!this.before || mean < this.before.mean * 0.85) this.before = { i: this.i, mean };
+      if (phone) {
+        if (this.gap === 28) {
+          this.gap = 45;
+          this.limit = 58;
+          if (this.i > 2) this.ceiling = this.i = 2;
+        } else if (this.i > 1) this.ceiling = --this.i;
+      } else if (this.before && (this.before.i - this.i >= 2 || this.i === 0)) {
+        if (this.before.i > this.i) this.i = this.before.i;
+        this.limit = mean * 1.25;
+        this.before = null;
+        this.ceiling = this.i;
+      } else this.ceiling = --this.i;
+      this.slow = this.slowMs = this.fast = 0;
+      this.avg = 16;
+    } else if (this.fast > 300 && this.i < this.ceiling) {
+      this.i++;
+      this.fast = 0;
     }
-    else if (this.fast > 300 && this.i < this.ceiling) { this.i++; this.fast = 0; }
     return SCALES[this.i];
   },
 };
 /** Stops the frame loop for good */
-let stopped = false; const stop = () => { stopped = true; game = null; };
+let stopped = false;
+const stop = () => {
+  stopped = true;
+  game = null;
+};
 function run(game: Game) {
-  let last = performance.now(), fps = phone ? 30 : 60, cpu = 0, shown = 0, size = '', since = 0;
+  let last = performance.now(),
+    fps = phone ? 30 : 60,
+    cpu = 0,
+    shown = 0,
+    size = '',
+    since = 0;
   const frame = (now: number) => {
     if (stopped) return;
-    requestAnimationFrame(frame); if (phone && now - last < governor.gap) return;
-    const ms = now - last, dt = Math.min(Math.max(ms, 0) / 1000, 0.1); last = now; if (ms < 1) return;
-    const r = game.renderer, dpr = Math.min(devicePixelRatio || 1, governor.side / Math.max(innerWidth, innerHeight, 1)), nw = Math.max(64, Math.round(innerWidth * dpr)), nh = Math.max(64, Math.round(innerHeight * dpr));
+    requestAnimationFrame(frame);
+    if (phone && now - last < governor.gap) return;
+    const ms = now - last,
+      dt = Math.min(Math.max(ms, 0) / 1000, 0.1);
+    last = now;
+    if (ms < 1) return;
+    const r = game.renderer,
+      dpr = Math.min(devicePixelRatio || 1, governor.side / Math.max(innerWidth, innerHeight, 1)),
+      nw = Math.max(64, Math.round(innerWidth * dpr)),
+      nh = Math.max(64, Math.round(innerHeight * dpr));
     // turning a phone or dragging a window edge passes through many sizes: rebuild the buffers once, when the size has settled
-    if (size !== `${nw} ${nh}`) { since = size ? now : -1e9; size = `${nw} ${nh}`; }
-    if ((canvas.width !== nw || canvas.height !== nh) && now - since > 200) { canvas.width = nw; canvas.height = nh; }
-    const w = canvas.width, h = canvas.height;
-    r.resize(w, h, governor.update(ms, r.gpuMs)); const t0 = performance.now(); game.update(dt); sound.update(dt, game); r.render(framed(game.camera, w / h), dt); fps += (1000 / ms - fps) * 0.05; cpu += (performance.now() - t0 - cpu) * 0.05;
+    if (size !== `${nw} ${nh}`) {
+      since = size ? now : -1e9;
+      size = `${nw} ${nh}`;
+    }
+    if ((canvas.width !== nw || canvas.height !== nh) && now - since > 200) {
+      canvas.width = nw;
+      canvas.height = nh;
+    }
+    const w = canvas.width,
+      h = canvas.height;
+    r.resize(w, h, governor.update(ms, r.gpuMs));
+    const t0 = performance.now();
+    game.update(dt);
+    sound.update(dt, game);
+    r.render(framed(game.camera, w / h), dt);
+    fps += (1000 / ms - fps) * 0.05;
+    cpu += (performance.now() - t0 - cpu) * 0.05;
     document.body.classList.toggle('touring', game.touring);
-    if (now - shown > 300 && showText && !menu) { shown = now; $('hud').textContent = `${game.env.clock}  ${game.env.now.name}  ${Math.round(fps)} fps  ${r.rw}×${r.rh} → ${w}×${h}${touch ? `  js ${cpu.toFixed(0)} ms  ${VERSION}` : game.touring ? '  C to walk' : '  Esc for controls'}`; }
+    if (now - shown > 300 && showText && !menu) {
+      shown = now;
+      $('hud').textContent =
+        `${game.env.clock}  ${game.env.now.name}  ${Math.round(fps)} fps  ${r.rw}×${r.rh} → ${w}×${h}${touch ? `  js ${cpu.toFixed(0)} ms  ${VERSION}` : game.touring ? '  C to walk' : '  Esc for controls'}`;
+    }
   };
   requestAnimationFrame(frame);
 }
 
 try {
-  if (!('DecompressionStream' in window)) throw new Error('This browser is too old for the demo. A current Chrome, Edge, Firefox or Safari will work.');
-  useTouch(phone); const g = game = await createGame(canvas, progress, { light: phone }); g.onNotice = toast; listen(g); g.tour(true); run(g);          // the tour plays behind the menu
-  canvas.classList.add('on'); $('loading').hidden = true; $('actions').hidden = false; $('version').textContent = `Version ${VERSION}`; document.body.classList.add('ready');
-} catch (e) { console.error(e); fail(`The demo could not start. ${e instanceof Error ? e.message : e}`); }
+  if (!('DecompressionStream' in window))
+    throw new Error('This browser is too old for the demo. A current Chrome, Edge, Firefox or Safari will work.');
+  useTouch(phone);
+  const g = (game = await createGame(canvas, progress, { light: phone }));
+  g.onNotice = toast;
+  listen(g);
+  g.tour(true);
+  run(g); // the tour plays behind the menu
+  canvas.classList.add('on');
+  $('loading').hidden = true;
+  $('actions').hidden = false;
+  $('version').textContent = `Version ${VERSION}`;
+  document.body.classList.add('ready');
+} catch (e) {
+  console.error(e);
+  fail(`The demo could not start. ${e instanceof Error ? e.message : e}`);
+}
 // for the browser console
-(globalThis as Record<string, unknown>).wanderer = { get game() { return game; }, governor };
+(globalThis as Record<string, unknown>).wanderer = {
+  get game() {
+    return game;
+  },
+  governor,
+};

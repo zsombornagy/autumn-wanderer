@@ -18,7 +18,8 @@ export interface Quality {
   /** vertices per side of a terrain patch */
   terrainGrid: number;
   /** size and mip levels of the material textures */
-  materialSize: number; materialMips: number;
+  materialSize: number;
+  materialMips: number;
   /** the distances at which trees turn simpler are divided by this */
   treeZoom: number;
   /** props switch to their simpler mesh beyond this many radii */
@@ -30,9 +31,11 @@ export interface Quality {
   /** cape simulation steps per second */
   capeRate: number;
   /** simplified meshes merge vertices within radius / this: for distance, and for shadows */
-  lowCells: number; shadowCells: number;
+  lowCells: number;
+  shadowCells: number;
   /** the character's body is simplified to cells of this many metres (0: full mesh), its shadow to these */
-  heroCell: number; heroShadowCell: number;
+  heroCell: number;
+  heroShadowCell: number;
 }
 
 export function quality(gpu: GPU): Quality {
@@ -46,13 +49,16 @@ export function quality(gpu: GPU): Quality {
     every: light ? 4 : 1,
     cloudWidth: light ? 2048 : 3072,
     terrainGrid: light ? 16 : 32,
-    materialSize: light ? 512 : 1024, materialMips: light ? 10 : 11,
+    materialSize: light ? 512 : 1024,
+    materialMips: light ? 10 : 11,
     treeZoom: light ? 1.6 : 1,
     propNear: light ? 6 : 40,
     treeShadowLod1: light ? 1 : 3,
     grassDensity: light ? 0.68 : 1,
     capeRate: light ? 90 : 240,
-    lowCells: light ? 60 : 90, shadowCells: light ? 50 : 100,
-    heroCell: light ? 0.013 : 0, heroShadowCell: light ? 0.02 : 0.01,
+    lowCells: light ? 60 : 90,
+    shadowCells: light ? 50 : 100,
+    heroCell: light ? 0.013 : 0,
+    heroShadowCell: light ? 0.02 : 0.01,
   };
 }
