@@ -66,10 +66,10 @@ const GAP = +(process.argv[2] ?? 0.0015);
 const makers: [string, () => Mesh][] = [
   ['torii', () => B.makeTorii(false)],
   ['torii, four legs', () => B.makeTorii(true)],
-  ['pagoda', B.makePagoda],
+  ['pagoda', () => B.makePagoda().mesh],
   ['lantern', B.makeLantern],
   ['step', B.makeStep],
-  ['pier', B.makePier],
+  ['pier', () => B.makePier().mesh],
 ];
 let worst = 0;
 for (const [name, make] of makers) {

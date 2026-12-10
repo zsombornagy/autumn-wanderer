@@ -1,13 +1,15 @@
 <!doctype html><meta charset=utf-8><style>html,body{margin:0;background:#000}canvas{display:block;width:1280px;height:720px}</style><canvas id=c width=1280 height=720></canvas><script type=module>
 const log = s => window.webkit?.messageHandlers?.log ? window.webkit.messageHandlers.log.postMessage(String(s)) : console.log(s);
 try {
-  const q = new URLSearchParams(location.search), { createGame, WEATHER, VIEWS, breathe, B, REST, Soundscape } = await import('./js/kit.js'), rad = Math.PI / 180;
+  const q = new URLSearchParams(location.search), { createGame, WEATHER, VIEWS, breathe, B, REST, Soundscape, PAGODA, PAGODA_YAW, PAGODA_STOREYS, toWorld } = await import('./js/kit.js'), rad = Math.PI / 180;
   const game = await createGame(document.getElementById('c'), () => {}), { env, hero, world, renderer: r, rig } = game, g = r.gpu.g;
   if (q.has('sites')) { log('SITES ' + JSON.stringify({ sites: world.sites.map(t => [world.plans[t.plan].kind + t.plan, t.x, t.y, t.z, t.yaw]), pagoda: world.pagoda, pier: world.pier, path: world.path.length })); }
   env.dayLength = +(q.get('clock') ?? 0); env.autoWeather = q.has('autoweather'); if (q.get('time')) env.setHour(+q.get('time')); if (q.get('weather')) env.setWeather(WEATHER.findIndex(w => w.name.toLowerCase().startsWith(q.get('weather')))); if (q.get('view')) r.debugView = VIEWS.indexOf(q.get('view'));
   // stand on the path where villager i will come by in a few seconds: meet=i
   // along=metres: the wanderer on the path that far from its start, facing along it
   if (q.get('along')) { const s = +q.get('along'), p = game.world.path.at(s), n = game.world.path.at(s + 1); hero.teleport(p.x, p.z, Math.atan2(n.x - p.x, n.z - p.z)); rig.reset(hero.pos); rig.yaw = Math.atan2(n.x - p.x, -(n.z - p.z)); }
+  // tower=storey,x,z,heading[,up]: the wanderer in the pagoda, in its own frame (z towards its door), on that storey's floor
+  if (q.get('tower')) { const [f, x, z, hd = 0, up = 0] = q.get('tower').split(',').map(Number), p = toWorld({ x: PAGODA[0], y: PAGODA[1], z: PAGODA[2], yaw: PAGODA_YAW }, [x, PAGODA_STOREYS.floorOf(f) + up, z]); hero.teleport(p[0], p[2], PAGODA_YAW + hd * rad, p[1] + 0.1); rig.reset(hero.pos); rig.yaw = Math.PI - PAGODA_YAW - hd * rad; } // up: metres above that floor (on a stair)
   if (q.has('meet')) { const w = game.people.walkers[+q.get('meet')], p = game.world.path.at(w.s + w.dir * 7, w.dir * w.lane); hero.teleport(p.x, p.z, w.dir > 0 ? Math.PI : 0); rig.reset(hero.pos); }
   if (q.get('pos')) { const p = q.get('pos').split(',').map(Number); hero.teleport(p[0], p[1], (p[2] ?? 180) * rad); rig.reset(hero.pos); } if (q.get('follow')) { const f = q.get('follow').split(',').map(Number); rig.yaw = f[0] * rad; rig.pitch = f[1] * rad; rig.dist = f[2]; rig.reset(hero.pos); }
   // still: the villagers stand where they are; bare: they take their hats off (to look at faces with who= and orbit=)

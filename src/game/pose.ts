@@ -113,7 +113,7 @@ export function pose(c: Character, v: number, brace: number) {
     ground = 1 - air;
   const gnd = (p: Vec3, dz = 0) => {
       const q = add(pos, qrot(qH, [p[0], 0, p[2] + dz]));
-      return clamp(w.ground(q[0], q[2]) - pos[1], -0.4, 0.4) * ground;
+      return clamp(w.ground(q[0], q[2], pos[1]) - pos[1], -0.4, 0.4) * ground;
     },
     gL = gnd(fL.p),
     gR = gnd(fR.p);

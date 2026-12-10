@@ -19,7 +19,7 @@ import {
   type Vec3,
 } from '../math.js';
 import { EMISSIVE, LATTICE, MAT, METAL, MOSSY, Mesh, SKIN, TRIPLANAR, rgba } from './mesh.js';
-import { allSides, box, parts, stone, type Box, type Parts } from './parts.js';
+import { allSides, box, parts, stone, turnedSides, type Box, type Parts } from './parts.js';
 
 const vermilion: Vec3 = [0.62, 0.085, 0.028],
   darkWood: Vec3 = [0.085, 0.052, 0.034],
@@ -328,17 +328,7 @@ export function makePagoda(): Parts {
   for (let f = 0; f < 5; f++) {
     const h = f === 0 ? 4.3 : 3.0,
       ev = hw + 3.7 - f * 0.12;
-    if (f > 0) {
-      m.box([0, y + h / 2, 0], [hw - 0.12, h / 2, hw - 0.12], undefined, {
-        color: plaster,
-        mat: MAT.CLOTH,
-        bevel: 0.02,
-        uvScale: 0.3,
-        ao: 0.85,
-      });
-      solids.push(box([0, y + h / 2, 0], [hw - 0.12, h / 2, hw - 0.12]));
-    }
-    solids.push(box([0, y + h + 1.0, 0], [ev - 0.4, 0.6, ev - 0.4])); // the roof, for the camera
+    // the storeys' walls, floors, stairs and the walls round the roofs: pagodaStoreys
     for (let s = 0; s < 4; s++) {
       const q = quat((s * Math.PI) / 2, UP),
         T = (p: Nums) => add(qrot(q, p), [0, y, 0]),
@@ -356,11 +346,17 @@ export function makePagoda(): Parts {
       // parts that meet at a corner: on odd sides they stop short, or are 5 mm thinner so their faces stay inside the even side's, never on them
       const odd = s % 2,
         thin = odd * 0.005;
-      for (const yy of [0.16, h * 0.62, h - 0.2]) box([0, yy, hw], [hw, 0.14 - thin, 0.13], { color: vermilion, mat: WOOD });
+      for (const yy of [0.16, h * 0.62, h - 0.2])
+        if (f > 0 && s === 0 && yy < 2.4) {
+          // the beams below the lintel stop either side of the door out to the balcony
+          for (const d of [-1, 1])
+            box([d * (DOOR_W + (hw - DOOR_W) / 2), yy, hw], [(hw - DOOR_W) / 2, 0.14 - thin, 0.13], { color: vermilion, mat: WOOD });
+        } else box([0, yy, hw], [hw, 0.14 - thin, 0.13], { color: vermilion, mat: WOOD });
       // doors and latticed windows
       const dh = h * 0.28;
       const entrance = f === 0 && s === 0;
       for (const d of [-1, 1]) {
+        if (f > 0 && s === 0) continue; // an open doorway onto the balcony
         if (entrance) {
           // swung open, into the hall
           m.box(
@@ -509,8 +505,14 @@ export function makePagoda(): Parts {
     16,
     { color: gold, mat: G },
   );
-  const hall = pagodaHall(m);
-  return parts(m, { ...hall, solids: [...solids, ...hall.solids] });
+  const hall = pagodaHall(m),
+    up = pagodaStoreys(m);
+  return parts(m, {
+    solids: [...solids, ...hall.solids, ...up.solids],
+    floors: [...hall.floors, ...up.floors],
+    rooms: [...hall.rooms, ...up.rooms],
+    lights: [...hall.lights, ...up.lights],
+  });
 }
 
 /** The pagoda's ground storey as a hall: the walls with the doorway, a wooden floor, the heart pillar that runs up the tower, an altar with a
@@ -522,16 +524,16 @@ function pagodaHall(m: Mesh) {
     side = (OUT - DOOR) / 2;
   const walls = [
     box([0, cy, -(OUT + IN) / 2], [OUT, T, (OUT - IN) / 2]),
-    ...[-1, 1].map(s => box([(s * (OUT + IN)) / 2, cy, 0], [(OUT - IN) / 2, T, OUT])),
+    ...[-1, 1].map(s => box([(s * (OUT + IN)) / 2, cy, 0], [(OUT - IN) / 2, T, IN])), // between the back and the front, whose ends cover the corners
     ...[-1, 1].map(s => box([s * (DOOR + side), cy, (OUT + IN) / 2], [side, T, (OUT - IN) / 2])),
     box([0, (DOOR_TOP + CEIL) / 2, (OUT + IN) / 2], [DOOR, (CEIL - DOOR_TOP) / 2, (OUT - IN) / 2]),
   ];
+  let ceiling: Box[] = [];
   const altar = box([0, FLOOR + 0.35, 0], [1.6, 0.35, 1.6]),
     pillar = box([0, (FLOOR + CEIL) / 2, 0], [0.34, (CEIL - FLOOR) / 2, 0.34]);
   {
     for (const b of walls) m.box(b.c, b.h, undefined, wall);
-    m.box([0, CEIL - 0.06, 0], [IN, 0.06, IN], undefined, { color: mul(darkWood, 1.3), mat: WOOD }); // ceiling
-    for (let k = -4; k <= 4; k++) m.box([k * 1.0, CEIL - 0.16, 0], [0.07, 0.07, IN], undefined, { color: vermilion, mat: WOOD }); // its beams
+    ceiling = hallCeiling(m);
     m.box([0, (PLINTH + FLOOR) / 2, 0], [IN, (FLOOR - PLINTH) / 2, IN], undefined, { color: [0.3, 0.21, 0.13], mat: WOOD, uvScale: 2 }); // boards
     m.box([0, (PLINTH + FLOOR) / 2, (OUT + IN) / 2], [DOOR, (FLOOR - PLINTH) / 2, (OUT - IN) / 2], undefined, {
       color: darkWood,
@@ -681,6 +683,7 @@ function pagodaHall(m: Mesh) {
   return {
     solids: [
       ...walls,
+      ...ceiling,
       altar,
       pillar,
       box([0, 1.1, 0], [7.2, 0.4, 7.2]),
@@ -702,6 +705,223 @@ function pagodaHall(m: Mesh) {
       ...[-1.55, 1.55].flatMap(x => [x, FLOOR + 1.35, 1.9, 5, 1.0 * 2.5, 0.6 * 2.5, 0.25 * 2.5]),
     ],
   };
+}
+
+// ---- the storeys above the hall: rooms reached by stairs, each with a door out onto its balcony
+
+/** Each storey of the pagoda: the height it stands at, the half width of its outer wall line, and its walls' height */
+const STOREYS = (() => {
+  const s: { y: number; hw: number; h: number }[] = [];
+  let y = PLINTH,
+    hw = 5.0;
+  for (let f = 0; f < 5; f++) {
+    const h = f === 0 ? 4.3 : 3.0;
+    s.push({ y, hw, h });
+    y += h + (f === 4 ? 4.1 : 2.45);
+    hw -= 0.48;
+  }
+  return s;
+})();
+/** Walls of the upper storeys: thickness; their doorway out to the balcony: half width and height */
+const WALL = 0.22,
+  DOOR_W = 0.75,
+  DOOR_H = 2.1;
+/** The height of a storey's floor, and the half width inside its walls */
+const floorOf = (f: number) => (f === 0 ? FLOOR : STOREYS[f].y + 0.11),
+  innerOf = (f: number) => (f === 0 ? IN : STOREYS[f].hw - 0.12 - WALL);
+/** The stair from storey g up to the next: up the right wall towards the back (from zS to zL, A to M), across a landing along the back
+ *  (zL to zLb), and forward up the left wall (zL to zE, M to B). Its strips (x0 to x1, either side) keep inside the storey above, so that it
+ *  arrives on that storey's floor; its slope is the same on both flights */
+function stairOf(g: number) {
+  const up = innerOf(g + 1),
+    A = floorOf(g),
+    B = floorOf(g + 1),
+    x0 = up - 1.05,
+    x1 = up - 0.05,
+    zL = -(up - 1.05),
+    zLb = -(up - 0.05),
+    zS = g === 0 ? 4.3 : innerOf(g) - 0.15,
+    zE = up - 1.2,
+    slope = (B - A) / (zS - zL + (zE - zL));
+  return { A, B, M: A + slope * (zS - zL), x0, x1, zS, zL, zLb, zE, slope };
+}
+type Stair = ReturnType<typeof stairOf>;
+/** For the tests: the height of each storey's floor, the half width inside its walls, its outer wall line, and the stairs between them */
+export const PAGODA_STOREYS = { floorOf, innerOf, stairOf, outer: (f: number) => STOREYS[f].hw };
+/** A rectangle x0..x1, z0..z1 as a slab whose top is at y */
+const slabOf = (x0: number, x1: number, z0: number, z1: number, y: number, t = 0.12) =>
+  box([(x0 + x1) / 2, y - t / 2, (z0 + z1) / 2], [(x1 - x0) / 2, t / 2, (z1 - z0) / 2]);
+/** A square floor -E..E with a rectangular hole (a stairwell) cut out of it: up to four slabs */
+function holed(E: number, y: number, hole: [x0: number, x1: number, z0: number, z1: number] | null, t = 0.12) {
+  if (!hole) return [slabOf(-E, E, -E, E, y, t)];
+  const [x0, x1, z0, z1] = hole;
+  return [slabOf(-E, x0, -E, E, y, t), slabOf(x1, E, -E, E, y, t), slabOf(x0, x1, z1, E, y, t), slabOf(x0, x1, -E, z0, y, t)].filter(
+    b => b.h[0] > 0.01 && b.h[2] > 0.01,
+  );
+}
+/** Four walls round -hi..hi, WALL thick (its back and front run the full width, so no two faces meet in a plane), from y0 to y1; with a
+ *  doorway in the front up to doorTop, or none */
+function wallsRound(hi: number, y0: number, y1: number, doorTop: number | null, w = WALL) {
+  const H = (y1 - y0) / 2,
+    m = (y0 + y1) / 2,
+    o = hi + w / 2,
+    sideW = (hi + w - DOOR_W) / 2;
+  return [
+    box([0, m, -o], [hi + w, H, w / 2]),
+    box([-o, m, 0], [w / 2, H, hi]),
+    box([o, m, 0], [w / 2, H, hi]),
+    ...(doorTop === null
+      ? [box([0, m, o], [hi + w, H, w / 2])]
+      : [
+          box([-(DOOR_W + sideW), m, o], [sideW, H, w / 2]),
+          box([DOOR_W + sideW, m, o], [sideW, H, w / 2]),
+          box([0, (doorTop + y1) / 2, o], [DOOR_W, (y1 - doorTop) / 2, w / 2]),
+        ]),
+  ];
+}
+/** A stair: open wooden treads on two stringers, the landing on posts; returns the ramps to walk on and the posts to bump into */
+function stairs(m: Mesh, s: Stair) {
+  const wood = { color: mul(darkWood, 1.5), mat: WOOD },
+    w = s.x1 - s.x0,
+    xc = (s.x0 + s.x1) / 2,
+    X: Vec3 = [1, 0, 0];
+  for (const [x, z0, z1, a, b] of [
+    [xc, s.zS, s.zL, s.A, s.M],
+    [-xc, s.zL, s.zE, s.M, s.B],
+  ]) {
+    const rise = b - a,
+      run = z1 - z0,
+      n = Math.max(1, Math.round(rise / 0.19)),
+      tilt = Math.atan2(rise, Math.abs(run)) * (run < 0 ? 1 : -1),
+      L = Math.hypot(run, rise);
+    for (let k = 0; k < n; k++)
+      m.box(
+        [x, a + (rise * (k + 0.5)) / n - 0.03, z0 + (run * (k + 0.5)) / n],
+        [w / 2 - 0.06, 0.03, Math.abs(run) / n / 2 + 0.02],
+        undefined,
+        wood,
+      );
+    for (const e of [-1, 1])
+      m.box([x + e * (w / 2 - 0.045), (a + b) / 2 - 0.12, (z0 + z1) / 2], [0.04, 0.13, L / 2 + 0.06], quat(tilt, X), {
+        ...wood,
+        color: darkWood,
+      });
+  }
+  const posts = [-1, 1].map(e => box([e * (s.x1 - 0.06), (s.A + s.M) / 2 - 0.05, s.zLb + 0.06], [0.06, (s.M - s.A) / 2 - 0.05, 0.06]));
+  m.box([0, s.M - 0.05, (s.zL + s.zLb) / 2], [s.x1, 0.05, (s.zL - s.zLb) / 2], undefined, wood);
+  for (const p of posts) m.box(p.c, p.h, undefined, { ...wood, color: darkWood });
+  return {
+    floors: [
+      box([xc, (s.A + s.M) / 2 - 0.1, (s.zS + s.zL) / 2], [w / 2, 0.1, (s.zS - s.zL) / 2], s.slope),
+      box([0, s.M - 0.1, (s.zL + s.zLb) / 2], [s.x1, 0.1, (s.zL - s.zLb) / 2]),
+      box([-xc, (s.M + s.B) / 2 - 0.1, (s.zL + s.zE) / 2], [w / 2, 0.1, (s.zE - s.zL) / 2], -s.slope),
+    ],
+    posts,
+  };
+}
+/** The hall's ceiling, open over its stair where the stair rises within a head's height of it */
+function hallCeiling(m: Mesh) {
+  const s = stairOf(0),
+    zc = s.zS - (CEIL - 2.0 - s.A) / s.slope,
+    pieces = [
+      slabOf(-IN, -s.x1, -IN, IN, CEIL),
+      slabOf(s.x1, IN, -IN, IN, CEIL),
+      slabOf(-s.x0, s.x0, s.zL, IN, CEIL),
+      slabOf(-s.x1, -s.x0, s.zE, IN, CEIL),
+      slabOf(s.x0, s.x1, zc, IN, CEIL),
+      slabOf(-s.x1, s.x1, -IN, s.zLb, CEIL),
+    ];
+  for (const b of pieces) m.box(b.c, b.h, undefined, { color: mul(darkWood, 1.3), mat: WOOD });
+  for (let k = -3; k <= 3; k++)
+    m.box([k * 1.0, CEIL - 0.16, (s.zL + IN) / 2], [0.07, 0.07, (IN - s.zL) / 2], undefined, { color: vermilion, mat: WOOD }); // beams
+  return pieces;
+}
+/** The four storeys above the hall, and the hall's stair up to the first: walls with a door onto the balcony, floors open over the stair
+ *  from below, the heart pillar running up through them, a lantern in each; walkable balconies behind railings that a jump clears, and roofs
+ *  to land on. Draws into m */
+function pagodaStoreys(m: Mesh) {
+  const wall = { color: plaster, mat: MAT.CLOTH, bevel: 0.02, uvScale: 0.3, ao: 0.85 },
+    boards = { color: [0.3, 0.21, 0.13] as Vec3, mat: WOOD, uvScale: 2 },
+    solids: Box[] = [],
+    floors: Box[] = [],
+    rooms: Box[] = [],
+    lights: number[] = [];
+  // above the hall's ceiling, up to the first storey's floor
+  for (const b of wallsRound(IN, CEIL, STOREYS[1].y - 0.07, null, OUT - IN)) {
+    m.box(b.c, b.h, undefined, wall);
+    solids.push(b);
+  }
+  for (let f = 0; f < 5; f++) {
+    if (f < 4) {
+      const st = stairs(m, stairOf(f));
+      floors.push(...st.floors);
+      solids.push(...st.posts);
+    }
+    if (f === 0) continue;
+    const { y, hw } = STOREYS[f],
+      FL = floorOf(f),
+      hi = innerOf(f),
+      top = f < 4 ? STOREYS[f + 1].y - 0.07 : y + 3.0,
+      below = stairOf(f - 1),
+      // the floor reaches just inside the outer wall line (the balcony boards begin there), open over the stair coming up from below
+      slab = holed(hw - 0.13, FL, [-below.x1, -below.x0, below.zL, below.zE], 0.2);
+    for (const b of slab) m.box(b.c, b.h, undefined, boards);
+    floors.push(...slab);
+    solids.push(...slab);
+    for (const b of wallsRound(hi, y, top, FL + DOOR_H)) {
+      m.box(b.c, b.h, undefined, wall);
+      solids.push(b);
+    }
+    if (f === 4) {
+      const ceil = slabOf(-hi, hi, -hi, hi, top + 0.12);
+      m.box(ceil.c, ceil.h, undefined, { color: mul(darkWood, 1.3), mat: WOOD });
+      solids.push(ceil);
+    }
+    // the heart pillar, through every storey
+    m.lathe(
+      [0, FL, 0],
+      [
+        [0.3, 0],
+        [0.28, top - FL],
+      ],
+      16,
+      { color: vermilion, mat: WOOD, uv: [0.8, 0.4] },
+    );
+    solids.push(box([0, (FL + top) / 2, 0], [0.28, (top - FL) / 2, 0.28]));
+    // a paper lantern beside the pillar, out of the way of the stairs and the door
+    chochin(m, 1.3, -0.6, y + 3.0, FL + 2.05, 0.16);
+    lights.push(1.3, FL + 2.2, -0.6, 7.5, 1.0 * 3, 0.7 * 3, 0.38 * 3);
+    rooms.push(box([0, FL + 1.45, 0], [hi, 1.45, hi]));
+    // the balcony: boards from the wall out to the railing; the railing stops a walk but not a jump
+    const bw = hw + 0.95;
+    floors.push(...allSides(box([0, FL - 0.09, (hw - 0.12 + bw + 0.05) / 2], [bw + 0.05, 0.09, (bw + 0.05 - (hw - 0.12)) / 2])));
+    solids.push(...allSides(box([0, FL + 0.21, bw - 0.06], [bw + 0.18, 0.21, 0.07])));
+  }
+  // the roofs: walls for the camera round the outside of the storey, and their tiles to land on, in two straight pieces a side
+  for (let f = 0; f < 5; f++) {
+    const { y, hw, h } = STOREYS[f],
+      last = f === 4,
+      eave = hw + 3.7 - f * 0.12,
+      inner = last ? 0.35 : hw - 0.75,
+      rise = last ? 3.5 : 1.85,
+      Y = y + h + 0.72,
+      out = hw - 0.12,
+      r = (v: number) => lerp(eave, inner, v),
+      ht = (v: number) => Y + rise * (0.45 * v + 0.55 * v * v),
+      vIn = last ? 0.9 : (eave - out - 0.02) / (eave - inner);
+    solids.push(...allSides(box([0, y + h + 1.0, (out + eave - 0.4) / 2], [eave - 0.4, 0.6, (eave - 0.4 - out) / 2])));
+    for (const [v0, v1] of [
+      [0, vIn / 2],
+      [vIn / 2, vIn],
+    ]) {
+      const r0 = r(v0),
+        r1 = r(v1),
+        h0 = ht(v0),
+        h1 = ht(v1);
+      floors.push(...turnedSides(stone(box([0, (h0 + h1) / 2 - 0.1, (r0 + r1) / 2], [r1, 0.1, (r0 - r1) / 2], (h1 - h0) / (r0 - r1)))));
+    }
+  }
+  return { solids, floors, rooms, lights };
 }
 
 /** Hexagonal stone lantern with a glowing paper window */

@@ -243,12 +243,12 @@ export class Soundscape {
     c: Ctx,
     t: number,
     spot: (p: Vec3, ref?: number) => AudioNode,
-    footing: (x: number, z: number) => ReturnType<Game['world']['footing']>,
+    footing: (x: number, z: number, y: number) => ReturnType<Game['world']['footing']>,
     wet: number,
     loud: number,
   ) {
     const last = this.feet.get(ch),
-      on = footing(ch.pos[0], ch.pos[2]);
+      on = footing(ch.pos[0], ch.pos[2], ch.pos[1]);
     if (last) {
       if (!last.flying)
         ch.planted.forEach((down, i) => {

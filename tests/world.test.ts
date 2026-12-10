@@ -28,8 +28,8 @@ test('a whole valley is built without the GPU', async () => {
 test('what a foot lands on, and being indoors', async () => {
   const w = await valley(),
     mid = w.path.at(w.path.length / 2);
-  assert.equal(w.footing(...along(2.5)), 'wood', 'the pagoda hall');
-  assert.equal(w.footing(...along(9)), 'stone', 'its terrace');
+  assert.equal(w.footing(...along(2.5), PAGODA[1] + 1.9), 'wood', 'the pagoda hall');
+  assert.equal(w.footing(...along(9), PAGODA[1] + 1), 'stone', 'its terrace');
   assert.equal(w.footing(mid.x, mid.z), 'path');
   const [x, z] = along(2.5);
   assert.ok(w.indoors([x, PAGODA[1] + 3, z]), 'in the hall');

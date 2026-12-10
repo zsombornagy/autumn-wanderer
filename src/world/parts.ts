@@ -13,6 +13,8 @@ export interface Box {
   h: Vec3;
   slope?: number;
   footing?: Footing;
+  /** turned about its centre by this many quarter turns, so that a ramp can slope towards any side (walls and floors only) */
+  q?: number;
 }
 export const box = (c: Vec3, h: Vec3, slope?: number): Box => (slope === undefined ? { c, h } : { c, h, slope });
 /** The same box, of stone underfoot */
@@ -24,6 +26,20 @@ export const allSides = (b: Box): Box[] => [
   { c: [-b.c[0], b.c[1], -b.c[2]], h: b.h },
   { c: [-b.c[2], b.c[1], b.c[0]], h: [b.h[2], b.h[1], b.h[0]] },
 ];
+
+/** The four of something sloping the same way on every side, as a roof does: b as on the front (+z), and turned to face the right, back and
+ *  left. Unlike allSides the boxes keep their own frame, so a slope down towards the front becomes a slope down towards each side */
+export const turnedSides = (b: Box): Box[] => [0, 1, 2, 3].map(q => ({ ...b, q, c: turn(b.c, q) }));
+/** A point of the building's frame turned by q quarter turns, as allSides turns its boxes: the front (+z) to the right (+x) and on */
+const turn = (c: Vec3, q: number): Vec3 =>
+  (
+    [
+      [c[0], c[1], c[2]],
+      [c[2], c[1], -c[0]],
+      [-c[0], c[1], -c[2]],
+      [-c[2], c[1], c[0]],
+    ] as Vec3[]
+  )[q % 4];
 
 /** A building, before it is placed */
 export interface Parts {
@@ -58,12 +74,13 @@ export interface Placement {
 /** A box of a building, placed in the world */
 export function solidOf(at: Placement, b: Box): Solid {
   const c = Math.cos(at.yaw),
-    s = Math.sin(at.yaw);
+    s = Math.sin(at.yaw),
+    yaw = at.yaw + ((b.q ?? 0) * Math.PI) / 2;
   return {
     x: at.x + b.c[0] * c + b.c[2] * s,
     z: at.z - b.c[0] * s + b.c[2] * c,
-    c,
-    s,
+    c: Math.cos(yaw),
+    s: Math.sin(yaw),
     hx: b.h[0],
     hz: b.h[2],
     y0: at.y + b.c[1] - b.h[1],

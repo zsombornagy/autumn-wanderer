@@ -110,8 +110,8 @@ export class World {
     return heightAt(this.h, x, z);
   }
   /** What a foot at x, z lands on: a floor, shallow water, the path or grass */
-  footing(x: number, z: number): Footing {
-    const f = this.collision.floorAt(x, z),
+  footing(x: number, z: number, y = Infinity): Footing {
+    const f = this.collision.floorAt(x, z, y),
       land = this.heightAt(x, z);
     if (f && f.top >= land - 0.01) return f.floor.footing ?? 'wood';
     if (land < 0.05) return 'water';

@@ -68,8 +68,9 @@ export class Character {
     this.pos = [0, 0, 0];
     this.slopeY = 0;
   }
-  teleport(x: number, z: number, heading: number) {
-    this.pos = [x, this.world.ground(x, z), z];
+  /** y: about where the feet should be, to choose between floors above each other (the pagoda's storeys); otherwise the highest */
+  teleport(x: number, z: number, heading: number, y = Infinity) {
+    this.pos = [x, this.world.ground(x, z, y), z];
     this.slopeY = this.pos[1];
     this.heading = this.lastHeading = heading;
     this.speed = 0;
@@ -118,7 +119,7 @@ export class Character {
     const old = this.pos,
       np = mad(old, [Math.sin(this.heading), 0, Math.cos(this.heading)], this.speed * dt);
     w.collide(np, 0.3);
-    const gy = w.ground(np[0], np[2]),
+    const gy = w.ground(np[0], np[2], old[1]),
       span = Math.max(Math.hypot(np[0] - old[0], np[2] - old[2]), 1e-4);
     const deep = !this.flying && gy < -0.75 && gy < old[1],
       steep = this.flying ? gy > old[1] + 0.3 : (gy - old[1]) / span > 1.5 && gy - old[1] > 0.35,
@@ -130,7 +131,7 @@ export class Character {
     }
     const real = dt > 0 ? Math.hypot(np[0] - old[0], np[2] - old[2]) / dt : 0;
     const lookAhead = mad(np, [Math.sin(this.heading), 0, Math.cos(this.heading)], this.speed * 0.8); // where it will be in a moment: room to glide is ahead, not below
-    this.#jumpStep(dt, w.ground(np[0], np[2]), w.ground(lookAhead[0], lookAhead[2]));
+    this.#jumpStep(dt, gy, w.ground(lookAhead[0], lookAhead[2], old[1]));
     if (!this.flying) this.slopeY += (gy - this.slopeY) * damp(14, dt);
     this.pos = [np[0], this.slopeY, np[2]];
     const dh = wrapAngle(this.heading - this.lastHeading);
@@ -202,7 +203,7 @@ export class Character {
         caps,
         wind,
         this.time,
-        w.ground(this.pos[0], this.pos[2]),
+        w.ground(this.pos[0], this.pos[2], this.pos[1]),
         this.flying ? lerp(GRAVITY, 9.81, this.glide) : 9.81,
         this.#capePins(),
         this.rollT < 0 ? 0 : 0.85 * sstep(0, 0.12, this.rollT / ROLL) * (1 - sstep(0.8, 1, this.rollT / ROLL)),

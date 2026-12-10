@@ -4,3 +4,6 @@ export { VIEWS } from './render/renderer.js';
 export { breathe } from './breathe.js';
 export { B, REST } from './game/body.js';
 export { Soundscape } from './audio/soundscape.js';
+export { PAGODA } from './world/world.js';
+export { PAGODA_YAW, PAGODA_STOREYS } from './world/buildings.js';
+export { toWorld } from './world/parts.js';

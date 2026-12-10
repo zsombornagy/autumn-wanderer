@@ -29,10 +29,13 @@ export type Obstacle = [number, number, number, number];
 
 /** What a character needs of the world: the height to stand at, and being pushed out of what it walks into */
 export interface Surface {
-  ground(x: number, z: number): number;
+  /** the height to stand at; y: where the feet are now, so that a floor high overhead (a storey above) is not taken for the ground */
+  ground(x: number, z: number, y?: number): number;
   collide(p: Vec3, r: number): void;
 }
 
+/** How far above the feet a floor can be and still be stepped or jumped onto, m */
+export const STEP_UP = 0.7;
 /** Cell size of the grids, m */
 const CELL = 8;
 
@@ -58,25 +61,34 @@ export class Collision implements Surface {
     this.floors.add(o.x, o.z, o, Math.hypot(o.hx, o.hz) + 0.6);
   }
 
-  /** Walkable height: the terrain, or the highest floor above x, z */
-  ground(x: number, z: number) {
-    return Math.max(this.terrain(x, z), this.floorAt(x, z)?.top ?? -Infinity);
+  /** Walkable height: the terrain, or the highest floor at x, z. Given the height of the feet, floors more than a step above them do not count:
+   *  in the pagoda's hall the floors of the storeys above are not the ground */
+  ground(x: number, z: number, y = Infinity) {
+    return Math.max(this.terrain(x, z), this.floorAt(x, z, y)?.top ?? -Infinity);
   }
-  /** The highest floor above x, z, and the height of its top there; null over open land */
-  floorAt(x: number, z: number): { floor: Solid; top: number } | null {
+  /** The highest floor at x, z (no higher than a step, STEP_UP, above y), and the height of its top there; null over open land */
+  floorAt(x: number, z: number, y = Infinity): { floor: Solid; top: number } | null {
     let best: { floor: Solid; top: number } | null = null;
     for (const f of this.floors.at(x, z)) {
       const [lx, lz] = local(f, x, z);
       if (Math.abs(lx) > f.hx || Math.abs(lz) > f.hz) continue;
       const top = f.slope ? f.y1 - f.slope * lz : f.y1;
+      if (top > y + STEP_UP) continue;
       if (!best || top > best.top) best = { floor: f, top };
     }
     return best;
   }
   /** Highest walkable surface within a hand's width, never below the water: what the camera has to stay above */
-  floorNear(x: number, z: number) {
+  floorNear(x: number, z: number, y = Infinity) {
     const e = 0.22;
-    return Math.max(this.ground(x, z), this.ground(x + e, z), this.ground(x - e, z), this.ground(x, z + e), this.ground(x, z - e), 0);
+    return Math.max(
+      this.ground(x, z, y),
+      this.ground(x + e, z, y),
+      this.ground(x - e, z, y),
+      this.ground(x, z + e, y),
+      this.ground(x, z - e, y),
+      0,
+    );
   }
 
   /** Is a sphere of radius m at p inside a rock, a trunk (unless trunks is false), a lantern or a wall? */

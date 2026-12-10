@@ -48,7 +48,7 @@ export class CameraRig {
     this.side = s < this.side ? max(s, this.side - 2.5 * dt) : this.side + (s - this.side) * damp(4, dt);
     const root = mad(this.focus, rt, this.side),
       want = this.dist + hero.speed * 0.12 + 1.6 * hero.glide,
-      need = (p: Vec3) => world.floorNear(p[0], p[2]) + MARGIN - p[1],
+      need = (p: Vec3) => world.floorNear(p[0], p[2], this.focus[1]) + MARGIN - p[1], // floors overhead (a storey above) do not count
       at = (k: number) => mad(root, fw, -k),
       risen = (k: number) => {
         const q = at(k);
@@ -91,7 +91,7 @@ export class CameraRig {
     }
     const sway = 0.008 * (1 + sat(hero.speed / 5) * 2);
     p = add(p, [sin(this.t * 1.1) * sway, sin(this.t * 1.7 + 1) * sway, 0]);
-    p[1] = max(p[1], world.floorNear(p[0], p[2]) + MARGIN - 0.02);
+    p[1] = max(p[1], world.floorNear(p[0], p[2], this.focus[1]) + MARGIN - 0.02);
     return { pos: p, fwd: fw, fov: (lerp(50, 57, sstep(2.5, 5.5, hero.speed)) * Math.PI) / 180, focus: this.boom, dof: 0.1 };
   }
 }

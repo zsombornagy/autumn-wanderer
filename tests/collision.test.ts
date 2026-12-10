@@ -38,13 +38,15 @@ const pagoda = () => {
 };
 test('the pagoda: terrace, steps down its front, steps up the plinth, the hall floor', () => {
   const { c, along } = pagoda();
-  assert.ok(Math.abs(c.ground(...along(9)) - 40.92) < 1e-9, 'terrace');
-  assert.ok(Math.abs(c.ground(...along(11)) - (40.94 - 0.1 * 0.75)) < 1e-6, 'top of the steps');
-  assert.ok(Math.abs(c.ground(...along(13.3)) - (40.94 - 2.4 * 0.75)) < 1e-6, 'bottom of the steps');
-  assert.equal(c.ground(...along(14)), 0, 'beyond them, the terrain');
-  assert.ok(Math.abs(c.ground(...along(7.6)) - 41.21) < 1e-6, 'halfway up the plinth steps');
-  assert.ok(Math.abs(c.ground(...along(6)) - 41.5) < 1e-6, 'plinth');
-  assert.ok(Math.abs(c.ground(...along(2)) - 41.8) < 1e-6, 'the hall');
+  // standing on the terrace: the roofs overhead are not the ground
+  const g = (d: number) => c.ground(...along(d), 41);
+  assert.ok(Math.abs(g(9) - 40.92) < 1e-9, 'terrace');
+  assert.ok(Math.abs(g(11) - (40.94 - 0.1 * 0.75)) < 1e-6, 'top of the steps');
+  assert.ok(Math.abs(g(13.3) - (40.94 - 2.4 * 0.75)) < 1e-6, 'bottom of the steps');
+  assert.equal(g(14), 0, 'beyond them, the terrain');
+  assert.ok(Math.abs(g(7.6) - 41.21) < 1e-6, 'halfway up the plinth steps');
+  assert.ok(Math.abs(g(6) - 41.5) < 1e-6, 'plinth');
+  assert.ok(Math.abs(c.ground(...along(2), 41.5) - 41.8) < 1e-6, 'the hall');
 });
 test('the pagoda hall: in through the doorway, not through the walls', () => {
   const { c, along } = pagoda(),
@@ -55,7 +57,7 @@ test('the pagoda hall: in through the doorway, not through the walls', () => {
         const [dx, dz] = along(-0.1);
         p[0] += dx;
         p[2] += dz;
-        p[1] = c.ground(p[0], p[2]);
+        p[1] = c.ground(p[0], p[2], p[1]);
         c.collide(p, 0.3);
       }
       return p[0] * Math.sin(PAGODA_YAW) + p[2] * Math.cos(PAGODA_YAW); // how far along the axis it got
