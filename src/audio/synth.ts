@@ -104,24 +104,26 @@ export class Bed {
 
 /** A footstep. speed 0..1 (walk to run) makes it heavier; wet adds a splash */
 export function step(ctx: Ctx, out: AudioNode, noise: Noise, t: number, on: Footing, loud: number, speed: number, wet: number) {
+  // no two steps alike: each one a little louder or softer, brighter or duller, and a heel a moment before the toe now and then
   const r = Math.random,
-    v = loud * (0.55 + 0.45 * speed);
+    v = loud * (0.55 + 0.45 * speed) * (0.6 + 0.4 * r()),
+    tone = 0.75 + 0.5 * r();
   const hit = (buf: AudioBuffer, type: BiquadFilterType, f: number, Q: number, peak: number, a: number, d: number, len = 0.25) => {
     const g = gain(ctx);
     envelope(g, t, peak * v, a, d);
-    chain(burst(ctx, buf, t, len), filter(ctx, type, f * (0.85 + 0.3 * r()), Q), g, out);
+    chain(burst(ctx, buf, t, len), filter(ctx, type, f * tone * (0.9 + 0.2 * r()), Q), g, out);
   };
   switch (on) {
     case 'grass':
-      hit(noise.pink, 'bandpass', 2600, 0.5, 0.5, 0.012, 0.05);
-      hit(noise.white, 'highpass', 5000, 0.5, 0.12, 0.02, 0.06);
+      hit(noise.pink, 'bandpass', 2000, 0.6, 0.5, 0.015, 0.05);
+      hit(noise.white, 'highpass', 5000, 0.5, 0.04, 0.02, 0.05);
       break;
     case 'path': // packed earth and grit: a crunch
       hit(noise.white, 'bandpass', 1800, 0.8, 0.55, 0.004, 0.035);
-      for (let k = 0; k < 3; k++) {
+      for (let k = Math.floor(r() * 3); k < 3; k++) {
         const g = gain(ctx),
           u = t + 0.01 + r() * 0.05;
-        envelope(g, u, 0.25 * v, 0.001, 0.008);
+        envelope(g, u, 0.12 * v, 0.001, 0.008);
         chain(burst(ctx, noise.white, u, 0.03), filter(ctx, 'bandpass', 3500 + r() * 3000, 2), g, out);
       }
       break;
@@ -236,11 +238,12 @@ export function drip(ctx: Ctx, out: AudioNode, t: number, loud: number) {
 /** Thunder: a crack if it is close, then a long rumble that rolls in waves, darker the further it is. distance in m */
 export function thunder(ctx: Ctx, out: AudioNode, noise: Noise, t: number, distance: number, loud: number) {
   const near = 1 / (1 + distance / 900),
-    len = 4 + 5 * (1 - near) + Math.random() * 2,
+    len = 2.5 + 3 * (1 - near) + Math.random() * 1.5,
     r = new RNG(Math.floor(t * 1000));
-  if (distance < 1200) {
+  {
+    // the crack that ties the sound to its flash: sharp when close, a dull clap far away
     const g = gain(ctx);
-    envelope(g, t, 0.9 * loud * near, 0.005, 0.12);
+    envelope(g, t, (0.35 + 0.6 * near) * loud, 0.005, 0.12 + 0.2 * (1 - near));
     chain(burst(ctx, noise.white, t, 0.6), filter(ctx, 'lowpass', 2500 + 4000 * near), g, out);
   }
   const g = gain(ctx),
@@ -270,7 +273,7 @@ const VOWELS = [
 /** A villager saying something: syllables on a falling pitch, through three formant filters. pitch: Hz of the voice */
 export function murmur(ctx: Ctx, out: AudioNode, t: number, pitch: number, loud: number, seed: number) {
   const r = new RNG(seed),
-    syllables = 3 + Math.floor(r.f() * 9),
+    syllables = 2 + Math.floor(r.f() * 4),
     src = ctx.createOscillator(),
     g = gain(ctx),
     vib = ctx.createOscillator(),

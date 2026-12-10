@@ -175,6 +175,7 @@ export function pose(c: Character, v: number, brace: number) {
       crouch * 0.24 -
       curl * 0.42 +
       lerp(bobW, bobR, run) * amp * ground -
+      0.025 * amp * (1 - run) * ground - // walking on softly bent knees, so the legs reach the next step without the hips dropping into it
       idle * 0.012 +
       min(gL, gR) * 0.8 +
       (max(gL, gR) - min(gL, gR)) * 0.1 +
@@ -231,7 +232,12 @@ export function pose(c: Character, v: number, brace: number) {
       top = a[1] + Math.sqrt(max(0.05, r * r - dx * dx - dz * dz));
     if (h[1] > top) hip[1] -= (h[1] - top) * 0.85 * load;
   }
-  c.sink = c.fresh ? free - hip[1] : Math.max(free - hip[1], c.sink * Math.exp(-c.dt * 12));
+  const want = free - hip[1];
+  c.sink = c.fresh
+    ? want
+    : want > c.sink
+      ? c.sink + (want - c.sink) * (1 - Math.exp(-c.dt * 30))
+      : c.sink + (want - c.sink) * (1 - Math.exp(-c.dt * 10));
   hip[1] = free - c.sink;
   const P: Vec3[] = [],
     Q: Quat[] = [],

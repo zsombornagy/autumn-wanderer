@@ -31,7 +31,7 @@ Video: [media/tour.mp4](media/tour.mp4), the cinematic tour.
 | R | next weather: clear, windy, rain, thunderstorm. It also changes by itself every minute or two |
 | P | stop or start the clock |
 | L | lightning strike |
-| V | show the rendering passes |
+| V | show the rendering passes, one after another (Shift V goes back, 0 to the finished picture); a panel says which pass it is and what it shows |
 | C | cinematic tour |
 | F, H | fullscreen, hide the text |
 | M | sound on or off |
@@ -135,7 +135,7 @@ TypeScript drives WebGL 2 directly. There are no libraries at run time: TypeScri
 - People murmur as they pass each other or you, in voices made from vowel formants, too quiet and blurred for words; at a shrine they chant
 
 **Time and weather**
-- Full day and night cycle with moonlight, stars and lit lanterns. The clock runs: a day lasts five minutes, the night going by faster than the day
+- Full day and night cycle with moonlight, stars and lit lanterns. The clock runs: a walk starts in the morning and a day lasts ten minutes, the night going by faster than the day. Even on a stormy night there is enough light to see by, and lanterns light the path well around them
 - Rain, storms and wind that change surfaces, plants, fog, water and the character, with puddles and ripples. The weather drifts from one kind to another by itself
 - Lightning that lights the valley and casts shadows
 
@@ -185,7 +185,7 @@ runs the unit tests in `tests/` on Node, without a browser: maths, the path, col
 - `test.html?tour=33&frames=200` a moment of the tour
 - `&press=jump@60` an action at a frame (`jump@60-300` holds it down until frame 300; the actions are listed in `src/game/input.ts`), `&pos=x,z,heading` where the wanderer starts, `&heights=x,z,radius` the ground around a point, `&orbit=90,4.2[,height,aim]` the camera at an angle and distance from the wanderer (or from villager `&who=i`), raised by height and aimed at that height above the feet (default 0.95), `&face=0.6[,angle]` the camera in front of a face (from the head bone; add `&still` to make the villagers stand and `&bare` to take their hats off, and it logs the face), `&look=x,y,z,x,y,z` the camera from one point to another, `&strip=16,3` a filmstrip of 16 pictures 3 frames apart, `&trace=crouch,vy,footL` values of the wanderer per picture (a bone name gives its place and height above the ground)
 - `&view=normals` a rendering pass, `&profile` time per pass, `&light` the phone quality
-- `&meet=3` the wanderer stands where villager 3 will pass; `&trace=npc` follows the nearest villager (distance, speed, stride, standing)
+- `&along=250` the wanderer on the path, 250 m along it; `&meet=3` the wanderer stands where villager 3 will pass; `&trace=npc` follows the nearest villager (distance, speed, stride, standing)
 - `&audio=10` renders ten seconds of the soundscape offline instead of pictures, draws its spectrogram and level, and logs the level every half second; `&only=steps,birds` or `&mix=wind:0,voices:2` solo or change parts of the mix (the parts are `MIX` in `src/audio/soundscape.ts`); `&bolt=60` a lightning strike at that frame
 - `&noclip`, `&nolinear`, `&mrt4` the paths for devices without `EXT_clip_control`, without float texture filtering, or with only four draw buffers
 

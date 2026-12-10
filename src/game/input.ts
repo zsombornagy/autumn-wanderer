@@ -19,6 +19,8 @@ export type Action =
   | 'clock'
   | 'lightning'
   | 'view'
+  | 'viewBack'
+  | 'viewFinal'
   | 'tour';
 
 /** Wanted velocity [x, z] from the held actions or a thumb stick (-1..1 on each axis), relative to where the camera looks. A stick pushed to its edge runs.

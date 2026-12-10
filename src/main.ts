@@ -4,6 +4,7 @@ import type { Camera } from './render/frame.js';
 import { touchControls } from './touch.js';
 import type { Action } from './game/input.js';
 import { Soundscape } from './audio/soundscape.js';
+import { VIEWS, VIEW_NOTES } from './render/renderer.js';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => {
   const e = document.getElementById(id);
@@ -35,6 +36,7 @@ const KEYS: Record<string, Action | 'fullscreen' | 'hideText' | 'sound'> = {
   KeyP: 'clock',
   KeyL: 'lightning',
   KeyV: 'view',
+  Digit0: 'viewFinal',
   KeyC: 'tour',
   KeyF: 'fullscreen',
   KeyH: 'hideText',
@@ -74,6 +76,19 @@ function toast(text: string) {
   t.classList.add('on');
   clearTimeout(toastTimer);
   toastTimer = window.setTimeout(() => t.classList.remove('on'), 1500);
+}
+
+/** While a rendering pass is shown instead of the picture: which one, what it shows, and the way on, back and out */
+let passShown = 0;
+function passPanel(v: number) {
+  if (v === passShown) return;
+  passShown = v;
+  const p = $('pass'),
+    n = VIEWS.length,
+    name = (i: number) => VIEWS[(i + n) % n];
+  p.hidden = v === 0;
+  if (v)
+    p.innerHTML = `<b>Rendering pass ${v} of ${n - 1}: ${name(v)}</b><span>${VIEW_NOTES[v]}</span><span><kbd>V</kbd> next: ${name(v + 1) === 'final' ? 'the picture' : name(v + 1)} · <kbd>Shift V</kbd> back: ${name(v - 1) === 'final' ? 'the picture' : name(v - 1)} · <kbd>0</kbd> the picture</span>`;
 }
 
 function setMenu(on: boolean) {
@@ -199,7 +214,7 @@ function listen(game: Game) {
   );
   addEventListener('keydown', e => {
     if (e.code === 'Escape' && !menu) return setMenu(true);
-    const k = KEYS[e.code];
+    const k = e.code === 'KeyV' && e.shiftKey ? 'viewBack' : KEYS[e.code];
     if (!k || menu || e.metaKey || e.ctrlKey || e.altKey) return;
     e.preventDefault();
     if (e.repeat) return;
@@ -322,6 +337,7 @@ function run(game: Game) {
     fps += (1000 / ms - fps) * 0.05;
     cpu += (performance.now() - t0 - cpu) * 0.05;
     document.body.classList.toggle('touring', game.touring);
+    passPanel(r.debugView);
     if (now - shown > 300 && showText && !menu) {
       shown = now;
       $('hud').textContent =

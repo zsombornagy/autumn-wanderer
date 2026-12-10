@@ -41,6 +41,8 @@ const NEXT = [
 ];
 /** The hour of the opening view: the sun low over the lake. Night, as N goes to it */
 export const GOLDEN_HOUR = 16.39,
+  /** The hour a walk starts: a whole morning and afternoon ahead before it gets dark */
+  MORNING = 8.5,
   NIGHT_HOUR = 4.6;
 export const TIMES: [name: string, hour: number][] = [
   ['Golden hour', GOLDEN_HOUR],
@@ -50,8 +52,8 @@ export const TIMES: [name: string, hour: number][] = [
   ['Midday', 12],
 ];
 const day = (h: number) => h - 24 * Math.floor(h / 24);
-/** A day while the clock runs, s: about 3.5 minutes of daylight and 1.5 of night */
-const DAY = 300;
+/** A day while the clock runs, s: about seven minutes of daylight and three of night */
+const DAY = 600;
 
 /** One lightning strike: a fractal channel that is revealed downwards, flashes twice and fades */
 export class Strike {
@@ -144,7 +146,7 @@ function transmittance(d: Nums): Vec3 {
 }
 
 export class Environment {
-  hour = GOLDEN_HOUR;
+  hour = MORNING;
   goal: number | null = null;
   rate = 0;
   index = 0;
@@ -274,7 +276,7 @@ export class Environment {
     if (this.strike && (this.strike.age += dt) > Strike.LIFE) this.strike = null;
     if (n.storm > 0.6 && !this.holdStorm && (this.timer -= dt) <= 0) {
       // strikes land in front of the camera, so that they are seen
-      this.timer = this.rng.r(3.5, 10);
+      this.timer = this.rng.r(7, 16); // far enough apart that each rumble is over before the next flash
       const a = Math.atan2(camera.fwd[0], -camera.fwd[2]) + this.rng.r(-0.62, 0.62),
         r = this.rng.r(260, 900),
         x = camera.pos[0] + Math.sin(a) * r,

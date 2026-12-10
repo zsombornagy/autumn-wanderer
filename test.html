@@ -6,6 +6,8 @@ try {
   if (q.has('sites')) { log('SITES ' + JSON.stringify({ sites: world.sites.map(t => [world.plans[t.plan].kind + t.plan, t.x, t.y, t.z, t.yaw]), pagoda: world.pagoda, pier: world.pier, path: world.path.length })); }
   env.dayLength = +(q.get('clock') ?? 0); env.autoWeather = q.has('autoweather'); if (q.get('time')) env.setHour(+q.get('time')); if (q.get('weather')) env.setWeather(WEATHER.findIndex(w => w.name.toLowerCase().startsWith(q.get('weather')))); if (q.get('view')) r.debugView = VIEWS.indexOf(q.get('view'));
   // stand on the path where villager i will come by in a few seconds: meet=i
+  // along=metres: the wanderer on the path that far from its start, facing along it
+  if (q.get('along')) { const s = +q.get('along'), p = game.world.path.at(s), n = game.world.path.at(s + 1); hero.teleport(p.x, p.z, Math.atan2(n.x - p.x, n.z - p.z)); rig.reset(hero.pos); rig.yaw = Math.atan2(n.x - p.x, -(n.z - p.z)); }
   if (q.has('meet')) { const w = game.people.walkers[+q.get('meet')], p = game.world.path.at(w.s + w.dir * 7, w.dir * w.lane); hero.teleport(p.x, p.z, w.dir > 0 ? Math.PI : 0); rig.reset(hero.pos); }
   if (q.get('pos')) { const p = q.get('pos').split(',').map(Number); hero.teleport(p[0], p[1], (p[2] ?? 180) * rad); rig.reset(hero.pos); } if (q.get('follow')) { const f = q.get('follow').split(',').map(Number); rig.yaw = f[0] * rad; rig.pitch = f[1] * rad; rig.dist = f[2]; rig.reset(hero.pos); }
   // still: the villagers stand where they are; bare: they take their hats off (to look at faces with who= and orbit=)

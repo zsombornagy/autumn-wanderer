@@ -51,6 +51,22 @@ export const VIEWS = [
   'shadowmap',
   'sky',
 ];
+/** What each view shows, in a line, for the panel shown while one is on */
+export const VIEW_NOTES = [
+  'the finished picture',
+  'the colour of every surface, without light',
+  'which way every surface faces, as a colour',
+  'roughness, metal, translucency and wetness of every surface',
+  'how far away each pixel is',
+  'how far each pixel moved since the last frame (for anti-aliasing and blur)',
+  'how much nearby shapes hide each point from the sky (ambient occlusion)',
+  'sun, sky and lamps on every surface, before fog and the sky are added',
+  'light scattered in the fog and the shafts of light through it',
+  'which of the four shadow maps each pixel uses: nearer ones are sharper',
+  'the cloud panorama, ray-marched a sixteenth at a time',
+  'the shadow maps, as the sun sees the valley',
+  'the sky table: its colour for every direction and height of the sun',
+];
 const MAX_LIGHTS = 32,
   MAX_ROOMS = 8;
 /** The lamps given to the shaders: the most important ones, each fading in over a third of a second when it joins and out when it leaves */
@@ -376,7 +392,7 @@ export class Renderer {
     planes.push([...fwd, -dot(fwd, cam.pos) - NEAR]);
     // the lamps that matter most to this view, flickering, brighter at night, fading in and out instead of popping
     const L = world.lights,
-      reach = lerp(1, 1.7, env.night),
+      reach = lerp(1.5, 2.8, env.night),
       frustum = { planes } as FrameView;
     const lit = this.lamps.update(L, dt, k => {
       const r = L[k + 3] * reach;
@@ -385,7 +401,7 @@ export class Renderer {
       return ((L[k + 4] + L[k + 5] + L[k + 6]) * r * r) / (d2 + r * r);
     });
     lit.forEach(([k, fade], n) => {
-      const f = (0.9 + 0.1 * vnoise(this.time * 5, L[k], L[k + 2])) * lerp(1, 0.3, env.night) * fade;
+      const f = (0.9 + 0.1 * vnoise(this.time * 5, L[k], L[k + 2])) * lerp(1.6, 0.75, env.night) * fade;
       U.set('lightPos', [L[k], L[k + 1], L[k + 2], L[k + 3] * reach], n);
       U.set('lightCol', [L[k + 4] * f, L[k + 5] * f, L[k + 6] * f, 0], n);
     });

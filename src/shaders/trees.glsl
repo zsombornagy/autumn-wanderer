@@ -132,8 +132,8 @@ void main() { writeGBuf(imp_fs(receiveImpOut())); }
 // ================================================================ drifting leaves (pure function of time, no simulation state)
 struct PartOut { vec4 pos; vec2 uv; vec3 n; vec3 col; vec4 cur, prev; float lay; };
 vec3 leafPos(vec4 h, vec4 h2, float t, inout float spin) {
-    vec3 box = vec3(52, 15, 52); float k = 1.6 + 1.8 * h.w; vec3 p = h.xyz * box + vec3(u.leafOff.x * k, (-0.42 - 0.35 * h2.x) * t, u.leafOff.y * k); p += vec3(sin(t * (1.0 + h2.y) + h.x * 40.0), 0.4 * sin(t * 1.9 + h.y * 30.0), cos(t * (0.8 + h2.z) + h.z * 50.0)) * 0.75;
-    vec3 c = u.camPos.xyz + u.camFwd.xyz * 18.0 * vec3(1, 0, 1); c.y = u.camPos.y + 2.5; p = c + (fract((p - c) / box + 0.5) - 0.5) * box; spin = t * (1.5 + 3.0 * h2.w) + h.x * 20.0; return p;
+    vec3 box = vec3(34, 12, 34); float k = 1.6 + 1.8 * h.w; vec3 p = h.xyz * box + vec3(u.leafOff.x * k, (-0.42 - 0.35 * h2.x) * t, u.leafOff.y * k); p += vec3(sin(t * (1.0 + h2.y) + h.x * 40.0), 0.4 * sin(t * 1.9 + h.y * 30.0), cos(t * (0.8 + h2.z) + h.z * 50.0)) * 0.75;
+    vec3 c = u.camPos.xyz + u.camFwd.xyz * 11.0 * vec3(1, 0, 1); c.y = u.camPos.y + 2.0; p = c + (fract((p - c) / box + 0.5) - 0.5) * box; spin = t * (1.5 + 3.0 * h2.w) + h.x * 20.0; return p;
 }
 // PartOut: from the vertex to the fragment shader
 VARYING vec2 PartOut_uv;
@@ -155,7 +155,7 @@ PartOut leaf_part_vs() {
     vec4 h = hashCell(ivec2(iid, 3), 5u), h2 = hashCell(ivec2(iid, 9), 6u); float sp, sp1; vec3 c0 = leafPos(h, h2, u.camPos.w, sp); leafPos(h, h2, u.prevCamPos.w, sp1);
     vec2 dl = (u.leafOff.xy - u.leafOff.zw) * (1.6 + 1.8 * h.w); vec3 c1 = c0 - vec3(dl.x, -0.42 * (u.camPos.w - u.prevCamPos.w), dl.y);
     const vec2 q6[6] = vec2[6]( vec2(-1, -1), vec2(1, -1), vec2(1, 1), vec2(-1, -1), vec2(1, 1), vec2(-1, 1) ); vec2 q = q6[vid];
-    vec3 ax = normalize(h2.xyz * 2.0 - 1.0 + 1e-3); vec4 qt = vec4(ax * sin(sp * .5), cos(sp * .5)); float s = 0.034 + 0.022 * h2.w; if (c0.y < heightBilinear(U_H, c0.xz) + 0.02) s = 0.0;
+    vec3 ax = normalize(h2.xyz * 2.0 - 1.0 + 1e-3); vec4 qt = vec4(ax * sin(sp * .5), cos(sp * .5)); float s = (0.042 + 0.026 * h2.w) * smoothstep(20.0, 11.0, distance(c0, u.camPos.xyz)); if (c0.y < heightBilinear(U_H, c0.xz) + 0.02) s = 0.0;  // far leaves would be single pixels hanging in the air: they shrink away
     vec3 o3 = qrot(qt, vec3(q.x, 0.18 * q.x * q.x, q.y)) * s; PartOut o; o.n = qrot(qt, vec3(0, 1, 0)); o.uv = q; o.lay = 0.0; o.col = mix(vec3(.58, .05, .015), vec3(.74, .40, .045), step(.55, h.w)) * (.7 + .5 * h2.x);
     o.pos = u.viewProj * vec4(c0 + o3, 1); o.cur = u.viewProjNJ * vec4(c0 + o3, 1); o.prev = u.prevViewProjNJ * vec4(c1 + o3, 1); return o;
 }

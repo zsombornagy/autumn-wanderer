@@ -144,7 +144,7 @@ One full-screen pass turns the G-buffer into light. For each pixel it adds:
 - **transmission**: leaves, grass and cloth glow when the light is behind them
 - ambient light from the sky harmonics, darkened by occlusion with a multi-bounce tint
 - sky reflections for smooth surfaces
-- up to 32 lamps, chosen for what they add to the view (in view, bright, close) and faded in and out as the choice changes, so far lanterns light the path too
+- up to 32 lamps, each lighting a wide pool (its falloff is soft close to the flame, so it can reach far without burning out near it), chosen for what they add to the view (in view, bright, close) and faded in and out as the choice changes, so far lanterns light the path too
 
 (The image also contains the water from 3.7, which is drawn into the same target.)
 
@@ -188,7 +188,7 @@ Each frame is shifted by a different fraction of a pixel. The upscaler moves the
 
 Night needs very little extra machinery because of one fact: **a full moon stands exactly opposite the sun**. When the sun sets, the moon rises, and the moon direction is simply the negated sun direction. The sky table can therefore integrate both lights at once, and the same shadows, fog shafts, water glitter and cloud lighting work by moonlight.
 
-The moon is much brighter than the real one, or the screen would be black. Stars come from a hash on the faces of a cube, with a noise-based Milky Way, and clouds hide them correctly. Colours lose saturation in the dark, as they do for human eyes. The eye adapts strongly at night, so two things keep the land from looking darker than the sky: moonlight filters partly through the canopy, with softer occlusion (not indoors), and the visible night sky is drawn darker than the light it sheds. The eye adapts over seconds; only a cut (a teleport, a tour shot) resets it at once, not a change of window size.
+The moon is much brighter than the real one, or the screen would be black. Stars come from a hash on the faces of a cube, with a noise-based Milky Way, and clouds hide them correctly. Colours lose saturation in the dark, as they do for human eyes. At night a faint cool light falls everywhere, even under storm clouds and in the forest, so the land is never black. The eye adapts strongly at night, so two things keep the land from looking darker than the sky: moonlight filters partly through the canopy, with softer occlusion (not indoors), and the visible night sky is drawn darker than the light it sheds. The eye adapts over seconds; only a cut (a teleport, a tour shot) resets it at once, not a change of window size.
 
 ---
 
@@ -204,7 +204,7 @@ A weather preset is five numbers: overcast, rain, wind, fog and storm. Changing 
 
 **The weather changes by itself.** Every one to two minutes the environment picks the next weather from a small table of likely successors: clear turns windy or rainy, rain clears or builds into a storm, a storm passes sooner than the others and usually leaves rain behind. These changes blend over half a minute, the ones asked for with R in a couple of seconds.
 
-**The clock runs.** A day lasts five minutes, and the night goes by twice as fast as the day, so it is about three and a half minutes of daylight and one and a half of night. Nothing is baked: the sky tables, the terrain's shadow heights and the shadow maps already follow the sun every frame, so a moving sun costs nothing extra. P stops the clock; the tour sets its own times.
+**The clock runs.** A walk starts at half past eight in the morning. A day lasts ten minutes, and the night goes by twice as fast as the day, so it is about seven minutes of daylight and three of night. Nothing is baked: the sky tables, the terrain's shadow heights and the shadow maps already follow the sun every frame, so a moving sun costs nothing extra. P stops the clock; the tour sets its own times.
 
 **Falling drops and flakes.** Up to 30,000 instances live in two boxes that wrap around the camera. Their movement is *integrated* over time rather than computed as speed × time. Otherwise a change in wind would make every particle jump.
 
@@ -240,7 +240,7 @@ There are no keyframes. `src/game/character.ts` moves the character (walking, ju
 
 - **Feet first.** A gait function gives each foot a path. While it is on the ground it moves back at exactly walking speed, so it does not slide. It follows the slope, rolls over the toe and swings through. When running, the foot carries on back after push-off while the heel folds up towards the hip, the knee drives forward, and the foot reaches past its landing spot and sweeps back to touch down nearly at rest. Contact is short and starts under the body, within the leg's reach: a planted foot out of reach would pull the hips down, and they would spring back up when it lifts. Faster running lengthens the stride more than it quickens the steps
 - **Legs** are solved with two-bone inverse kinematics. The hip is lowered if a planted leg could not reach
-- **Pelvis and spine** vault over the standing leg when walking, sink when running, and twist against each other
+- **Pelvis and spine** vault over the standing leg when walking, sink when running, and twist against each other. Walking, the knees stay softly bent, so the legs reach each next step without the hips dropping into it: the head rises and falls about 3 cm, smoothly, instead of jolting down at every heel strike
 - **Arms** swing against the legs with a lagging forearm. In strong wind the right hand holds the hat
 - **Head** stays level and looks where the camera looks
 - **Reactions**: leaning into acceleration, turns and wind, bowing in rain, and holding the hat in a storm
@@ -302,8 +302,8 @@ The pagoda is built side by side: each of the four sides draws its own beams, ba
 There are no recordings: `src/audio/synth.ts` makes every sound from three noise buffers (white, pink, brown, generated at start-up) and oscillators, through Web Audio filters and envelopes. `src/audio/soundscape.ts` decides what plays, every frame, from the game's state.
 
 - **Beds** are looping noise through a filter, steered continuously: wind (level and brightness with the wind's strength and gusts, a whistle in storms), leaves, rain, rain on a roof, the lake. Indoors (`World.indoors`) the outdoor beds are muffled and the rain moves onto the roof
-- **Events** are one-shots placed in space by `spot()`: quieter with distance and panned by direction. A footstep plays when a foot comes down (`Character.planted`), its recipe chosen by what is underfoot (`World.footing`: grass, path, wood, stone or water); a landing plays a thud. Thunder starts when the strike's sound would arrive (distance / 343 m/s): a crack when close, then a rumble shaped in waves and darkened with distance
-- **Voices** are a sawtooth at a speaking pitch through three band-pass filters set to the formants of a, e, i, o and u, one vowel per syllable, with consonant dips between and a falling pitch (rising at the end of a question). Lowpassed and quiet, they are murmur without words. People speak soon when someone is within a few steps, now and then otherwise, and chant at shrines
+- **Events** are one-shots placed in space by `spot()`: quieter with distance and panned by direction. A footstep plays when a foot comes down (`Character.planted`), its recipe chosen by what is underfoot (`World.footing`: grass, path, wood, stone or water); a landing plays a thud. Thunder starts when the strike's sound would arrive, at 343 m/s but kept to under a second, so that sound and flash plainly belong together: a crack (sharp when close, a dull clap far off), then a rumble of a few seconds shaped in waves and darkened with distance. Strikes come seven to sixteen seconds apart, so one rumble ends before the next flash
+- **Voices** are a sawtooth at a speaking pitch through three band-pass filters set to the formants of a, e, i, o and u, one vowel per syllable, with consonant dips between and a falling pitch (rising at the end of a question). Lowpassed and quiet, they are murmur without words. People speak soon when someone is within a few steps, rarely otherwise, and chant at shrines; a phrase is two to five syllables, and only one voice speaks at a time in the whole valley, with some quiet after it. No two footsteps are alike either: each is a little louder or softer, brighter or duller
 - **Birds** are whistled notes, quick glides in pitch, in four kinds of call, by day and most at dawn; **crickets** are tones pulsed at 27–38 Hz, gated into chirps, at night
 
 Browsers allow sound only after a click, so it starts with Walk or the tour; M mutes it (remembered), the menu lowers it, a hidden page stops it. `test.html?audio=10` renders the soundscape offline and draws its spectrogram, which is how the mix was balanced.

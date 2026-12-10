@@ -18,7 +18,7 @@ export const MIX = {
   rush: 0.5,
   crickets: 0.03,
   birds: 0.05,
-  steps: 1.2,
+  steps: 0.7,
   voices: 0.9,
   thunder: 0.9,
   drips: 0.05,
@@ -45,6 +45,8 @@ export class Soundscape {
   /** whether each foot was down last frame, per character; and whether it was in the air */
   private feet = new Map<Character, { planted: boolean[]; flying: boolean }>();
   private voices = new Map<Character, number>();
+  /** no one starts speaking before this time (s, as update's now) */
+  private hush = 0;
   private strike: Strike | null = null;
   private birdIn = 2;
   private dripIn = 1;
@@ -190,7 +192,7 @@ export class Soundscape {
         c,
         spot([env.strike.pos[0], cam[1], env.strike.pos[2]], 1e6),
         this.noise,
-        t + Math.min(d / SOUND_SPEED, 9),
+        t + Math.min(d / SOUND_SPEED, 2.5) * 0.4, // the real delay would be seconds; kept short so that sound and flash belong together
         d,
         this.mix.thunder * (1 - 0.4 * inside),
       );
@@ -211,12 +213,14 @@ export class Soundscape {
       const company = [hero, ...g.people.walkers.map(q => q.body)].some(
         o => o !== p.body && Math.hypot(o.pos[0] - p.body.pos[0], o.pos[2] - p.body.pos[2]) < 4,
       );
-      let wait = (this.voices.get(p.body) ?? 3 + Math.random() * 8) - dt * (company ? 4 : 1);
-      if (wait <= 0) {
+      // now and then, never all the time: one voice at once in the whole valley, a few seconds of quiet after it
+      let wait = (this.voices.get(p.body) ?? 5 + Math.random() * 15) - dt * (company ? 3 : 1);
+      if (wait <= 0 && now < this.hush) wait = 1 + Math.random() * 3;
+      else if (wait <= 0) {
         const praying = p.body.pray > 0.5,
           i = g.people.walkers.indexOf(p),
           pitch = praying ? 95 : [105, 120, 140, 190, 215, 235][i % 6];
-        if (company || praying || Math.random() < 0.25)
+        if (company || praying || Math.random() < 0.1) {
           wait =
             murmur(
               c,
@@ -225,8 +229,9 @@ export class Soundscape {
               pitch,
               this.mix.voices * (praying ? 0.6 : 1),
               i * 977 + Math.floor(now),
-            ) + (company ? 1.5 + Math.random() * 3 : 6 + Math.random() * 12);
-        else wait = 4 + Math.random() * 8;
+            ) + (company ? 12 + Math.random() * 20 : 20 + Math.random() * 30);
+          this.hush = now + 5 + Math.random() * 10;
+        } else wait = 10 + Math.random() * 15;
       }
       this.voices.set(p.body, wait);
     }

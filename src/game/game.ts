@@ -85,8 +85,11 @@ export class Game {
         break;
       }
       case 'view':
-        r.debugView = (r.debugView + 1) % VIEWS.length;
-        say('View: ' + VIEWS[r.debugView]);
+      case 'viewBack':
+        r.debugView = (r.debugView + (k === 'view' ? 1 : VIEWS.length - 1)) % VIEWS.length;
+        break;
+      case 'viewFinal':
+        r.debugView = 0;
         break;
       case 'tour':
         this.tour(!this.touring);
