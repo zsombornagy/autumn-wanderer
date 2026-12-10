@@ -76,7 +76,7 @@ export class Environment {
   dayLength = DAY;
   /** Does the weather change by itself? Then how long until it does, s */
   autoWeather = true; weatherIn = 70; blend = 0.55;
-  /** the tour sets its own time and weather */
+  /** the clock and the weather hold still: the tour sets its own, and the menu pauses them */
   frozen = false;
   // worked out by derive()
   sunDir: Vec3 = [0, 1, 0]; night = 0; moon: Vec3 = [0, 0, 0];

@@ -35,7 +35,7 @@ export class Tour {
 
   /** Starts or stops the tour. It sets its own time and weather; stopping puts the wanderer, the clock and the weather back */
   play(g: Game, on: boolean) {
-    if (on === this.playing) return; this.playing = on; this.t = 0; this.shot = -1; g.env.frozen = on;
+    if (on === this.playing) return; this.playing = on; this.t = 0; this.shot = -1;
     const { env, hero } = g;
     if (on) { this.saved = { hour: env.hour, weather: env.index, pos: [...hero.pos], heading: hero.heading }; return; }
     const s = this.saved; if (!s) return; env.setHour(s.hour); env.setWeather(s.weather); env.holdStorm = false; hero.teleport(s.pos[0], s.pos[2], s.heading); g.renderer.cut(); g.rig.reset(hero.pos);

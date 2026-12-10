@@ -1,7 +1,7 @@
 // The people of the valley: villagers, pilgrims and monks walking the path. Each has a stretch of path it goes up and down, keeping to its
 // side, slowing for whoever is in the way, and stopping now and then at a wayside shrine to bow. They are animated by the same procedural
 // walk as the wanderer (character.ts, pose.ts), without the cape; far from the camera only their position is kept up
-import { RNG, lerp, mix3, type Vec3 } from '../math.js';
+import { RNG, clamp, lerp, mix3, type Vec3 } from '../math.js';
 import { Character } from './character.js';
 import type { Environment } from './environment.js';
 import type { World } from '../world/world.js';
@@ -19,6 +19,8 @@ export class Walker {
   readonly body: Character; readonly outfit: Outfit;
   /** where it is going along the path (metres from its far end), which way, and its stretch */
   s: number; dir: number; lane: number; speed: number; wait = 0; done = new Set<number>();
+  /** stopped in front of someone, until there is room to walk again */
+  standing = false;
   /** drawn this frame: near enough to the camera */
   near = false;
   constructor(world: World, rng: RNG, readonly from: number, readonly to: number) {
@@ -54,19 +56,24 @@ export class People {
         w.wait -= dt; const sh = this.shrines.find(q => Math.hypot(q.x - p[0], q.z - p[2]) < 7);
         if (sh && w.wait > 0.8) { pray = 1; const dx = sh.x - p[0], dz = sh.z - p[2], l = Math.hypot(dx, dz); move = [dx / l * 0.06, dz / l * 0.06]; }
       } else {
-        w.s += w.dir * w.speed * dt;
+        // the point it walks to runs a little ahead on its own side of the path, and waits when the walker falls behind
+        const t = this.world.path.at(w.s + w.dir * 1.5, w.dir * w.lane); let dx = t.x - p[0], dz = t.z - p[2], l = Math.hypot(dx, dz);
+        w.s += w.dir * w.speed * dt * clamp(3 - l, 0, 1);
         if (w.s > w.to || w.s < w.from) { w.dir = -w.dir; w.s = Math.min(Math.max(w.s, w.from), w.to); w.wait = this.rng.r(1.5, 5); w.done.clear(); }
         for (const [k, q] of this.shrines.entries()) if (!w.done.has(k) && Math.abs(q.s - w.s) < 1.5) { w.done.add(k); if (this.rng.f() < 0.45) w.wait = this.rng.r(4, 8); }
-        // walk towards a point a little ahead, on its own side; slow down behind anyone close in front, step aside a little
-        const t = this.world.path.at(w.s + w.dir * 1.5, w.dir * w.lane); let dx = t.x - p[0], dz = t.z - p[2], l = Math.hypot(dx, dz);
         if (l > 0.05) { dx /= l; dz /= l; }
+        // anyone in the way: step round them, on the side away from them; slow down only when nearly touching
         let slow = 1, sx = 0, sz = 0;
         for (const o of [...others, ...W.filter(x => x !== w).map(x => x.body.pos)]) {
           const ox = o[0] - p[0], oz = o[2] - p[2], od = Math.hypot(ox, oz); if (od > 3 || od < 1e-3) continue;
-          const ahead = (ox * dx + oz * dz) / od; if (ahead > 0.3) slow = Math.min(slow, Math.max(0.15, (od - 0.9) / 1.6));
-          const push = Math.max(0, 1.6 - od) * 0.8; sx -= ox / od * push; sz -= oz / od * push;
+          const ahead = (ox * dx + oz * dz) / od, across = (ox * -dz + oz * dx) / od;            // across > 0: they are on the left
+          if (ahead > 0.2 && od < 2.6) { const k = (2.6 - od) / 2.6 * 1.3 * ahead, side = across > 0 ? -1 : 1; sx += -dz * side * k; sz += dx * side * k; slow = Math.min(slow, clamp((od - 0.7) / 1.2, 0.3, 1)); }
+          if (od < 1.1) { const push = (1.1 - od) * 1.2; sx -= ox / od * push; sz -= oz / od * push; }
         }
         const v = w.speed * slow * Math.min(1, l / 0.4); move = [dx * v + sx, dz * v + sz];
+        // walk properly or stand: at a crawl the feet would slide
+        const m = Math.hypot(move[0], move[1]); if (m < 0.35) w.standing = true; else if (m > 0.6) w.standing = false;
+        if (w.standing) move = [0, 0]; else if (m < 0.8) move = [move[0] / m * 0.8, move[1] / m * 0.8];
         if (l > 6) w.s = this.world.path.closest(p[0], p[2]).s;                          // pushed far off the path: pick it up from where it is
       }
       b.pray = pray;

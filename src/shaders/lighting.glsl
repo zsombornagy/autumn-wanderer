@@ -80,6 +80,9 @@ void main() {
         for (int i = 0; i < NS; i++) { float t = (float(i) + rnd) / float(NS); vec3 q = ro + L * len * t * (0.35 + .65 * t); vec4 c = u.viewProj * vec4(q, 1); if (c.w <= 0.0) break; vec2 s = c.xy / c.w * vec2(.5, -.5) + .5; if (any(lessThan(s, vec2(0))) || any(greaterThan(s, vec2(1)))) break; float sd = textureLod(U_D, s, 0.0).x; float dz = c.w - linDepth(sd); if (dz > 0.004 + z * 0.0006 && dz < thick) { st = 0.12 + 0.3 * t; break; } }
         sun *= mix(st, 1.0, smoothstep(110.0, 160.0, z)); }
     float nl = saturate(dot(N, L)), nv = abs(dot(N, V)) + 1e-4, nh = saturate(dot(N, H)), vh = saturate(dot(V, H)); vec3 F0 = mix(vec3(0.08 * g2.a), alb, metal); float a = rough * rough; float f90 = mix(1.0, 0.10, saturate(tr * 4.0 + (0.5 - g2.a) * 4.0)); vec3 F = F0 + (max(vec3(f90), F0) - F0) * pow(1.0 - vh, 5.0); vec3 dif = alb * (1.0 - metal);
+    // at night the eye adapts and moonlight filters through the canopy: shadows and occlusion are softer (not indoors)
+    float sky = u.counts.w > 0u ? shelter(P).y : 1.0, ng = u.skySun.w * sky;
+    sun = max(sun, 0.32 * ng * terrainSun(P, U_SH)); aoC = mix(aoC, sqrt(aoC), 0.7 * ng);
     vec3 sunL = u.sunColor.rgb * sun; vec3 c = sunL * nl * (dif / PI * (1.0 - F) + F * D_GGX(nh, a) * V_Smith(nv, nl, a));
     if (tr > 0.01) {                                        // light through leaves, blades and petals
         float back = saturate(dot(-N, L)) * 0.55 + 0.28; float vl = pow(saturate(dot(-V, L)), 5.0); vec3 tc = pow(max(dif, 1e-4), vec3(0.82, 0.88, 1.0)) * vec3(1.28, 1.12, 0.62);
@@ -87,8 +90,7 @@ void main() {
     // ambient: sky SH plus sun-lit ground bounce
     vec3 nA = normalize(mix(N, vec3(0, 1, 0), tr * 0.25)); vec3 irr = shIrradiance(U_sh, nA); if (tr > 0.01) irr = mix(irr, shIrradiance(U_sh, -nA), tr * 0.3);
     if (u.flash.w > 0.001) irr += u.flashCol.rgb * (0.22 + 0.12 * nA.y);
-    float sky = u.counts.w > 0u ? shelter(P).y : 1.0;           // indoors, only what comes in through the door
-    c += dif / PI * irr * aoC * 1.35 * sky;
+    c += dif / PI * irr * aoC * 1.35 * sky;             // indoors (sky < 1), only what comes in through the door
     vec3 R = reflect(-V, N); float hor = saturate(1.0 + R.y * 1.6); vec3 spec = mix(skyWithClouds(vec3(R.x, abs(R.y) * .9 + .04, R.z), U_Sky, U_Cl, false), shIrradiance(U_sh, R) / PI, smoothstep(0.12, 0.6, rough)) * hor;
     vec3 ks = F0 + (max(vec3(1.0 - rough) * f90, F0) - F0) * pow(1.0 - nv, 5.0); vec2 ab = vec2(-1.04, 1.04) * (min(sq(1.0 - rough), exp2(-9.28 * nv)) * (1.0 - rough) + rough * 0.0 + (0.0425 - 0.0275 * rough)) + vec2(1.0 - rough * .5, 0) ; c += spec * ks * aoT * saturate(1.15 - 0.65 * rough) * sky;
     for (uint i = 0u; i < u.counts.x; i++) { vec3 l = u.lightPos[i].xyz - P; float d2 = dot(l, l), r = u.lightPos[i].w; if (d2 > r * r) continue; float at = sq(saturate(1.0 - sq(d2 / (r * r)))) / (d2 + 0.08); l = normalize(l); vec3 h = normalize(l + V); float k = saturate(dot(N, l)); c += u.lightCol[i].rgb * at * (k * (dif / PI + F0 * D_GGX(saturate(dot(N, h)), a) * 0.25) + dif * tr * 0.12); }
@@ -178,7 +180,7 @@ uniform sampler2D U_sh;
 void main() {
     uvec2 id = uvec2(gl_FragCoord.xy);
     vec2 uv = (vec2(id) + 0.5) * u.renderSize.zw; float d = texelFetch(U_D, ivec2(id), 0).x; vec3 c; float z = FROXEL_FAR;
-    if (d <= 0.0) { vec3 rd = rayDir(uv); c = skyWithClouds(rd, U_Sky, U_Cl, true); if (u.skySun.w > 0.01 && rd.y > 0.0) c += nightSky(rd, U_noise) * textureLod(U_Cl, cloudUV(rd), 0.0).a; c = skyHaze(c, rd, U_sh); } else { z = linDepth(d); c = applyFar(texelFetch(U_Lit, ivec2(id), 0).rgb, worldFromDepth(uv, d), U_Sky, U_sh); }
+    if (d <= 0.0) { vec3 rd = rayDir(uv); c = skyWithClouds(rd, U_Sky, U_Cl, true) * (1.0 - 0.45 * u.skySun.w); if (u.skySun.w > 0.01 && rd.y > 0.0) c += nightSky(rd, U_noise) * textureLod(U_Cl, cloudUV(rd), 0.0).a; c = skyHaze(c, rd, U_sh); } else { z = linDepth(d); c = applyFar(texelFetch(U_Lit, ivec2(id), 0).rgb, worldFromDepth(uv, d), U_Sky, U_sh); }
     float rnd = ign(vec2(id), u.params.x + 3.0) - .5; vec3 fc = vec3(uv + vec2(rnd, fract(rnd * 17.3) - .5) * 0.9 / vec2(FROXEL_W, FROXEL_H), froxelS(z) - 0.5 / float(FROXEL_D)); vec4 f = textureLod(U_Fx, fc, 0.0); c = c * f.a + f.rgb; o = vec4(c, 1);
 }
 #pragma end

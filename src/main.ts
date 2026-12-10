@@ -22,7 +22,7 @@ function fail(message: string) { $('loading').textContent = message; canvas.clas
 function toast(text: string) { if (!showText) return; const t = $('toast'); t.textContent = text; t.classList.add('on'); clearTimeout(toastTimer); toastTimer = window.setTimeout(() => t.classList.remove('on'), 1500); }
 
 function setMenu(on: boolean) {
-  menu = on; $('intro').classList.toggle('off', !on); $('hud').hidden = on || !showText; $('pad').hidden = on; $('jump').hidden = on; $('roll').hidden = on; game?.held.clear(); letGo(); if (on) { void awake?.release(); awake = null; } else void stayAwake();
+  menu = on; if (game) game.paused = on; $('intro').classList.toggle('off', !on); $('hud').hidden = on || !showText; $('pad').hidden = on; $('jump').hidden = on; $('roll').hidden = on; game?.held.clear(); letGo(); if (on) { void awake?.release(); awake = null; } else void stayAwake();
   if (on && document.pointerLockElement) document.exitPointerLock();
 }
 /** Without a mouse lock (some browsers refuse it) dragging still turns the camera */

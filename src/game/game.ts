@@ -22,6 +22,8 @@ export class Game {
   readonly held = new Set<Action>();
   /** thumb stick, -1..1 on each axis, or null */
   stick: Vec2 | null = null;
+  /** the menu is open: the clock and the weather wait (the tour behind the menu keeps its own) */
+  paused = false;
   /** the test page walks the wanderer straight ahead at this speed */
   autoWalk = 0;
   readonly rig = new CameraRig();
@@ -57,7 +59,7 @@ export class Game {
   update(dt: number) {
     const { env, hero, held, rig } = this, back = held.has('earlier'), fore = held.has('later');
     if (back !== fore && !this.touring) { this.clockHeld += dt; if (this.clockHeld > 0.3) { env.shift((fore ? 1.1 : -1.1) * dt); this.onNotice?.(env.clock); } }          // tap for ten minutes, hold to run the clock
-    env.update(dt, this.camera, this.ground);
+    env.frozen = this.touring || this.paused; env.update(dt, this.camera, this.ground);
     if (this.touring) this.camera = this.film.step(this, dt);
     else {
       hero.hold = held.has('jump'); hero.update(dt, steer(held, this.stick, rig.yaw, this.autoWalk), env, rig.yaw);

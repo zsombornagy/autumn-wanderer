@@ -7,7 +7,7 @@
 #define WORLD_SIZE 4096.0
 #define HEIGHT_RES 2048
 #define WATER_LEVEL 0.0
-#define MAX_LIGHTS 16
+#define MAX_LIGHTS 32
 #define MAX_BONES 24
 #define MAX_ROOMS 8
 // the fog volume: its size depends on the device (src/quality.ts), the program that uses it defines it
@@ -66,7 +66,7 @@ layout(std140) uniform FrameBlock {
     vec4 player;            // xyz, w radius
     vec4 prevPlayer;
     vec4 params;            // x frame index, y near, z exposure compensation, w dt
-    vec4 post;              // x focus distance, y dof strength, z fog density, w debug view
+    vec4 post;              // x focus distance, y dof strength, z fog density, w frames since a cut
     vec4 lightPos[MAX_LIGHTS];   // w radius
     vec4 lightCol[MAX_LIGHTS];
     uvec4 counts;           // x lights, y unused, z lightning is the key light, w rooms

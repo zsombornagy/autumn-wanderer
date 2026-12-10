@@ -2,7 +2,7 @@
 // this one owns the frame constants and the render-size targets, and calls the parts in turn
 import { UP, cross, dot, identity, len, lerp, matInverse, matMul, mul, norm, perspective, viewMatrix, vnoise, type Mat4, type Vec3, type Vec4 } from '../math.js';
 import { Block, type GPU, type Tex } from './gl.js';
-import type { Camera, FrameView } from './frame.js';
+import { sees, type Camera, type FrameView } from './frame.js';
 import { Sky } from './sky.js';
 import { Fog } from './fog.js';
 import { NEAR, Shadows } from './shadows.js';
@@ -20,7 +20,19 @@ import type { World } from '../world/world.js';
 import type { MeshData } from '../world/mesh.js';
 
 export const VIEWS = ['final', 'albedo', 'normals', 'material', 'depth', 'motion', 'occlusion', 'lighting', 'fog', 'cascades', 'clouds', 'shadowmap', 'sky'];
-const MAX_LIGHTS = 16, MAX_ROOMS = 8;
+const MAX_LIGHTS = 32, MAX_ROOMS = 8;
+/** The lamps given to the shaders: the most important ones, each fading in over a third of a second when it joins and out when it leaves */
+class LampSet {
+  private fade = new Map<number, number>();
+  constructor(private readonly max: number) {}
+  /** importance(offset) is 0 for a lamp out of view. Returns [offset, fade] pairs, at most max */
+  update(list: Float32Array, dt: number, importance: (k: number) => number): [number, number][] {
+    const want = new Set(nearest(list, 7, this.max - 4, k => -importance(k)).filter(k => importance(k) > 0.002)), step = Math.min(dt, 0.1) * 3;
+    for (const k of want) if (!this.fade.has(k)) this.fade.set(k, 0);
+    for (const [k, f] of this.fade) { const g = f + (want.has(k) ? step : -step); if (g <= 0) this.fade.delete(k); else this.fade.set(k, Math.min(g, 1)); }
+    return [...this.fade].sort((a, b) => b[1] - a[1]).slice(0, this.max);
+  }
+}
 /** Offsets of the at most n entries of a list (stride floats each) with the smallest distance d(offset), nearest first */
 function nearest(list: Float32Array, stride: number, n: number, d: (k: number) => number) {
   const all: [number, number][] = []; for (let k = 0; k < list.length; k += stride) all.push([d(k), k]);
@@ -35,6 +47,8 @@ interface Targets { depth: Tex; depthCopy: Tex; g0: Tex; g1: Tex; g2: Tex; motio
 export class Renderer {
   /** render size as a share of the output size */
   scale = 0.6; exposure = 1; debugView = 0; frame = 0; time = 0;
+  /** frames since the view last jumped: until then the eye adapts at once. A new output size restarts the history, not the eye */
+  sinceCut = 0;
   /** GPU time of a recent frame, where the browser can measure it */
   gpuMs = 0;
   outW = 0; outH = 0; rw = 0; rh = 0;
@@ -45,6 +59,7 @@ export class Renderer {
   readonly sky: Sky; readonly fog: Fog; readonly shadows: Shadows; readonly scenery: Scenery; readonly terrain: Terrain;
   readonly grass: Grass; readonly characters: Characters; readonly effects: Effects; readonly post: Post;
   private U!: Block; private t: Targets | null = null;
+  private lamps = new LampSet(MAX_LIGHTS);
   private prev = { vp: identity() as Mat4, cam: [0, 0, 0] as Vec3, hero: [0, 0, 0] as Vec3, time: 0 };
   private shadowedDir: Vec3 = [0, 0, 0];
   private queries: WebGLQuery[] = []; private query: WebGLQuery | null = null;
@@ -77,7 +92,7 @@ export class Renderer {
     };
   }
   /** Forget the past: used on camera cuts, so sky, exposure and history start fresh instead of fading in */
-  cut() { this.frame = 0; this.sky.full = true; }
+  cut() { this.frame = 0; this.sinceCut = 0; this.sky.full = true; }
 
   render(cam: Camera, dt: number) {
     const G = this.gpu, g = G.g, { world, env, sky, shadows, scenery, characters, U } = this, T = world.tex, f = this.frame, t = this.t;
@@ -132,7 +147,7 @@ export class Renderer {
     const debug = this.debugView ? { mode: this.debugView, textures: { ...gb, Mo: t.motion, AO: t.ao, Lit: t.lit, Fx: this.fog.volume, Cl: sky.clouds, SM: shadows.map, Sky: sky.view } } : undefined;
     this.post.present(this.outW, this.outH, picture, ex, weather, debug);
     this.onMark?.('final');
-    this.frame++; this.#endTimer(); this.stats = { instances: scenery.count, nodes: this.terrain.nodes, blades: this.grass.blades };
+    this.frame++; this.sinceCut++; this.#endTimer(); this.stats = { instances: scenery.count, nodes: this.terrain.nodes, blades: this.grass.blades };
   }
 
   // ---------------------------------------------------------------- frame constants
@@ -148,22 +163,9 @@ export class Renderer {
     U.set('sunDir', env.keyDir); U.set('sunColor', env.keyColor); U.set('skySun', [...env.sunDir, env.night]); U.set('moon', [...env.moon, lerp(14, 1.6, env.night)]);
     U.set('jitter', [jx, jy, 0, 0]); U.set('renderSize', [this.rw, this.rh, 1 / this.rw, 1 / this.rh]); U.set('outSize', [this.outW, this.outH, 1 / this.outW, 1 / this.outH]);
     U.set('wind', [Math.cos(env.windDir), Math.sin(env.windDir), wx.wind, 0]); U.set('player', [...heroPos, 0.7]); U.set('prevPlayer', [...p.hero, 0]);
-    U.set('params', [this.frame, NEAR, this.exposure, dt]); U.set('post', [cam.focus, cam.dof, wx.fog, 0]);
+    U.set('params', [this.frame, NEAR, this.exposure, dt]); U.set('post', [cam.focus, cam.dof, wx.fog, this.sinceCut]);
     U.set('weather', [wx.rain, 0, 0, env.wet]); U.set('weather2', [wx.overcast, 0, len(env.wind), 0]); U.set('rainOff', env.rainOff); U.set('leafOff', [...env.leafOff, ...env.prevLeafOff]);
     const s = env.strike; U.set('flash', s ? [...norm([s.pos[0] - cam.pos[0], s.pos[1] + 260 - cam.pos[1], s.pos[2] - cam.pos[2]]), s.intensity] : [0, 0, 0, 0]); U.set('flashCol', env.flashColor);
-    // the nearest lanterns, flickering, brighter at night
-    const L = world.lights, near = nearest(L, 7, MAX_LIGHTS, k => (L[k] - cam.pos[0]) ** 2 + (L[k + 1] - cam.pos[1]) ** 2 + (L[k + 2] - cam.pos[2]) ** 2);
-    near.forEach((k, n) => {
-      const f = (0.9 + 0.1 * vnoise(this.time * 5, L[k], L[k + 2])) * lerp(1, 0.3, env.night);
-      U.set('lightPos', [L[k], L[k + 1], L[k + 2], L[k + 3] * lerp(1, 1.7, env.night)], n); U.set('lightCol', [L[k + 4] * f, L[k + 5] * f, L[k + 6] * f, 0], n);
-    });
-    // the nearest rooms: indoors there is no rain and little sky
-    const R = world.rooms, rooms = nearest(R, 8, MAX_ROOMS, k => (R[k] - cam.pos[0]) ** 2 + (R[k + 2] - cam.pos[2]) ** 2);
-    rooms.forEach((k, n) => { U.set('roomA', R.subarray(k, k + 4), n); U.set('roomB', R.subarray(k + 4, k + 8), n); });
-    U.setU('counts', [near.length, 0, env.flashIsKey ? 1 : 0, rooms.length]);
-    const { lx, ly, lz } = this.shadows.fit(U, this.frame, cam, fwd, ty, asp, env.keyDir);
-    U.upload();
-    this.prev = { vp: nj, cam: [...cam.pos], hero: [...heroPos], time: this.time };
     // frustum planes from the unjittered matrix
     const row = (r: number): Vec4 => [nj[r], nj[4 + r], nj[8 + r], nj[12 + r]], w = row(3), planes: Vec4[] = [];
     for (const [r, sgn] of [[0, 1], [0, -1], [1, 1], [1, -1]]) {
@@ -171,6 +173,24 @@ export class Renderer {
       planes.push([b[0] / l, b[1] / l, b[2] / l, b[3] / l]);
     }
     planes.push([...fwd, -dot(fwd, cam.pos) - NEAR]);
+    // the lamps that matter most to this view, flickering, brighter at night, fading in and out instead of popping
+    const L = world.lights, reach = lerp(1, 1.7, env.night), frustum = { planes } as FrameView;
+    const lit = this.lamps.update(L, dt, k => {
+      const r = L[k + 3] * reach; if (!sees(frustum, L[k], L[k + 1], L[k + 2], r)) return 0;
+      const d2 = (L[k] - cam.pos[0]) ** 2 + (L[k + 1] - cam.pos[1]) ** 2 + (L[k + 2] - cam.pos[2]) ** 2;
+      return (L[k + 4] + L[k + 5] + L[k + 6]) * r * r / (d2 + r * r);
+    });
+    lit.forEach(([k, fade], n) => {
+      const f = (0.9 + 0.1 * vnoise(this.time * 5, L[k], L[k + 2])) * lerp(1, 0.3, env.night) * fade;
+      U.set('lightPos', [L[k], L[k + 1], L[k + 2], L[k + 3] * reach], n); U.set('lightCol', [L[k + 4] * f, L[k + 5] * f, L[k + 6] * f, 0], n);
+    });
+    // the nearest rooms: indoors there is no rain and little sky
+    const R = world.rooms, rooms = nearest(R, 8, MAX_ROOMS, k => (R[k] - cam.pos[0]) ** 2 + (R[k + 2] - cam.pos[2]) ** 2);
+    rooms.forEach((k, n) => { U.set('roomA', R.subarray(k, k + 4), n); U.set('roomB', R.subarray(k + 4, k + 8), n); });
+    U.setU('counts', [lit.length, 0, env.flashIsKey ? 1 : 0, rooms.length]);
+    const { lx, ly, lz } = this.shadows.fit(U, this.frame, cam, fwd, ty, asp, env.keyDir);
+    U.upload();
+    this.prev = { vp: nj, cam: [...cam.pos], hero: [...heroPos], time: this.time };
     return { cam, fwd, right, up, ty, asp, cas: this.shadows.cas, lx, ly, lz, planes };
   }
 
