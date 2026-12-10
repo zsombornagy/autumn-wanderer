@@ -16,8 +16,9 @@ There is no engine, no third-party library and no asset file: TypeScript on the 
 7. [The camera](#7-the-camera)
 8. [Performance](#8-performance)
 9. [Reproducing the images](#9-reproducing-the-images)
-10. [How the code fits together](#10-how-the-code-fits-together)
-11. [Where to find things](#11-where-to-find-things)
+10. [Sound](#10-sound)
+11. [How the code fits together](#11-how-the-code-fits-together)
+12. [Where to find things](#12-where-to-find-things)
 
 Every intermediate image below comes from the renderer itself. In the demo, press **V** to step through them live.
 
@@ -69,13 +70,13 @@ Nothing is downloaded but the code (under 1 MB). Building the world takes about 
 
 **Vegetation.** Trees are grown by a recursive branching function and covered with leaf cards from a generated atlas. Each of the ten plant models has three levels of detail. The renderer also photographs each one from eight directions into an *impostor* atlas of colour, normal and occlusion. A distant tree is then two triangles that still react to light and wetness.
 
-**Buildings and placement.** Pagoda, torii gates, lanterns, steps and pier are assembled from bevelled boxes, lathes and tubes. About 22,000 trees and 4,300 rocks are placed by rules: conifers high up, ginkgo and maple groves low down, nothing on the path, and a clear opening view.
+**Buildings and placement.** Pagoda, torii gates, lanterns, steps and pier are assembled from bevelled boxes, lathes and tubes. The pagoda's ground storey is a hall with its doors open, a dais round the heart pillar and a Buddha facing the door; like every building it is described as `Parts` (`parts.ts`): its walls, floors (wood, or stone underfoot), room and lamps. About 22,000 trees and 4,300 rocks are placed by rules: conifers high up, ginkgo and maple groves low down, nothing on the path, and a clear opening view.
 
 **The village** (`village.ts`). Farmhouses, a shrine hall, wayside shrines, jizō, temple ruins, gateways and dry gardens are each a *plan*: one mesh, drawn instanced like the other props, plus what the game needs to know in the building's own frame. That is walls to bump into (boxes with a height range, so the wanderer walks under eaves and steps over a fallen beam), floors to stand on (the tops of boxes, so steps and raised floors just work), rooms, lamps and rocks. Sites are chosen right after the path is laid and before the terrain's final pass: a list says roughly where along the path each building is wanted, and a search nearby finds ground flat enough at the height the path will leave it. A few more ruins and shrines are scattered off the path in the hills. Each site becomes a pad that the final pass levels and clears of grass, and trees, shrubs, rocks and lanterns keep out of its yard.
 
 **Indoors.** The nearest eight rooms go to the shaders as boxes. Inside one, rain is not drawn, surfaces stay dry, and sky light fades from the open front towards the back wall, so a house is dim by day and lit by its hearth and paper lamp at night. The sun's shadows already come from the roof.
 
-**People** (`people.ts`). Fifteen people walk stretches of the path, most of them in the village. They are the same `Character` as the wanderer (`character.ts`, animated by `pose.ts`) without the cape, and are drawn from the same skinned mesh, simplified, with or without the hat. Their clothes are uniforms of the garment shader, so each wears its own colours. They keep to their side of the path, slow down behind whoever is in front, turn back at the ends of their stretch, and sometimes stop at a shrine and bow. Far from the camera only their positions are kept up.
+**People** (`people.ts`). Fifteen people walk stretches of the path, most of them in the village. They are the same `Character` as the wanderer (`character.ts`, animated by `pose.ts`) without the cape, and are drawn from the same skinned mesh, simplified, with or without the hat. Their clothes are uniforms of the garment shader, so each wears its own colours. They keep to their side of the path, step round whoever is in their way at a walking pace or wait (never creeping: at a crawl their feet would slide), turn back at the ends of their stretch, and sometimes stop at a shrine and bow. Far from the camera only their positions are kept up.
 
 ---
 
@@ -143,7 +144,7 @@ One full-screen pass turns the G-buffer into light. For each pixel it adds:
 - **transmission**: leaves, grass and cloth glow when the light is behind them
 - ambient light from the sky harmonics, darkened by occlusion with a multi-bounce tint
 - sky reflections for smooth surfaces
-- up to sixteen nearby lanterns
+- up to 32 lamps, chosen for what they add to the view (in view, bright, close) and faded in and out as the choice changes, so far lanterns light the path too
 
 (The image also contains the water from 3.7, which is drawn into the same target.)
 
@@ -187,7 +188,7 @@ Each frame is shifted by a different fraction of a pixel. The upscaler moves the
 
 Night needs very little extra machinery because of one fact: **a full moon stands exactly opposite the sun**. When the sun sets, the moon rises, and the moon direction is simply the negated sun direction. The sky table can therefore integrate both lights at once, and the same shadows, fog shafts, water glitter and cloud lighting work by moonlight.
 
-The moon is much brighter than the real one, or the screen would be black. Stars come from a hash on the faces of a cube, with a noise-based Milky Way, and clouds hide them correctly. Colours lose saturation in the dark, as they do for human eyes.
+The moon is much brighter than the real one, or the screen would be black. Stars come from a hash on the faces of a cube, with a noise-based Milky Way, and clouds hide them correctly. Colours lose saturation in the dark, as they do for human eyes. The eye adapts strongly at night, so two things keep the land from looking darker than the sky: moonlight filters partly through the canopy, with softer occlusion (not indoors), and the visible night sky is drawn darker than the light it sheds. The eye adapts over seconds; only a cut (a teleport, a tour shot) resets it at once, not a change of window size.
 
 ---
 
@@ -293,9 +294,22 @@ The pagoda is built side by side: each of the four sides draws its own beams, ba
 
 ---
 
-## 10. How the code fits together
+## 10. Sound
 
-The code is split three ways, and the dependencies point one way: **game** uses **world** and **render**, **render** reads **world** and the game's state, and **world** depends on neither (it only uses the GPU to generate).
+There are no recordings: `src/audio/synth.ts` makes every sound from three noise buffers (white, pink, brown, generated at start-up) and oscillators, through Web Audio filters and envelopes. `src/audio/soundscape.ts` decides what plays, every frame, from the game's state.
+
+- **Beds** are looping noise through a filter, steered continuously: wind (level and brightness with the wind's strength and gusts, a whistle in storms), leaves, rain, rain on a roof, the lake. Indoors (`World.indoors`) the outdoor beds are muffled and the rain moves onto the roof
+- **Events** are one-shots placed in space by `spot()`: quieter with distance and panned by direction. A footstep plays when a foot comes down (`Character.planted`), its recipe chosen by what is underfoot (`World.footing`: grass, path, wood, stone or water); a landing plays a thud. Thunder starts when the strike's sound would arrive (distance / 343 m/s): a crack when close, then a rumble shaped in waves and darkened with distance
+- **Voices** are a sawtooth at a speaking pitch through three band-pass filters set to the formants of a, e, i, o and u, one vowel per syllable, with consonant dips between and a falling pitch (rising at the end of a question). Lowpassed and quiet, they are murmur without words. People speak soon when someone is within a few steps, now and then otherwise, and chant at shrines
+- **Birds** are whistled notes, quick glides in pitch, in four kinds of call, by day and most at dawn; **crickets** are tones pulsed at 27–38 Hz, gated into chirps, at night
+
+Browsers allow sound only after a click, so it starts with Walk or the tour; M mutes it (remembered), the menu lowers it, a hidden page stops it. `test.html?audio=10` renders the soundscape offline and draws its spectrogram, which is how the mix was balanced.
+
+---
+
+## 11. How the code fits together
+
+The code is split four ways, and the dependencies point one way: **game** uses **world** and **render**; **render** and **audio** read **world** and the game's state; **world** depends on none of them and never touches the GPU. The land's heights are made on the GPU by `render/assets.ts`, read back, and handed to `World.build()`, so a whole valley can also be built in a test from any height field.
 
 ```mermaid
 flowchart LR
@@ -307,42 +321,48 @@ flowchart LR
     C & P & CR --> CO[world/collision.ts]
     P --> PA[world/path.ts]
     G --> R[render/renderer.ts]
-    R --> W[world/world.ts: meshes, textures, lights, rooms]
+    R --> A[render/assets.ts: the world on the GPU]
+    A --> W[world/world.ts: buildings, trees, placement, lamps, rooms]
     W --> CO & PA
+    M --> S[audio/soundscape.ts] --> SY[audio/synth.ts]
 ```
 
-**One frame** (`main.ts` calls `game.update(dt)`, then `renderer.render(camera, dt)`):
+**One frame** (`main.ts` calls `game.update(dt)`, `sound.update(dt, game)`, then `renderer.render(camera, dt)`):
 
 1. The environment advances the clock and the weather, and works out the key light
 2. The player's held actions become a wanted velocity (`input.ts: steer`), the wanderer moves and is posed, and the camera follows. During the tour, `tour.ts` drives both instead
 3. The people walk; nobody walks through anybody
-4. The renderer reads the positions, bones, cape and environment, culls, and draws the frame
+4. The soundscape steers its beds (wind, rain, water, crickets) towards the weather and the place, and plays what happened: footsteps for feet that came down, thunder for a new strike, a murmur when people meet
+5. The renderer reads the positions, bones, cape and environment, culls, and draws the frame
 
 **Building on it:**
 
-- *A new kind of building*: write a `make…()` in `village.ts` that returns its mesh, walls, floors, rooms, lamps and rocks in its own frame (+z towards the path), add it to `PLANS` with its radius, and ask for it in `WANTED`. Walking, the camera, rain shelter and lighting follow from the data
-- *Something to stand on*: a floor `Box` (with `slope` for a ramp), registered with `collision.addFloor`, as the pier and the pagoda terrace are
+- *A new kind of building*: write a `make…()` in `village.ts` that returns its `Parts` (`parts.ts`: mesh, walls, floors, rooms, lamps and rocks in its own frame, +z towards the path), add it to `PLANS` with its radius, and ask for it in `WANTED`. Walking, the camera, rain shelter, lighting and the sound of footsteps follow from the data
+- *Something to stand on*: a floor `Box` in a building's `Parts` (with `slope` for a ramp, `stone()` for stone underfoot); the pagoda and the pier are built this way too, and `World.build()` registers them all
 - *A new action*: add it to `Action` in `input.ts`, map a key to it in `main.ts`, and handle it in `Game.press`
 - *A new weather*: a line in `WEATHER` and a row and column in `NEXT` (how likely each weather follows another)
 - *Another character*: `new Character(world.collision)` gets the full walk, jump, glide and roll; give it a wanted velocity every frame, as `people.ts` does
+- *A sound*: a recipe in `synth.ts` that plays into a node at a time, and a line in `Soundscape.update()` that decides when; `spot(position)` gives it distance and direction. `test.html?audio=10&only=…` draws its spectrogram
 
-**Tests.** `npm test` runs the tests in `tests/` on Node, with no browser: maths, the path, collision (floors, ramps, walls, posts), the character (walking speed, jumping, rolling, walls), the clock and weather, the building plans and site selection, and every shader entry point being assembled. Rendering is checked by pictures: `tools/scenes.sh` renders fixed scenes to compare before and after a change.
+**Tests.** `npm test` runs the tests in `tests/` on Node, with no browser: maths, the path, collision (floors, ramps, walls, posts), the character (walking speed, jumping, rolling, walls), the clock and weather, the building plans and site selection, a whole World built on a plain (footing, indoors), and every shader entry point being assembled. `npm run format` lays the code out with Prettier; CI checks it. Rendering is checked by pictures: `tools/scenes.sh` renders fixed scenes to compare before and after a change.
 
 ---
 
-## 11. Where to find things
+## 12. Where to find things
 
 | File | Content |
 |---|---|
-| `src/world/world.ts`, `terrain.ts`, `placement.ts` | generation in order; heights; where everything goes |
+| `src/world/world.ts`, `terrain.ts`, `placement.ts` | the valley as data, built in order; heights and the path's course; where everything goes |
 | `src/world/path.ts`, `collision.ts`, `grid.ts` | the path (length, closest point, walking along it); ground, walls, floors, posts, camera obstacles; spatial grid |
-| `src/world/nature.ts`, `buildings.ts`, `mesh.ts` | trees, shrubs, rocks; pagoda, gates, lanterns, pier; procedural models |
+| `src/world/nature.ts`, `buildings.ts`, `parts.ts`, `mesh.ts` | trees, shrubs, rocks; pagoda and its hall, gates, lanterns, pier; what a building is made of; procedural models |
 | `src/world/village.ts` | houses, the hall, shrines, ruins, gardens: meshes, walls, floors, rooms; choosing their sites |
 | `src/game/people.ts` | the people walking the path |
 | `src/game/environment.ts` | clock, weather, lightning, key light |
 | `src/game/body.ts`, `character.ts`, `pose.ts`, `motion.ts`, `cape.ts` | the body from distance fields; movement; posing; shared tuning; cloth |
 | `src/game/game.ts`, `camera.ts`, `tour.ts`, `input.ts` | the game loop; the follow camera; the cinematic tour; player actions and steering |
 | `src/main.ts`, `src/touch.ts` | page, menu, keys, automatic resolution; touch controls |
+| `src/audio/synth.ts`, `soundscape.ts` | the sounds; what plays when |
+| `src/render/assets.ts` | the world on the GPU: shaping the land, uploading meshes, painting textures |
 | `src/render/renderer.ts` and its parts | the frame in order: sky, fog, shadows, terrain, scenery, grass, characters, effects, post |
 | `src/render/gl.ts`, `shaders.ts` | WebGL wrapper; assembling the shader programs |
 | `src/shaders/worldgen.glsl` | terrain, materials, foliage |
