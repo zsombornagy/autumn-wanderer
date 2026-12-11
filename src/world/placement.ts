@@ -10,6 +10,8 @@ import { PAGODA_YAW } from './buildings.js';
 import { Grid } from './grid.js';
 
 /** Instances: position, scale, rotation, tint (11 floats), then extra values per kind */
+/** How flat each of the rock shapes is, high over wide */
+export const ROCK_FLATNESS = [0.75, 0.6, 0.95, 0.5, 1.2, 0.7];
 export interface Layout {
   /** per species: 11 floats + crown radius, height */
   trees: number[][];
@@ -71,7 +73,7 @@ export function place(h: Float32Array, way: Path, models: TreeModel[], pagoda: V
     trees[m].push(w * s, ht * s);
     paint(x, z, w * s * (m >= 8 ? 0.9 : 1.05), m >= 8 ? 0.3 : m >= 5 ? 0.85 : 0.75, m < 3 ? 0.08 : m < 5 ? 0.95 : 0.45);
     if (m < 8) {
-      colliders.push(x, z, 0.032 * ht * s * 0.6 + 0.25);
+      colliders.push(x, z, 0.032 * ht * s * 0.6 + 0.25, y - 3 * ht * s, y + ht * s); // a trunk hardly narrows
       obstacles.push(x, y + ht * s * 0.8, z, -(0.032 * ht * s * 0.6 + 0.05));
     }
   }
@@ -180,7 +182,8 @@ export function place(h: Float32Array, way: Path, models: TreeModel[], pagoda: V
     rocks[k].push(s * 1.7);
     if (s > 0.2) obstacles.push(x, y, z, s * 1.12);
     if (s > 0.45) {
-      colliders.push(x, z, s * 0.95);
+      // a dome as high as the rock: a jump or a glide clears it, and alongside it narrows as it rises, as the stone does
+      colliders.push(x, z, s * 0.95, y, y + s * ROCK_FLATNESS[k] * 0.98);
       paint(x, z, s * 2.2, 0.35, 0.3);
     }
   }
@@ -260,16 +263,24 @@ export function place(h: Float32Array, way: Path, models: TreeModel[], pagoda: V
         const t = (k + 0.5) / n,
           x = lerp(ax, bx, t),
           z = lerp(az, bz, t),
-          q = yaw(ang + rng.r(-0.02, 0.02)),
-          v = rng.r(0.85, 1.05);
-        placed(steps, [x, ground(x, z) + 0.07, z], 1, q, [v, v, v]);
+          // turned end for end or not, off line a little, some settled lower, tinted warmer or greener: no two alike
+          sx = rng.r(-0.12, 0.12),
+          q = qmul(yaw(ang + rng.r(-0.06, 0.06) + (rng.f() < 0.5 ? Math.PI : 0)), quat(rng.r(-0.02, 0.02), [1, 0, 0])),
+          v = rng.r(0.78, 1.08),
+          hue = rng.r(-0.05, 0.05);
+        placed(steps, [x + Math.cos(ang) * sx, ground(x, z) + 0.07 - rng.r(0, 0.04), z - Math.sin(ang) * sx], 1, q, [
+          v * (1 + hue),
+          v,
+          v * (1 - hue * 1.5),
+        ]);
       }
       if (since > 7.5 && awayFromPagoda(bx, bz) > 19) {
         since = 0;
         placed(small, [bx, ground(bx, bz) + 0.1, bz], 0.46, yaw(ang), white);
         const ox = Math.cos(ang) * 4.3 * 0.46,
           oz = -Math.sin(ang) * 4.3 * 0.46;
-        colliders.push(bx + ox, bz + oz, 0.45, bx - ox, bz - oz, 0.45);
+        const gy = ground(bx, bz);
+        colliders.push(bx + ox, bz + oz, 0.45, gy - 1, gy + 4.3, bx - ox, bz - oz, 0.45, gy - 1, gy + 4.3);
       }
     }
     acc += L;
@@ -294,7 +305,7 @@ export function place(h: Float32Array, way: Path, models: TreeModel[], pagoda: V
   for (let i = 0; i < lanterns.length; i += 11) {
     const [x, y, z, s] = lanterns.slice(i, i + 4);
     lights.push(x, y + 1.57 * s, z, 9, ...mul([1.0, 0.46, 0.14], 9));
-    colliders.push(x, z, 0.5);
+    colliders.push(x, z, 0.5, y - 1, y + 2.4 * s);
     obstacles.push(x, y + 2.15 * s, z, -0.42 * s);
   }
   // the pier starts where the beach below the opening meadow meets the water

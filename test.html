@@ -19,6 +19,7 @@ try {
   const v = q.get('cam')?.split(',').map(Number), N = +(q.get('frames') ?? 60), sz = (q.get('size') ?? '1280x720').split('x').map(Number); document.getElementById('c').width = sz[0]; document.getElementById('c').height = sz[1]; r.resize(...sz, +(q.get('scale') ?? 0.667)); let up = 0, dr = 0, wall = 0;
   // the camera: cam= fixed, look=from x,y,z,to x,y,z[,fov] in world coordinates, or orbit=angle,distance,height around the wanderer, the angle from straight ahead of it
   const orbit = q.get('orbit')?.split(',').map(Number), look = q.get('look')?.split(',').map(Number), place = () => {
+    if (q.get('turn')) rig.yaw += (+q.get('turn') * rad) / 60; // turn=degrees a second: the camera turns, and a walk with it (walking in circles)
     if (v) { const cp = Math.cos(v[4] * rad); game.camera = { pos: [v[0], v[1] + Math.max(0, game.ground(v[0], v[2])), v[2]], fwd: [Math.sin(v[3] * rad) * cp, Math.sin(v[4] * rad), -Math.cos(v[3] * rad) * cp], fov: (v[5] ?? 50) * rad, focus: 12, dof: 0 }; }
     if (look) { const d = [look[3] - look[0], look[4] - look[1], look[5] - look[2]], l = Math.hypot(...d); game.camera = { pos: look.slice(0, 3), fwd: d.map(x => x / l), fov: (look[6] ?? 40) * rad, focus: l, dof: 0 }; }
     if (orbit) { const o = q.has('who') ? game.people.walkers[+q.get('who')].body : hero, a = o.heading + orbit[0] * rad, at = [o.pos[0], o.pos[1] + (orbit[3] ?? 0.95), o.pos[2]], p = [at[0] + Math.sin(a) * orbit[1], at[1] + (orbit[2] ?? 0), at[2] + Math.cos(a) * orbit[1]], d = [at[0] - p[0], at[1] - p[1], at[2] - p[2]], l = Math.hypot(...d);
@@ -79,9 +80,9 @@ try {
     bc.fillStyle = '#000'; bc.fillRect(0, 0, 1280, 720);
     for (let f = 0; f < n; f++) {
       for (let k = 0; k < every; k++) { game.update(1 / 60); place(); keysAt(N + f * every + k); r.render(game.camera, 1 / 60); }
-      if (q.has('trace')) log(`${f}: ${q.get('trace').split(',').map(k => k + ' ' + (k in B ? joint(B[k]) : k === 'cam' ? game.camera.pos.map(v => v.toFixed(3)).join(',') : k === 'at' ? hero.pos.map(v => v.toFixed(3)).join(',') : k === 'npc' ? npc() : (+hero[k]).toFixed(3))).join('  ')}`);
+      if (q.has('trace')) log(`${f}: ${q.get('trace').split(',').map(k => k + ' ' + (k in B ? joint(B[k]) : k === 'cam' ? game.camera.pos.map(v => v.toFixed(3)).join(',') : k === 'at' ? hero.pos.map(v => v.toFixed(3)).join(',') : k === 'npc' ? npc() : k === 'dbg' ? (globalThis.DBG ??= []).splice(0).join('/') : (+hero[k]).toFixed(3))).join('  ')}`);
       g.readPixels(0, 0, 1, 1, g.RGBA, g.UNSIGNED_BYTE, new Uint8Array(4)); bc.drawImage(src, (src.width - sw) / 2, (src.height - sh) / 2, sw, sh, (f % cols) * w, Math.floor(f / cols) * h, w, h);
-      await new Promise(r => requestAnimationFrame(r)); // let the browser breathe: hundreds of frames in one task can stall WebKit
+      await new Promise(r => setTimeout(r, 0)); // let the browser breathe: hundreds of frames in one task can stall WebKit (a timer: no animation frames come while the display sleeps)
     }
   } else bc.drawImage(document.getElementById('c'), 0, 0, 1280, 720);
   document.body.replaceChildren(b); await new Promise(f => setTimeout(f, 300));

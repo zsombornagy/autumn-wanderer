@@ -79,6 +79,19 @@ test('collide() pushes out of walls between feet and head, and out of posts', ()
   c.collide(high, 0.3);
   assert.equal(high[0], 10.2, 'above the wall: not in the way');
 });
+test('a rock is a dome: walked round at its foot, closer round its shoulder, jumped or glided over above it', () => {
+  const c = flat();
+  c.addPost(0, 0, 1, 0, 1.2); // its middle at the ground, its top 1.2 m up
+  const foot: Vec3 = [1.1, 0, 0],
+    shoulder: Vec3 = [1.1, 0.7, 0],
+    over: Vec3 = [0.2, 1.0, 0];
+  c.collide(foot, 0.3);
+  assert.ok(foot[0] > 1.25, `pushed out at its foot: ${foot}`);
+  c.collide(shoulder, 0.3);
+  assert.equal(shoulder[0], 1.1, 'up by its shoulder it is narrower: no push');
+  c.collide(over, 0.3);
+  assert.deepEqual(over, [0.2, 1.0, 0], 'over the top: nothing in the way');
+});
 test('blocked() sees spheres, cylinders and walls', () => {
   const c = flat();
   c.addObstacle([0, 1, 0, 1]);

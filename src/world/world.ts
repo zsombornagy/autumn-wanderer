@@ -6,11 +6,11 @@ import { breathe } from '../breathe.js';
 import { heightAt } from './terrain.js';
 import { makeBroadleaf, makeCedar, makeRock, makeShrub, type TreeModel } from './nature.js';
 import { PAGODA_YAW, makeLantern, makePagoda, makePier, makeStep, makeTorii } from './buildings.js';
-import { place } from './placement.js';
+import { place, ROCK_FLATNESS } from './placement.js';
 import type { Path } from './path.js';
 import { plans, type Plan, type Site } from './village.js';
 import { solidOf, toWorld, type Footing, type Parts, type Placement } from './parts.js';
-import { Collision, type Obstacle } from './collision.js';
+import { Collision, type Obstacle, type Post } from './collision.js';
 import type { Mesh as Shape } from './mesh.js';
 
 /** Where the pagoda stands, on its hill above the lake */
@@ -41,7 +41,6 @@ const species = (): TreeModel[] => [
   makeShrub(98),
   makeShrub(99),
 ];
-const ROCK_FLATNESS = [0.75, 0.6, 0.95, 0.5, 1.2, 0.7];
 
 export class World {
   readonly pagoda = PAGODA;
@@ -81,7 +80,7 @@ export class World {
     const at = place(w.h, w.path, kinds, PAGODA, w.sites, village);
     w.pier = at.pier;
     w.treeMap = at.treeMap;
-    for (let i = 0; i < at.colliders.length; i += 3) w.collision.addPost(at.colliders[i], at.colliders[i + 1], at.colliders[i + 2]);
+    for (let i = 0; i < at.colliders.length; i += 5) w.collision.addPost(...(at.colliders.slice(i, i + 5) as Post));
     for (let i = 0; i < at.obstacles.length; i += 4) w.collision.addObstacle(at.obstacles.slice(i, i + 4) as Obstacle);
     const lights = [...at.lights],
       rooms: number[] = [],
@@ -118,15 +117,16 @@ export class World {
     const c = this.path.closest(x, z);
     return c.d < c.width ? 'path' : 'grass';
   }
-  /** Is p inside one of the buildings' rooms? */
-  indoors(p: Vec3) {
+  /** Is p inside one of the buildings' rooms, or within pad metres of one? */
+  indoors(p: Vec3, pad = 0) {
     const R = this.rooms;
     for (let k = 0; k < R.length; k += 8) {
       const dx = p[0] - R[k],
         dz = p[2] - R[k + 2],
         c = Math.cos(R[k + 3]),
         s = Math.sin(R[k + 3]);
-      if (Math.abs(c * dx - s * dz) < R[k + 4] && Math.abs(s * dx + c * dz) < R[k + 6] && Math.abs(p[1] - R[k + 1]) < R[k + 5]) return true;
+      if (Math.abs(c * dx - s * dz) < R[k + 4] + pad && Math.abs(s * dx + c * dz) < R[k + 6] + pad && Math.abs(p[1] - R[k + 1]) < R[k + 5])
+        return true;
     }
     return false;
   }

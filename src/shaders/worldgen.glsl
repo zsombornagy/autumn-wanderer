@@ -266,17 +266,28 @@ MatOut evalMaterial(uint layer, vec2 uv) {
         float slub = tfbm(uv * vec2(90, 8), vec2(90, 8), 3, 71.0) + tfbm(uv * vec2(8, 90), vec2(8, 90), 3, 72.0);
         m.h = th * .6 + slub * .25 + .2;
         m.alb = vec3(0.72 + 0.2 * th + 0.35 * slub) * (0.9 + 0.25 * tfbm(uv * 5.0, vec2(5), 4, 73.0)); m.rough = 0.92; break; }
-    case MAT_MASONRY: {
-        vec2 q = uv * vec2(4, 6); float row = floor(q.y); q.x += 0.5 * fmod(row, 2.0);
-        vec2 wob = 0.06 * vec2(tfbm(uv * 10.0, vec2(10), 3, 81.0), tfbm(uv * 10.0, vec2(10), 3, 82.0));
+    case MAT_MASONRY: {                                     // dressed stone, laid by hand: uneven joints, chipped arrises, cracks, odd stones
+        vec2 q = uv * vec2(4, 6); float row = floor(q.y);
+        q.x += hash12(vec2(fmod(row, 6.0), 88.0)) * 0.8 + 0.1;            // each course broken where it falls, not in a strict half-bond
+        vec2 wob = 0.07 * vec2(tfbm(uv * 10.0, vec2(10), 3, 81.0), tfbm(uv * 10.0, vec2(10), 3, 82.0));
         vec2 f = fract(q + wob), c = wrapc(floor(q + wob), vec2(4, 6));
-        float id = hash12(c + 83.0);
+        float id = hash12(c + 83.0), id2 = hash12(c + 89.0);
         vec2 e2 = min(f, 1.0 - f) * vec2(1.5, 1);
-        float e = smoothstep(0.015, 0.11, min(e2.x, e2.y) + 0.03 * tfbm(uv * 30.0, vec2(30), 3, 84.0));
+        float chip = tfbm(uv * 30.0, vec2(30), 3, 84.0) + 0.6 * max(tfbm(uv * 70.0, vec2(70), 2, 94.0), 0.0);
+        float e = smoothstep(0.015, 0.11 + 0.05 * id2, min(e2.x, e2.y) + 0.06 * chip);
+        // a stone's face: some stand proud, some are sunk or tilted, a few are cracked across
+        float tilt = (f.x - 0.5) * (id2 - 0.5) * 0.25 + (f.y - 0.5) * (id - 0.5) * 0.2;
+        // one crack across about one stone in five: a wandering line at its own angle, petering out towards one end
+        vec2 h = hash22(c + 97.0), dir = vec2(cos(h.x * 6.283), sin(h.x * 6.283)), rel = f - 0.5 - (h - 0.5) * 0.3;
+        float along = dot(rel, dir), off = dot(rel, vec2(-dir.y, dir.x)) + 0.05 * tfbm(uv * 40.0, vec2(40), 3, 98.0);
+        float crack = step(0.8, id2) * (1.0 - smoothstep(0.004, 0.018, abs(off))) * smoothstep(0.45, 0.1, abs(along + 0.15));
         float n = tfbm(uv * 12.0, vec2(12), 6, 85.0) + .5, pit = worley(uv * 50.0, vec2(50), 86.0, 1.0).x;
-        m.h = e * (0.6 + 0.16 * id) + 0.2 * n + 0.05 * pit;
-        vec3 col = mix(vec3(.17, .163, .15), vec3(.31, .295, .268), saturate(n * .7 + id * .4 - .1));
-        m.alb = mix(vec3(.05, .052, .035), col, e);
+        m.h = e * (0.5 + 0.3 * id + tilt) + 0.2 * n + 0.05 * pit - 0.25 * crack * e;
+        vec3 warm = vec3(.33, .30, .26), cool = vec3(.27, .28, .28);
+        vec3 col = mix(vec3(.17, .163, .15), mix(cool, warm, id2), saturate(n * .7 + id * .4 - .1));
+        col *= 0.8 + 0.4 * hash12(c + 96.0);                               // no two stones quite the same
+        col = mix(col, vec3(.09, .085, .075), step(0.9, id) * 0.6);         // the odd dark, weathered one
+        m.alb = mix(vec3(.05, .052, .035), col, e) * (1.0 - 0.5 * crack);
         m.alb = mix(m.alb, vec3(.10, .12, .045), smoothstep(.1, .45, tfbm(uv * 5.0, vec2(5), 5, 87.0) + .25 * (1.0 - e)) * .65); m.rough = .88; break; }
     case MAT_MOSS: {
         vec3 w = worley(uv * 46.0, vec2(46), 91.0, 1.0), w2 = worley(uv * 17.0, vec2(17), 92.0, 1.0);
@@ -289,12 +300,21 @@ MatOut evalMaterial(uint layer, vec2 uv) {
         float ring = smoothstep(0.0, 0.12, abs(fract(uv.y * 10.0) - .5));
         m.h = .5 + .3 * s + .2 * s2; m.h *= .6 + .4 * ring;
         m.alb = mix(vec3(.20, .135, .06), vec3(.56, .43, .23), saturate(m.h + .1 * s2)) * (.55 + .45 * ring); m.rough = .75; break; }
+    case MAT_PLASTER: {                                     // lime plaster, laid on by hand: trowel sweeps, blotches, pits, a few hairline cracks
+        float big = tfbm(uv * 3.0, vec2(3), 5, 111.0), sweep = tfbm(uv * vec2(9, 2.5), vec2(9, 2.5), 4, 112.0);
+        float fine = tfbm(uv * 40.0, vec2(40), 4, 113.0), pit = worley(uv * 60.0, vec2(60), 114.0, 1.0).x;
+        vec3 w = worley(uv * 5.0, vec2(5), 115.0, 1.0);
+        float crack = (1.0 - smoothstep(0.0, 0.012, w.y - w.x)) * step(0.7, hash12(floor(uv * 5.0 + 0.5) + 116.0)) * smoothstep(0.1, 0.3, tfbm(uv * 8.0, vec2(8), 3, 117.0) + 0.1);
+        m.h = 0.5 + 0.12 * sweep + 0.06 * fine + 0.08 * big - 0.06 * smoothstep(0.07, 0.0, pit) * step(0.6, fine + 0.5) - 0.25 * crack;
+        m.alb = vec3(1.0, 0.97, 0.9) * (0.86 + 0.12 * big + 0.05 * sweep + 0.03 * fine);
+        m.alb = mix(m.alb, vec3(0.72, 0.66, 0.55), smoothstep(0.15, 0.45, tfbm(uv * 2.0, vec2(2), 4, 118.0)) * 0.45); // damp and dirt
+        m.alb *= 1.0 - 0.45 * crack - 0.06 * smoothstep(0.07, 0.0, pit) * step(0.6, fine + 0.5); m.rough = 0.93; break; }
     }
     m.alb = max(m.alb, 0.0);
     return m;
 }
 
-const float matBump[MAT_COUNT] = float[MAT_COUNT]( 5.0, 4.0, 11.0, 2.0, 9.0, 10.0, 3.0, 9.0, 1.6, 10.0, 5.0, 4.0 );
+const float matBump[MAT_COUNT] = float[MAT_COUNT]( 5.0, 4.0, 11.0, 2.0, 9.0, 10.0, 3.0, 9.0, 1.6, 10.0, 5.0, 4.0, 2.5 );
 
 #pragma kernel gen_material_color
 layout(location = 0) out vec4 o;

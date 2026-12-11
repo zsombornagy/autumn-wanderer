@@ -1,6 +1,6 @@
 // The camera that follows the wanderer: over the shoulder, on a boom that shortens and lifts so that it never goes into the ground,
 // a wall or a trunk, with a little handheld sway
-import { add, clamp, damp, len, lerp, mad, sat, sstep, sub, type Vec3 } from '../math.js';
+import { add, clamp, damp, len, lerp, mad, mul, norm, sat, sstep, sub, type Vec3 } from '../math.js';
 import type { Camera } from '../render/frame.js';
 import type { Character } from './character.js';
 import { STEP_UP, type Collision } from '../world/collision.js';
@@ -19,12 +19,17 @@ export class CameraRig {
   lift = 0;
   t = 0;
   side = 0.6;
-  /** 0 outdoors, 1 indoors, eased: a shorter boom inside */
+  /** 0 outdoors, 1 indoors or on a balcony, eased: a shorter boom there */
   inside = 0;
+  /** how far the boom's root is raised over the head, indoors */
+  rise = 0;
+  goalSide = 0;
+  goalRise = 0;
   reset(p: Vec3) {
     this.focus = add(p, [0, 1.45, 0]);
     this.boom = this.dist;
     this.lift = 0;
+    this.rise = 0;
   }
   look(dx: number, dy: number) {
     this.yaw += dx * 0.0026;
@@ -32,7 +37,7 @@ export class CameraRig {
   }
   update(dt: number, hero: Character, world: Collision): Camera {
     this.t += dt;
-    this.inside += (+hero.indoors - this.inside) * damp(2, dt);
+    this.inside += (+hero.cramped - this.inside) * damp(2, dt);
     const tgt = add(hero.pos, [0, 1.45, 0]),
       d = sub(tgt, this.focus);
     this.focus = len(d) > 8 ? tgt : mad(this.focus, d, damp(12, dt));
@@ -43,46 +48,89 @@ export class CameraRig {
       fw: Vec3 = [sin(this.yaw) * cp, sin(pitch), -cos(this.yaw) * cp],
       rt: Vec3 = [cos(this.yaw), 0, sin(this.yaw)],
       lifted = (q: Vec3, n: number): Vec3 => [q[0], q[1] + max(n, 0), q[2]];
-    // the shoulder offset shrinks next to walls and trunks
-    // found in 2 cm steps and slid in at up to 2.5 m/s, so that walking along a wall does not make it jump in notches
-    let s = 0.62 * min(1, this.dist / 4);
-    while (s > 0 && world.blocked(mad(this.focus, rt, s), MARGIN)) s -= 0.02;
-    s = max(s, 0);
-    this.side = s < this.side ? max(s, this.side - 2.5 * dt) : this.side + (s - this.side) * damp(4, dt);
-    const root = mad(this.focus, rt, this.side),
-      want = lerp(this.dist, 2.4, this.inside) + hero.speed * 0.12 + 1.6 * hero.glide,
-      need = (p: Vec3) => world.floorNear(p[0], p[2], this.focus[1] - STEP_UP) + MARGIN + 0.02 - p[1], // only floors no higher than the head: not the storey above
+    // what the boom looks for is a sphere cast: walls, rocks and the floors overhead, measured continuously, so that turning or walking
+    // along a wall changes the distance smoothly rather than in notches; thin columns and trunks are let through (they pass in front).
+    // Floors no higher than the head are ground: the boom lifts over those instead
+    const ground = this.focus[1] - STEP_UP;
+    // the shoulder offset: over the right shoulder, as far as there is room on that side
+    const S = 0.62 * min(1, this.dist / 4),
+      want0 = lerp(this.dist, 2.1, this.inside) + hero.speed * 0.12 + 1.6 * hero.glide,
+      roomR = world.cast(this.focus, rt, S, MARGIN, ground),
+      roomL = world.cast(this.focus, mul(rt, -1), S, MARGIN, ground);
+    let goalSide = roomR,
+      goalRise = 0;
+    // indoors, where the boom is cut short (on a stair beside the opening above, the edge of the floor right behind the head), it may
+    // move to the other shoulder or behind the head, or rise as high as is clear overhead (or drop a little, to look up past a floor's edge), whichever reaches furthest back and still sees
+    // the wanderer; raised, it looks down. The choice holds unless another is clearly better
+    if (this.inside > 0.01) {
+      const reach = (side: number, r: number) => {
+        const b0 = mad(this.focus, rt, side);
+        if (r !== 0 && world.cast(b0, [0, Math.sign(r), 0], Math.abs(r), MARGIN, ground) < Math.abs(r)) return -1;
+        const q = add(b0, [0, r, 0]),
+          b = min(world.cast(q, [-fw[0], -fw[1], -fw[2]], want0, MARGIN, ground), want0),
+          c = mad(q, fw, -b),
+          to = sub(this.focus, c),
+          l = len(to);
+        if (l > 0.3 && world.cast(c, mul(to, 1 / l), l, 0.12, ground) < l - 0.3) return -1;
+        return b - 0.4 * Math.abs(r) - 0.25 * (side < 0 ? 1 : side === 0 ? 0.5 : 0);
+      };
+      let best = -Infinity;
+      for (const side of [roomR, 0, -roomL])
+        for (const r of [0, 0.5, 1, -0.5]) {
+          const v = reach(side, r) + (Math.abs(side - this.goalSide) < 0.05 && r === this.goalRise ? 0.3 : 0);
+          if (v > best) {
+            best = v;
+            goalSide = side;
+            goalRise = r;
+          }
+        }
+    }
+    this.goalSide = goalSide;
+    this.goalRise = goalRise;
+    // eased towards, but never further out than there is room: in at once against a wall
+    this.side += (goalSide - this.side) * damp(this.inside > 0.01 ? 3 : 4, dt);
+    this.side = clamp(this.side, -roomL, roomR);
+    this.rise += (goalRise - this.rise) * damp(3, dt);
+    const base = mad(this.focus, rt, this.side);
+    // no higher than the floor overhead allows, nor lower than the one underfoot (the edge of an opening beside it does not count: that would
+    // drop it at once)
+    this.rise = clamp(
+      this.rise,
+      world.floorNear(base[0], base[2], ground) + MARGIN - base[1],
+      world.ceiling(base[0], base[2], base[1] - 1) - MARGIN - base[1],
+    );
+    const root = add(base, [0, this.rise, 0]),
+      back: Vec3 = [-fw[0], -fw[1], -fw[2]],
+      want = want0,
+      need = (p: Vec3) => world.floorNear(p[0], p[2], ground) + MARGIN + 0.02 - p[1],
       at = (k: number) => mad(root, fw, -k),
       risen = (k: number) => {
         const q = at(k);
         return lifted(q, need(q));
       };
-    // how far back the boom is clear: hard, for the camera itself; soft, for a point half a metre above it, so that a floor or beam coming
-    // down towards it (climbing a stair under the storey above) brings it in gradually and early rather than all at once
-    const scan = (up: number) => {
-      const clear = (k: number) => {
-        const q = at(k),
-          n = need(q);
-        return n <= 1.1 && !world.blocked(add(lifted(q, n), [0, up, 0]), MARGIN, false);
-      };
-      let free = 0.5;
-      for (let k = 0.5; k <= want && clear(k); k += 0.1) free = k;
-      for (let k = free + 0.02; k < Math.min(free + 0.1, want) && clear(k); k += 0.02) free = k; // then to 2 cm
-      return free;
-    };
-    let free = scan(0);
-    while (free > 0.6 && world.blocked(risen(free), MARGIN)) free -= 0.02;
-    const soft = Math.min(free, scan(0.5));
-    // in at up to 4 m/s, never more than a little past what is free (still clear of the wall itself, MARGIN); out slowly
+    // hard: where the camera would touch; soft: where it would touch were the boom turned 17° either way (the way a corner comes at it, as
+    // the view turns or the wanderer walks past), so that it slows into a wall rather than
+    // stopping at it all at once; and out again no faster than 1.5 m/s. And where the land itself rises too high behind to slide up over
+    let free = world.cast(root, back, want, MARGIN, ground);
+    for (let k = 0.5; k <= free; k += 0.1)
+      if (need(at(k)) > 1.1) {
+        free = max(k - 0.1, 0.4);
+        break;
+      }
+    const turned = (a: number): Vec3 => [back[0] * cos(a) - back[2] * sin(a), back[1], back[0] * sin(a) + back[2] * cos(a)],
+      soft = min(
+        free,
+        min(world.cast(root, turned(0.3), want, MARGIN, ground), world.cast(root, turned(-0.3), want, MARGIN, ground)) + 0.3,
+      );
     this.boom =
-      soft < this.boom ? Math.min(Math.max(soft, this.boom - 4 * dt), free + 0.25) : this.boom + (soft - this.boom) * damp(2.6, dt);
+      soft < this.boom
+        ? min(max(soft, this.boom - 6 * dt), free)
+        : min(this.boom + (soft - this.boom) * damp(2.6, dt), this.boom + 1.5 * dt);
     let p = at(this.boom);
     const n = max(need(p), 0);
     this.lift += (n - this.lift) * damp(n > this.lift ? 14 : 5, dt); // the floor clamp below keeps it out of the ground meanwhile
     p[1] += this.lift;
-    // pressed close, rise over the head and look down past it rather than into the back of it
-    p[1] += 0.6 * sat((1.1 - this.boom) / 0.6);
-    if (world.blocked(p, MARGIN - 0.06)) {
+    if (this.inside < 0.5 && world.blocked(p, MARGIN - 0.06)) {
       // growing back may pass through a trunk: step over it, otherwise stay in front
       let found = false;
       for (let b = this.boom + 0.1; b < free + 0.1 && !found; b += 0.1)
@@ -100,7 +148,11 @@ export class CameraRig {
     }
     const sway = 0.008 * (1 + sat(hero.speed / 5) * 2);
     p = add(p, [sin(this.t * 1.1) * sway, sin(this.t * 1.7 + 1) * sway, 0]);
-    p[1] = max(p[1], world.floorNear(p[0], p[2], this.focus[1] - STEP_UP) + MARGIN - 0.02);
-    return { pos: p, fwd: fw, fov: (lerp(50, 57, sstep(2.5, 5.5, hero.speed)) * Math.PI) / 180, focus: this.boom, dof: 0.1 };
+    // under the floor overhead, and above the one underfoot
+    p[1] = min(p[1], world.ceiling(p[0], p[2], this.focus[1] - 2.2) - MARGIN);
+    p[1] = max(p[1], world.floorNear(p[0], p[2], ground) + MARGIN - 0.02);
+    // looking at the head from a raised root: down by as much
+    const view = Math.abs(this.rise) > 0.01 ? norm(add(mul(fw, this.boom), [0, -this.rise, 0])) : fw;
+    return { pos: p, fwd: view, fov: (lerp(50, 57, sstep(2.5, 5.5, hero.speed)) * Math.PI) / 180, focus: this.boom, dof: 0.1 };
   }
 }

@@ -119,6 +119,7 @@ export class Game {
     else {
       hero.hold = held.has('jump');
       hero.indoors = this.world.indoors([hero.pos[0], hero.pos[1] + 1.2, hero.pos[2]]);
+      hero.cramped = hero.indoors || this.world.indoors([hero.pos[0], hero.pos[1] + 1.2, hero.pos[2]], 1.8); // on a balcony too
       hero.update(dt, steer(held, this.stick, rig.yaw, this.autoWalk), env, rig.yaw);
       this.camera = rig.update(dt, hero, this.world.collision);
     }

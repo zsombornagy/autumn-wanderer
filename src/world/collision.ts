@@ -30,6 +30,8 @@ export const local = (o: Solid, x: number, z: number): [number, number] => {
     dz = z - o.z;
   return [o.c * dx - o.s * dz, o.s * dx + o.c * dz];
 };
+/** Something round to walk round: x, z, radius at the ground, its foot and its top */
+export type Post = [number, number, number, number, number];
 /** For the camera: a sphere [x, y, z, radius], or a cylinder [x, top, z, -radius] standing on the ground */
 export type Obstacle = [number, number, number, number];
 
@@ -66,27 +68,30 @@ function push(o: Solid, p: Vec3, r: number) {
 export const STEP_UP = 0.7;
 /** Cell size of the grids, m */
 const CELL = 8;
+/** How far round a solid its cells reach: what is nearer a point than this is always found in the point's cell */
+const PAD = 1.2;
 
 export class Collision implements Surface {
   /** round obstacles for walking: x, z, radius */
-  private readonly posts = new Grid<Vec3>(CELL);
+  private readonly posts = new Grid<Post>(CELL);
   private readonly obstacles = new Grid<Obstacle>(CELL);
   private readonly walls = new Grid<Solid>(CELL);
   private readonly floors = new Grid<Solid>(CELL);
   /** terrain: the height of the land at x, z */
   constructor(readonly terrain: (x: number, z: number) => number) {}
 
-  addPost(x: number, z: number, r: number) {
-    this.posts.add(x, z, [x, z, r]);
+  /** a post, trunk or rock: radius r at the ground, foot (the middle of a rock) to top; a rock narrows above its middle like a dome */
+  addPost(x: number, z: number, r: number, foot = -Infinity, top = Infinity) {
+    this.posts.add(x, z, [x, z, r, foot, top]);
   }
   addObstacle(o: Obstacle) {
-    this.obstacles.add(o[0], o[2], o, Math.abs(o[3]) + 0.5);
+    this.obstacles.add(o[0], o[2], o, Math.abs(o[3]) + PAD);
   }
   addWall(o: Solid) {
-    this.walls.add(o.x, o.z, o, Math.hypot(o.hx, o.hz) + 0.6);
+    this.walls.add(o.x, o.z, o, Math.hypot(o.hx, o.hz) + PAD);
   }
   addFloor(o: Solid) {
-    this.floors.add(o.x, o.z, o, Math.hypot(o.hx, o.hz) + 0.6);
+    this.floors.add(o.x, o.z, o, Math.hypot(o.hx, o.hz) + PAD);
   }
 
   /** Walkable height: the terrain, or the highest floor at x, z. Given the height of the feet, floors more than a step above them do not count:
@@ -153,6 +158,48 @@ export class Collision implements Surface {
     }
     return false;
   }
+  /** How far p is from the nearest wall, rock, lantern, or floor whose top is above `ground` (a floor at or below it is ground, which the
+   *  camera keeps above in another way); thin things (columns, trunks, small lanterns) and low ones (railings, furniture) are left out. Exact up to a little under PAD, and never
+   *  more than that: a distance for the camera to move by without going into anything */
+  gap(p: Nums, ground: number) {
+    let g = PAD - 0.05;
+    for (const o of this.obstacles.at(p[0], p[2])) {
+      const dx = p[0] - o[0],
+        dy = p[1] - o[1],
+        dz = p[2] - o[2];
+      if (o[3] > 0.6) g = Math.min(g, Math.hypot(dx, dy, dz) - o[3]);
+      else if (o[3] < -2) g = Math.min(g, Math.max(Math.hypot(dx, dz) + o[3], dy));
+    }
+    const box = (o: Solid, y0: number, y1: number) => {
+      const [lx, lz] = local(o, p[0], p[2]),
+        dx = Math.abs(lx) - o.hx,
+        dy = Math.max(y0 - p[1], p[1] - y1),
+        dz = Math.abs(lz) - o.hz,
+        out = Math.hypot(Math.max(dx, 0), Math.max(dy, 0), Math.max(dz, 0));
+      g = Math.min(g, out > 0 ? out : Math.max(dx, dy, dz));
+    };
+    for (const o of this.walls.at(p[0], p[2])) if ((o.hx >= 0.35 || o.hz >= 0.35) && o.y1 - o.y0 > 1.7) box(o, o.y0, o.y1);
+    for (const o of this.floors.at(p[0], p[2])) {
+      if (o.tread) continue;
+      const [, lz] = local(o, p[0], p[2]),
+        top = topOf(o, clamp(lz, -o.hz, o.hz));
+      if (top > ground) box(o, top - (o.y1 - o.y0), top);
+    }
+    return g;
+  }
+  /** How far a sphere of radius r goes from a along the unit direction d, up to len, before it touches what gap() sees. Starting
+   *  closer than r to something, the sphere starts as small as fits, and grows by `grow` for each metre it goes, up to r: by default not at
+   *  all, so that a camera beside a head held close to a wall may stay as close to it, rather than come in to the head */
+  cast(a: Vec3, d: Vec3, len: number, r: number, ground: number, grow = 0) {
+    const r0 = Math.min(r, Math.max(this.gap(a, ground) - 0.02, 0.05));
+    let t = 0;
+    for (let i = 0; i < 64 && t < len; i++) {
+      const g = this.gap([a[0] + d[0] * t, a[1] + d[1] * t, a[2] + d[2] * t], ground) - Math.min(r, r0 + grow * t);
+      if (g < 0.005) return t;
+      t += Math.max(g, 0.01);
+    }
+    return Math.min(t, len);
+  }
   /** The underside of the lowest floor over someone at x, z whose feet are at y: what their head comes up against in a jump */
   ceiling(x: number, z: number, y: number) {
     let low = Infinity;
@@ -182,7 +229,9 @@ export class Collision implements Surface {
       const dx = p[0] - c[0],
         dz = p[2] - c[1],
         l = Math.hypot(dx, dz),
-        m = c[2] + r;
+        h = c[4] === Infinity ? 0 : (p[1] + 0.3 - c[3]) / (c[4] - c[3]), // the body's lower part, up the post: over 1 it is clear above it
+        m = c[2] * Math.sqrt(Math.max(1 - Math.max(h, 0) ** 2, 0)) + r;
+      if (h >= 1) continue;
       if (l < m && l > 1e-4) {
         p[0] = c[0] + (dx / l) * m;
         p[2] = c[1] + (dz / l) * m;

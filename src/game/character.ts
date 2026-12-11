@@ -34,6 +34,8 @@ export class Character {
   hatHold = 0;
   /** set from outside: is it indoors, out of the wind? */
   indoors = false;
+  /** set from outside: indoors or just outside, on a balcony or under the eaves: the camera keeps close */
+  cramped = false;
   #out = 1;
   #lastGy = 0;
   bow = 0;

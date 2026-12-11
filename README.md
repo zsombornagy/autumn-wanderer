@@ -117,7 +117,7 @@ TypeScript drives WebGL 2 directly. There are no libraries at run time: TypeScri
 
 **World**
 - 4 × 4 km heightfield built on the GPU: ridged noise, slope-aligned erosion gullies, a lake basin and a path carved along a spline
-- Twelve procedural PBR materials (rock, bark, roof tile, cloth, straw and others) with height-aware blending
+- Thirteen procedural PBR materials (rock, bark, roof tile, cloth, straw, lime plaster and others) with height-aware blending
 - Recursive branching trees, a five-storey pagoda, torii gates, stone lanterns and rocks, all built from code
 - A settled valley: thatched farmhouses and a shrine hall you can walk into (dry inside when it rains, lit by a hearth and lamps), wayside shrines, rows of stone jizō, burnt temple ruins, ruined gateways and raked dry gardens, placed on flat ground along the path and out in the hills
 - People walking the path, each in their own clothes, slowing for others and stopping at shrines to bow
@@ -191,6 +191,12 @@ runs the unit tests in `tests/` on Node, without a browser: maths, the path, col
 
 `tools/scenes.sh <folder>` renders seven fixed scenes through the test page in WebKit, for comparing pictures before and after a change with `tools/bin/image-diff` (the Swift tools in `tools/` build into `tools/bin/` on first use).
 
+`tools/camsim.ts` checks the camera without drawing: it walks the wanderer up the pagoda's stairs and in circles on each storey (add `valley` for a whole valley's paths) and prints the largest jump the camera makes in a frame:
+
+```sh
+npx esbuild tools/camsim.ts --bundle --platform=node --format=esm --outfile=/tmp/camsim.mjs && node /tmp/camsim.mjs
+```
+
 `tools/zfight.ts` looks for z-fighting in the buildings: faces of different parts that share a plane and overlap. It lists them by line in `buildings.ts` and fails if it finds any:
 
 ```sh
@@ -221,7 +227,7 @@ src/render/           assets.ts (the world on the GPU: shapes the land, uploads 
                       grass, characters (the wanderer and the people), effects (lightning, rain), post (anti-aliasing, depth of field, bloom,
                       exposure); gl.ts wraps WebGL, shaders.ts assembles the programs
 tests/                unit tests, run on Node with npm test
-tools/                serve.py (local server), scenes.sh, zfight.ts and the Swift helpers for comparing pictures
+tools/                serve.py (local server), scenes.sh, zfight.ts, camsim.ts and the Swift helpers for comparing pictures
 docs/                 how it works, with pictures of every pass, and how the code fits together
 ```
 

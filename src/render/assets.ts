@@ -48,7 +48,7 @@ export interface WorldTextures {
   fol1: Tex;
 }
 /** Material layers in matColor and matNormal (MAT in mesh.ts and worldgen.glsl) */
-export const MATERIALS = 12;
+export const MATERIALS = 13;
 const KERNELS = [
   'gen_height_base',
   'gen_height_erode',

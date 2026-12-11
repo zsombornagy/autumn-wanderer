@@ -15,6 +15,7 @@ export const MAT = {
   MASONRY: 9,
   MOSS: 10,
   STRAW: 11,
+  PLASTER: 12,
 } as const;
 export const TRIPLANAR = 0x100,
   MOSSY = 0x200,

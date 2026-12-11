@@ -9,6 +9,7 @@ import {
   len,
   lerp,
   mul,
+  qmul,
   norm,
   qrot,
   quat,
@@ -508,7 +509,7 @@ export function makePagoda(): Parts {
 /** The pagoda's ground storey as a hall: the walls with the doorway, a wooden floor, the heart pillar that runs up the tower, an altar with a
  *  seated Buddha between candles, two paper lanterns; and the steps up the plinth. Draws into m, returns what to walk on and bump into */
 function pagodaHall(m: Mesh) {
-  const wall = { color: plaster, mat: MAT.CLOTH, bevel: 0.02, uvScale: 0.3, ao: 0.85 },
+  const wall = { color: plaster, mat: MAT.PLASTER, bevel: 0.02, uvScale: 0.3, ao: 0.85 },
     T = (CEIL - PLINTH) / 2,
     cy = PLINTH + T,
     side = (OUT - DOOR) / 2;
@@ -735,7 +736,19 @@ function stairOf(g: number) {
     run = (B - A) / slope,
     zS = zE + run,
     xs = [side * (up - 0.05), side * (up - 0.05 - W)];
-  return { side, A, B, W, slope, run, zS, zE, zH: zS - (B - 0.2 - 2.0 - A) / slope, x0: Math.min(...xs), x1: Math.max(...xs) };
+  return {
+    side,
+    A,
+    B,
+    W,
+    slope,
+    run,
+    zS,
+    zE,
+    zH: g === 0 ? zS - Math.max(0.3, (B - A - 2) / slope - 2.4) : zS - (B - 0.2 - 3.2 - A) / slope,
+    x0: Math.min(...xs),
+    x1: Math.max(...xs),
+  };
 }
 type Stair = ReturnType<typeof stairOf>;
 /** For the tests: the height of each storey's floor, the half width inside its walls, its outer wall line, and the stairs between them */
@@ -751,7 +764,8 @@ function holed(E: number, y: number, hole: [x0: number, x1: number, z0: number, 
     b => b.h[0] > 0.01 && b.h[2] > 0.01,
   );
 }
-/** The opening in the floor above a stair: over its upper part, where a head would otherwise meet the floor */
+/** The opening in the floor above a stair (zH on): wherever there would be less than 3.2 m over the treads, room for the head and the camera
+ *  behind it; over the hall's tall stair, all but its foot, so that a camera a couple of metres behind the head never meets the floor's edge */
 const wellOf = (s: Stair): [number, number, number, number] => [s.x0, s.x1, s.zE, s.zH];
 /** Four walls round -hi..hi, WALL thick (its back and front run the full width, so no two faces meet in a plane), from y0 to y1; with a
  *  doorway in the front up to doorTop, or none */
@@ -773,8 +787,8 @@ function wallsRound(hi: number, y0: number, y1: number, doorTop: number | null, 
         ]),
   ];
 }
-/** A stair: wooden treads between two stringers, a handrail on posts either side, and a balustrade round the opening it comes up through.
- *  To walk on: a ramp for the body and the treads for the feet (collision.ts), and the rails to keep to it */
+/** A stair: wooden treads between two open stringers, and a balustrade round the opening it comes up through.
+ *  To walk on: a ramp for the body and the treads for the feet (collision.ts) */
 function stairs(m: Mesh, s: Stair) {
   const wood = { color: mul(darkWood, 1.5), mat: WOOD },
     dark = { color: darkWood, mat: WOOD },
@@ -788,6 +802,7 @@ function stairs(m: Mesh, s: Stair) {
     L = Math.hypot(s.run, rise),
     at = (z: number) => s.A + (s.zS - z) * s.slope, // the line of the nosings
     floors: Box[] = [{ ...box([xc, (s.A + s.B) / 2 - 0.1, (s.zS + s.zE) / 2], [s.W / 2, 0.1, s.run / 2], s.slope), ramp: true }],
+    rng = new RNG(Math.round(s.A * 100)),
     solids: Box[] = [];
   for (let k = 1; k <= n; k++) {
     // each tread spans the nosing line, half a going before it and half after, so a foot on it is never far from the ramp
@@ -795,7 +810,17 @@ function stairs(m: Mesh, s: Stair) {
       z1 = Math.max(s.zS - (k + 0.5) * g, s.zE),
       y = s.A + k * r,
       t = box([xc, y - 0.025, (z0 + z1) / 2], [s.W / 2 - 0.07, 0.025, (z0 - z1) / 2]);
-    m.box(t.c, t.h, undefined, wood);
+    // what is walked on is the box; what is drawn is a board of its own: its own tone, a little skew, thicker or thinner, a few worn
+    // pale in the middle
+    const worn = rng.f() < 0.2,
+      tone = rng.r(0.72, 1.2) * (worn ? 1.18 : 1),
+      th = rng.r(0.02, 0.032);
+    m.box(
+      [xc + rng.r(-0.03, 0.03), y - th, t.c[2] + rng.r(-0.015, 0.015)],
+      [t.h[0] - rng.r(0, 0.04), th, t.h[2] - rng.r(0, 0.02)],
+      qmul(quat(rng.r(-0.025, 0.025), UP), quat(rng.r(-0.012, 0.012), [0, 0, 1])),
+      { ...wood, color: mul(wood.color, tone), bevel: rng.r(0.004, 0.012) },
+    );
     floors.push({ ...t, tread: true });
   }
   // open stringers, no handrails: nothing to catch on, getting on or off
@@ -1088,7 +1113,7 @@ function furnish(m: Mesh, f: number, a: number, hi: number, FL: number, z0: numb
  *  from below, the heart pillar running up through them, a lantern in each; walkable balconies behind railings that a jump clears, and roofs
  *  to land on. Draws into m */
 function pagodaStoreys(m: Mesh) {
-  const wall = { color: plaster, mat: MAT.CLOTH, bevel: 0.02, uvScale: 0.3, ao: 0.85 },
+  const wall = { color: plaster, mat: MAT.PLASTER, bevel: 0.02, uvScale: 0.3, ao: 0.85 },
     boards = { color: [0.3, 0.21, 0.13] as Vec3, mat: WOOD, uvScale: 2 },
     solids: Box[] = [],
     floors: Box[] = [],
@@ -1315,8 +1340,22 @@ export function makeLantern() {
 }
 /** One stone step of the stairs where the path is steep */
 export function makeStep() {
-  const m = new Mesh();
-  m.box([0, -0.24, 0], [2.0, 0.26, 0.34], undefined, { color: [0.95, 0.95, 0.92], mat: CARVED, bevel: 0.035 });
+  // not one slab but a few stones of their own lengths, set side by side, none quite level, square or in line with the next
+  const m = new Mesh(),
+    r = new RNG(17);
+  let x = -2.0;
+  while (x < 1.95) {
+    const w = Math.min(r.r(0.7, 1.5), 2.0 - x),
+      y = r.r(-0.03, 0.015),
+      d = 0.34 + r.r(-0.04, 0.03),
+      q = qmul(quat(r.r(-0.04, 0.04), UP), quat(r.r(-0.015, 0.015), [0, 0, 1]));
+    m.box([x + w / 2, -0.24 + y, r.r(-0.03, 0.03)], [w / 2 - 0.012, 0.26, d], q, {
+      color: mul([0.95, 0.95, 0.92], r.r(0.82, 1.08)),
+      mat: CARVED,
+      bevel: r.r(0.03, 0.06),
+    });
+    x += w;
+  }
   return m;
 }
 

@@ -109,7 +109,12 @@ export function makeHouse(seed: number): Parts {
       T = (x: number, y: number): Vec3 => add(c, [x * Math.cos(rot), y, -x * Math.sin(rot)]);
     m.box(T(0, F + 0.45), [hw, 0.45, 0.05], q, { color: mul(wood, 0.8), mat: WOOD, bevel: 0.005 });
     if (!window) {
-      m.box(T(0, (F + 0.9 + TOP) / 2), [hw, (TOP - F - 0.9) / 2, 0.045], q, { color: plaster, mat: MAT.CLOTH, bevel: 0.005, uvScale: 0.3 });
+      m.box(T(0, (F + 0.9 + TOP) / 2), [hw, (TOP - F - 0.9) / 2, 0.045], q, {
+        color: plaster,
+        mat: MAT.PLASTER,
+        bevel: 0.005,
+        uvScale: 0.3,
+      });
       return;
     }
     const w0 = 0.75,
@@ -118,12 +123,12 @@ export function makeHouse(seed: number): Parts {
     for (const s of [-1, 1])
       m.box(T((s * (hw + w0)) / 2, (F + 0.9 + TOP) / 2), [(hw - w0) / 2, (TOP - F - 0.9) / 2, 0.045], q, {
         color: plaster,
-        mat: MAT.CLOTH,
+        mat: MAT.PLASTER,
         bevel: 0.005,
         uvScale: 0.3,
       });
-    m.box(T(0, (F + 0.9 + y0) / 2), [w0, (y0 - F - 0.9) / 2, 0.045], q, { color: plaster, mat: MAT.CLOTH, bevel: 0.005 });
-    m.box(T(0, (y1 + TOP) / 2), [w0, (TOP - y1) / 2, 0.045], q, { color: plaster, mat: MAT.CLOTH, bevel: 0.005 });
+    m.box(T(0, (F + 0.9 + y0) / 2), [w0, (y0 - F - 0.9) / 2, 0.045], q, { color: plaster, mat: MAT.PLASTER, bevel: 0.005 });
+    m.box(T(0, (y1 + TOP) / 2), [w0, (TOP - y1) / 2, 0.045], q, { color: plaster, mat: MAT.PLASTER, bevel: 0.005 });
     shoji(m, T(0, (y0 + y1) / 2), w0, (y1 - y0) / 2, rot);
   };
   wall([0, 0, -D], W, 0, false);
@@ -135,14 +140,14 @@ export function makeHouse(seed: number): Parts {
     m.box([x, F + 0.45, D], [hw, 0.45, 0.05], undefined, { color: mul(wood, 0.8), mat: WOOD, bevel: 0.005 });
     m.box([x, (F + 0.9 + TOP) / 2, D], [hw, (TOP - F - 0.9) / 2, 0.045], undefined, {
       color: plaster,
-      mat: MAT.CLOTH,
+      mat: MAT.PLASTER,
       bevel: 0.005,
       uvScale: 0.3,
     });
     shoji(m, [s * (door + 0.02), F + 1.05, D + 0.09], 0.72, 0.95); // a door slid open
   }
   m.box([0, 2.55, D], [door, 0.09, 0.08], undefined, { color: darkWood, mat: WOOD });
-  m.box([0, (2.64 + TOP) / 2, D], [door, (TOP - 2.64) / 2, 0.045], undefined, { color: plaster, mat: MAT.CLOTH, bevel: 0.005 });
+  m.box([0, (2.64 + TOP) / 2, D], [door, (TOP - 2.64) / 2, 0.045], undefined, { color: plaster, mat: MAT.PLASTER, bevel: 0.005 });
   // a short curtain over the door, the gables and the thatch
   // the curtain hangs from a rod in front of the lintel, well clear of the doors slid open behind it
   m.tube(
@@ -157,7 +162,7 @@ export function makeHouse(seed: number): Parts {
   for (let k = 0; k < 3; k++)
     curtain(m, (k - 1) * door * 0.66 - door * 0.31, (k - 1) * door * 0.66 + door * 0.31, 2.49, D + 0.22, 0.46, [0.07, 0.11, 0.22]);
   for (const s of [-1, 1])
-    tri2(m, [s * W, TOP + 0.1, -D - 0.05], [s * W, TOP + 0.1, D + 0.05], [s * W, RIDGE - 0.1, 0], plaster, MAT.CLOTH);
+    tri2(m, [s * W, TOP + 0.1, -D - 0.05], [s * W, TOP + 0.1, D + 0.05], [s * W, RIDGE - 0.1, 0], plaster, MAT.PLASTER);
   gable(m, W + 0.75, D + 1.1, TOP - 0.25, RIDGE, 0.48, mul(straw, r.r(0.7, 0.95)), MAT.STRAW, darkWood);
   // inside: tatami, a sunken hearth with a kettle, a paper lamp, a chest, a low table with cushions
   const mat = (x: number, z: number, along: boolean) => {
@@ -349,7 +354,7 @@ export function makeHall(): Parts {
   // plaster and board walls on three sides, a railing round the veranda
   const wallH = (TOP - F) / 2,
     side = (c: Vec3, h: Vec3) => {
-      m.box(c, h, undefined, { color: plaster, mat: MAT.CLOTH, bevel: 0.005, uvScale: 0.3 });
+      m.box(c, h, undefined, { color: plaster, mat: MAT.PLASTER, bevel: 0.005, uvScale: 0.3 });
     };
   side([0, F + wallH, -W], [W, wallH, 0.05]);
   side([-W, F + wallH, 0], [0.05, wallH, W]);
