@@ -17,7 +17,10 @@ const HELD = 18,
   RW = (W - 1) * SUB + 1,
   RH = (H - 1) * SUB + 1,
   N = W * H,
-  CLOTH = 8;
+  CLOTH = 8,
+  /** how close two layers of cloth may come where it folds over itself, m; and the size of the hash table that finds them */
+  APART = 0.055,
+  TABLE = 4096;
 
 export class Cape {
   /** rest shape, relative to the chest bone */
@@ -41,6 +44,9 @@ export class Cape {
   private readonly down: Weights;
   private readonly colour: Uint32Array;
   private caps: Float32Array | null = null;
+  /** the spatial hash for #apart: the first point in each bucket, and the next in the same bucket after each point */
+  readonly #head = new Int32Array(TABLE);
+  readonly #next = new Int32Array(N);
 
   /** rate: simulation steps per second */
   constructor(readonly rate = 240) {
@@ -243,9 +249,53 @@ export class Cape {
         } // keeps the collar on the shoulders
       for (let it = 0; it < 5; it++) {
         this.#constrain(p, conI, conF);
+        if (it & 1 && s === sub - 1) this.#apart(p); // twice a frame: layers do not pass through each other in one
         this.#collide(p, q, C, ground + 0.03);
         if (hold) this.#hold(p, q, hold.left, hold.right, hold.k);
       }
+    }
+  }
+  /** Keeps the cloth from passing through itself where it folds: points closer than APART that are not close in the cloth itself (their
+   *  rest positions are further apart than that) push each other apart. Found through a spatial hash, so each point meets only its neighbours */
+  #apart(p: Float32Array) {
+    const head = this.#head,
+      next = this.#next,
+      rest = this.rest,
+      inv = 1 / APART,
+      cell = (x: number, y: number, z: number) =>
+        ((Math.floor(x * inv) * 73856093) ^ (Math.floor(y * inv) * 19349663) ^ (Math.floor(z * inv) * 83492791)) & (TABLE - 1);
+    head.fill(-1);
+    for (let i = W; i < N; i++) {
+      const h = cell(p[i * 3], p[i * 3 + 1], p[i * 3 + 2]);
+      next[i] = head[h];
+      head[h] = i;
+    }
+    for (let i = W; i < N; i++) {
+      const a = i * 3;
+      for (let dx = -1; dx <= 1; dx++)
+        for (let dy = -1; dy <= 1; dy++)
+          for (let dz = -1; dz <= 1; dz++)
+            for (let j = head[cell(p[a] + dx * APART, p[a + 1] + dy * APART, p[a + 2] + dz * APART)]; j >= 0; j = next[j]) {
+              if (j <= i) continue;
+              const b = j * 3,
+                x = p[b] - p[a],
+                y = p[b + 1] - p[a + 1],
+                z = p[b + 2] - p[a + 2],
+                d2 = x * x + y * y + z * z;
+              if (d2 >= APART * APART || d2 < 1e-10) continue;
+              const rx = rest[b] - rest[a],
+                ry = rest[b + 1] - rest[a + 1],
+                rz = rest[b + 2] - rest[a + 2];
+              if (rx * rx + ry * ry + rz * rz < 4 * APART * APART) continue; // neighbours in the cloth: its own springs keep them
+              const d = Math.sqrt(d2),
+                k = (APART - d) / d / 2;
+              p[a] -= x * k;
+              p[a + 1] -= y * k;
+              p[a + 2] -= z * k;
+              p[b] += x * k;
+              p[b + 1] += y * k;
+              p[b + 2] += z * k;
+            }
     }
   }
   /** Pulls one point of each front edge to a hand: the first column hangs on the right side, the last on the left */

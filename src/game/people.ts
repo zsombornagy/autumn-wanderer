@@ -170,7 +170,7 @@ export class People {
       }
     for (const w of this.walkers) {
       const p = world.path.at(w.s, w.dir * w.lane);
-      w.body.teleport(p.x, p.z, w.dir > 0 ? 0 : Math.PI);
+      w.body.teleport(p.x, p.z, w.dir > 0 ? 0 : Math.PI, world.heightAt(p.x, p.z) + 1); // on the path, not on a roof over it
     }
   }
   /** cam: where the camera is; others: positions to keep clear of (the wanderer) */
@@ -251,11 +251,13 @@ export class People {
         if (l > 6) w.s = this.world.path.closest(p[0], p[2]).s; // pushed far off the path: pick it up from where it is
       }
       b.pray = pray;
-      if (w.near) b.update(dt, move, env, null);
+      // someone passing the wanderer turns their head to them
+      const hero = others[0],
+        hd = Math.hypot(hero[0] - p[0], hero[2] - p[2]);
+      if (w.near) b.update(dt, move, env, hd < 6 ? Math.PI - Math.atan2(hero[0] - p[0], hero[2] - p[2]) : null);
       else {
-        const y = this.world.collision.ground(p[0] + move[0] * dt, p[2] + move[1] * dt);
-        b.teleport(p[0] + move[0] * dt, p[2] + move[1] * dt, Math.atan2(move[0], move[1]) || b.heading);
-        b.pos[1] = y;
+        // where they are: in the pagoda's hall, not up on a storey over it
+        b.teleport(p[0] + move[0] * dt, p[2] + move[1] * dt, Math.atan2(move[0], move[1]) || b.heading, p[1]);
       }
     }
   }

@@ -1,10 +1,10 @@
 // A character of the valley, the wanderer or one of its people: where it is and how it moves (walking, running, jumping, gliding on the
 // cape, rolling), driven by a wanted velocity. Its pose each frame comes from pose.ts, its cape from cape.ts
-import { add, clamp, damp, lerp, len, mad, qrot, quat, sstep, transform, vnoise, wrapAngle, UP } from '../math.js';
+import { add, clamp, damp, lerp, len, mad, mul, qrot, quat, sstep, transform, vnoise, wrapAngle, UP } from '../math.js';
 import { Cape, type Capsule } from './cape.js';
 import { REST } from './body.js';
 import { pose } from './pose.js';
-import { CROUCH, CROUCH_RUN, GLIDE, GRAVITY, LIFT, LIFT_RUN, ROLL, ROLL_SPEED, SINK, stride } from './motion.js';
+import { CROUCH, CROUCH_RUN, GLIDE, GRAVITY, LIFT, LIFT_RUN, HEAD, ROLL, ROLL_SPEED, SINK, stride } from './motion.js';
 import type { Environment } from './environment.js';
 import type { Surface } from '../world/collision.js';
 import type { Vec3 } from '../math.js';
@@ -32,6 +32,9 @@ export class Character {
   lastSpeed = 0;
   gaze = 0;
   hatHold = 0;
+  /** set from outside: is it indoors, out of the wind? */
+  indoors = false;
+  #out = 1;
   bow = 0;
   side = 0;
   planted = [false, false];
@@ -131,7 +134,7 @@ export class Character {
     }
     const real = dt > 0 ? Math.hypot(np[0] - old[0], np[2] - old[2]) / dt : 0;
     const lookAhead = mad(np, [Math.sin(this.heading), 0, Math.cos(this.heading)], this.speed * 0.8); // where it will be in a moment: room to glide is ahead, not below
-    this.#jumpStep(dt, gy, w.ground(lookAhead[0], lookAhead[2], old[1]));
+    this.#jumpStep(dt, gy, w.ground(lookAhead[0], lookAhead[2], old[1]), w.ceiling?.(np[0], np[2], old[1]) ?? Infinity);
     if (!this.flying) this.slopeY += (gy - this.slopeY) * damp(14, dt);
     this.pos = [np[0], this.slopeY, np[2]];
     const dh = wrapAngle(this.heading - this.lastHeading);
@@ -157,10 +160,14 @@ export class Character {
       lk = Math.abs(lk) > 2.2 ? 0 : clamp(lk, -0.75, 0.75);
     }
     this.gaze += (lk - this.gaze) * damp(3, dt);
+    // indoors there is no wind to hold the hat against or lean into, and no rain
+    this.#out += (+!this.indoors - this.#out) * damp(3, dt);
     const wx = env.now,
-      wind = env.wind;
-    this.hatHold += (sstep(1.8, 2.3, wx.wind) - this.hatHold) * damp(2.2, dt);
-    this.bow += (Math.max(wx.rain * 0.16, this.pray * 0.45) + sstep(1.6, 2.6, wx.wind) * 0.1 - this.bow) * damp(1.5, dt);
+      out = this.#out,
+      wind = mul(env.wind, out),
+      gale = wx.wind * out;
+    this.hatHold += (sstep(1.8, 2.3, gale) - this.hatHold) * damp(2.2, dt);
+    this.bow += (Math.max(wx.rain * 0.16 * out, this.pray * 0.45) + sstep(1.6, 2.6, gale) * 0.1 - this.bow) * damp(1.5, dt);
     const c = Math.cos(this.heading),
       s = Math.sin(this.heading),
       wl: Vec3 = [wind[0] * c - wind[2] * s, 0, wind[0] * s + wind[2] * c],
@@ -168,7 +175,7 @@ export class Character {
       gust = 1 + 0.35 * vnoise(this.time * 0.8, 3, 5); // wind in the body frame
     this.side +=
       (clamp((wl[0] - (wl[0] / Math.max(l, 0.1)) * 3.4 * Math.min(1, l / 3.4)) * 0.03, -0.16, 0.16) * gust - this.side) * damp(3, dt);
-    const brace = clamp(-wl[2] * 0.013 * sstep(1.5, 2.4, wx.wind), -0.05, 0.14) * gust;
+    const brace = clamp(-wl[2] * 0.013 * sstep(1.5, 2.4, gale), -0.05, 0.14) * gust;
 
     this.dt = dt;
     this.skin.copyWithin(BONES * 16, 0, BONES * 16);
@@ -222,7 +229,7 @@ export class Character {
   }
 
   /** Crouch, take-off, flight and landing. slopeY is the height of the feet in the air */
-  #jumpStep(dt: number, gy: number, ahead: number) {
+  #jumpStep(dt: number, gy: number, ahead: number, ceiling: number) {
     if (this.prep >= 0 && (this.prep += dt) >= lerp(CROUCH, CROUCH_RUN, this.run)) {
       this.prep = -1;
       this.flying = true;
@@ -240,6 +247,11 @@ export class Character {
       } else {
         this.slopeY += this.vy * dt - (GRAVITY * dt * dt) / 2;
         this.vy -= GRAVITY * dt;
+      }
+      if (this.slopeY + HEAD > ceiling) {
+        // the head meets the floor above: no further up
+        this.slopeY = Math.max(ceiling - HEAD, gy);
+        this.vy = Math.min(this.vy, 0);
       }
       this.height = this.slopeY - gy;
       if (this.vy <= 0 && this.slopeY <= gy) {

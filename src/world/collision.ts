@@ -17,7 +17,13 @@ export interface Solid {
   y1: number;
   slope?: number;
   footing?: Footing;
+  /** only for the feet to find: a stair's treads, while the body goes up the ramp beneath them */
+  tread?: boolean;
+  /** the ramp up a stair, for the body but not the feet, which go on its treads */
+  ramp?: boolean;
 }
+/** The height of a floor's top at a point in its frame (lz along its own z), and of its bottom: a ramp is a slab sheared to its slope */
+const topOf = (f: Solid, lz: number) => (f.slope ? f.y1 - f.slope * lz : f.y1);
 /** A world point in a solid's frame: x, z */
 export const local = (o: Solid, x: number, z: number): [number, number] => {
   const dx = x - o.x,
@@ -30,10 +36,32 @@ export type Obstacle = [number, number, number, number];
 /** What a character needs of the world: the height to stand at, and being pushed out of what it walks into */
 export interface Surface {
   /** the height to stand at; y: where the feet are now, so that a floor high overhead (a storey above) is not taken for the ground */
-  ground(x: number, z: number, y?: number): number;
+  ground(x: number, z: number, y?: number, feet?: boolean): number;
   collide(p: Vec3, r: number): void;
+  /** the underside of the floor overhead, if there is one */
+  ceiling?(x: number, z: number, y: number): number;
 }
 
+/** Moves p, a body of radius r, out of the box o if it is in it */
+function push(o: Solid, p: Vec3, r: number) {
+  const [lx, lz] = local(o, p[0], p[2]),
+    qx = clamp(lx, -o.hx, o.hx),
+    qz = clamp(lz, -o.hz, o.hz),
+    dx = lx - qx,
+    dz = lz - qz,
+    d = Math.hypot(dx, dz);
+  if (d >= r) return;
+  let nx = lx,
+    nz = lz;
+  if (d > 1e-5) {
+    nx = qx + (dx / d) * r;
+    nz = qz + (dz / d) * r;
+  } else if (o.hx - Math.abs(lx) < o.hz - Math.abs(lz))
+    nx = (lx < 0 ? -1 : 1) * (o.hx + r); // inside: out through the nearest side
+  else nz = (lz < 0 ? -1 : 1) * (o.hz + r);
+  p[0] = o.x + o.c * nx + o.s * nz;
+  p[2] = o.z - o.s * nx + o.c * nz;
+}
 /** How far above the feet a floor can be and still be stepped or jumped onto, m */
 export const STEP_UP = 0.7;
 /** Cell size of the grids, m */
@@ -63,16 +91,18 @@ export class Collision implements Surface {
 
   /** Walkable height: the terrain, or the highest floor at x, z. Given the height of the feet, floors more than a step above them do not count:
    *  in the pagoda's hall the floors of the storeys above are not the ground */
-  ground(x: number, z: number, y = Infinity) {
-    return Math.max(this.terrain(x, z), this.floorAt(x, z, y)?.top ?? -Infinity);
+  ground(x: number, z: number, y = Infinity, feet = false) {
+    return Math.max(this.terrain(x, z), this.floorAt(x, z, y, feet)?.top ?? -Infinity);
   }
-  /** The highest floor at x, z (no higher than a step, STEP_UP, above y), and the height of its top there; null over open land */
-  floorAt(x: number, z: number, y = Infinity): { floor: Solid; top: number } | null {
+  /** The highest floor at x, z (no higher than a step, STEP_UP, above y), and the height of its top there; null over open land.
+   *  feet: where a foot goes down, on a stair's treads rather than the ramp under them */
+  floorAt(x: number, z: number, y = Infinity, feet = false): { floor: Solid; top: number } | null {
     let best: { floor: Solid; top: number } | null = null;
     for (const f of this.floors.at(x, z)) {
+      if (feet ? f.ramp : f.tread) continue;
       const [lx, lz] = local(f, x, z);
       if (Math.abs(lx) > f.hx || Math.abs(lz) > f.hz) continue;
-      const top = f.slope ? f.y1 - f.slope * lz : f.y1;
+      const top = topOf(f, lz);
       if (top > y + STEP_UP) continue;
       if (!best || top > best.top) best = { floor: f, top };
     }
@@ -111,30 +141,31 @@ export class Collision implements Surface {
     }
     return false;
   }
-  /** Pushes someone standing at p, of radius r, out of the walls between their feet (above a step) and their head, and out of posts */
+  /** The underside of the lowest floor over someone at x, z whose feet are at y: what their head comes up against in a jump */
+  ceiling(x: number, z: number, y: number) {
+    let low = Infinity;
+    for (const f of this.floors.at(x, z)) {
+      if (f.tread) continue;
+      const [lx, lz] = local(f, x, z);
+      if (Math.abs(lx) > f.hx || Math.abs(lz) > f.hz) continue;
+      const under = topOf(f, lz) - (f.y1 - f.y0);
+      if (under > y + 1.0) low = Math.min(low, under);
+    }
+    return low;
+  }
+  /** Pushes someone standing at p, of radius r, out of the walls between their feet (above a step) and their head, out of floors too high
+   *  to step onto (the side of a terrace, of a stair seen from beside it), and out of posts */
   collide(p: Vec3, r: number) {
     // twice: where two walls meet, being pushed out of one can put it into the other
-    for (let pass = 0; pass < 2; pass++)
-      for (const o of this.walls.at(p[0], p[2])) {
-        if (o.y0 > p[1] + 1.7 || o.y1 < p[1] + 0.36) continue;
-        const [lx, lz] = local(o, p[0], p[2]),
-          qx = clamp(lx, -o.hx, o.hx),
-          qz = clamp(lz, -o.hz, o.hz),
-          dx = lx - qx,
-          dz = lz - qz,
-          d = Math.hypot(dx, dz);
-        if (d >= r) continue;
-        let nx = lx,
-          nz = lz;
-        if (d > 1e-5) {
-          nx = qx + (dx / d) * r;
-          nz = qz + (dz / d) * r;
-        } else if (o.hx - Math.abs(lx) < o.hz - Math.abs(lz))
-          nx = (lx < 0 ? -1 : 1) * (o.hx + r); // inside: out through the nearest side
-        else nz = (lz < 0 ? -1 : 1) * (o.hz + r);
-        p[0] = o.x + o.c * nx + o.s * nz;
-        p[2] = o.z - o.s * nx + o.c * nz;
+    for (let pass = 0; pass < 2; pass++) {
+      for (const o of this.walls.at(p[0], p[2])) if (o.y0 <= p[1] + 1.7 && o.y1 >= p[1] + 0.36) push(o, p, r);
+      for (const o of this.floors.at(p[0], p[2])) {
+        if (o.tread) continue;
+        const [, lz] = local(o, p[0], p[2]),
+          top = topOf(o, clamp(lz, -o.hz, o.hz));
+        if (top > p[1] + STEP_UP && top - (o.y1 - o.y0) < p[1] + 1.7) push(o, p, r);
       }
+    }
     for (const c of this.posts.around(p[0], p[2])) {
       const dx = p[0] - c[0],
         dz = p[2] - c[1],

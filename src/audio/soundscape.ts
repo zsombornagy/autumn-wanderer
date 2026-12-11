@@ -15,7 +15,7 @@ export const MIX = {
   rain: 0.2,
   roof: 0.45,
   water: 0.3,
-  rush: 0.5,
+  rush: 0.2,
   crickets: 0.03,
   birds: 0.05,
   steps: 0.7,
@@ -47,6 +47,9 @@ export class Soundscape {
   private voices = new Map<Character, number>();
   /** no one starts speaking before this time (s, as update's now) */
   private hush = 0;
+  /** when the last voice stops, and when each villager last greeted the wanderer */
+  private speaking = 0;
+  private greeted = new Map<Character, number>();
   private strike: Strike | null = null;
   private birdIn = 2;
   private dripIn = 1;
@@ -213,23 +216,36 @@ export class Soundscape {
       const company = [hero, ...g.people.walkers.map(q => q.body)].some(
         o => o !== p.body && Math.hypot(o.pos[0] - p.body.pos[0], o.pos[2] - p.body.pos[2]) < 4,
       );
+      const i = g.people.walkers.indexOf(p),
+        mouth = (): [number, number, number] => [p.body.pos[0], p.body.pos[1] + 1.5, p.body.pos[2]];
+      // coming up to someone: they say hello, once in a while each, whenever no one else is talking
+      const hd = Math.hypot(hero.pos[0] - p.body.pos[0], hero.pos[2] - p.body.pos[2]);
+      if (hd < 3.5 && now > this.speaking && now - (this.greeted.get(p.body) ?? -1e9) > 120 && p.body.pray < 0.5) {
+        const len = murmur(
+          c,
+          spot(mouth(), 3),
+          t + 0.3,
+          [105, 120, 140, 190, 215, 235][i % 6],
+          this.mix.voices,
+          i * 131 + Math.floor(now),
+          true,
+        );
+        this.greeted.set(p.body, now);
+        this.speaking = now + 0.3 + len;
+        this.hush = this.speaking + 4;
+        this.voices.set(p.body, Math.max(this.voices.get(p.body) ?? 0, 15));
+        continue;
+      }
       // now and then, never all the time: one voice at once in the whole valley, a few seconds of quiet after it
       let wait = (this.voices.get(p.body) ?? 5 + Math.random() * 15) - dt * (company ? 3 : 1);
       if (wait <= 0 && now < this.hush) wait = 1 + Math.random() * 3;
       else if (wait <= 0) {
         const praying = p.body.pray > 0.5,
-          i = g.people.walkers.indexOf(p),
           pitch = praying ? 95 : [105, 120, 140, 190, 215, 235][i % 6];
         if (company || praying || Math.random() < 0.1) {
-          wait =
-            murmur(
-              c,
-              spot([p.body.pos[0], p.body.pos[1] + 1.5, p.body.pos[2]], 3),
-              t,
-              pitch,
-              this.mix.voices * (praying ? 0.6 : 1),
-              i * 977 + Math.floor(now),
-            ) + (company ? 12 + Math.random() * 20 : 20 + Math.random() * 30);
+          const len = murmur(c, spot(mouth(), 3), t, pitch, this.mix.voices * (praying ? 0.6 : 1), i * 977 + Math.floor(now));
+          wait = len + (company ? 12 + Math.random() * 20 : 20 + Math.random() * 30);
+          this.speaking = now + len;
           this.hush = now + 5 + Math.random() * 10;
         } else wait = 10 + Math.random() * 15;
       }

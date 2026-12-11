@@ -12,6 +12,8 @@ export const GRAVITY = 17,
   LIFT_RUN = 4.4,
   CROUCH = 0.15,
   CROUCH_RUN = 0.04;
+/** From the feet to the top of the head (with the hat), m: how close a jump can come to a ceiling */
+export const HEAD = 1.75;
 /** Gliding on the cape: steady sink rate and forward speed, m/s, and how far the body tips forward, radians */
 export const SINK = 1.7,
   GLIDE = 7.5,

@@ -113,7 +113,7 @@ export function pose(c: Character, v: number, brace: number) {
     ground = 1 - air;
   const gnd = (p: Vec3, dz = 0) => {
       const q = add(pos, qrot(qH, [p[0], 0, p[2] + dz]));
-      return clamp(w.ground(q[0], q[2], pos[1]) - pos[1], -0.4, 0.4) * ground;
+      return clamp(w.ground(q[0], q[2], pos[1], true) - pos[1], -0.4, 0.4) * ground;
     },
     gL = gnd(fL.p),
     gR = gnd(fR.p);
@@ -298,8 +298,9 @@ export function pose(c: Character, v: number, brace: number) {
       };
     if (s < 0)
       reach(
-        add(P[3], qrot(qN, sub([-0.175, 1.545, 0.305], REST[3]))),
-        qmul(qN, fromTo(down, norm([0.12, 0.78, -0.3]))),
+        // the wrist below and just outside the brim, the fingers up over its edge rather than through it
+        add(P[3], qrot(qN, sub([-0.18, 1.51, 0.31], REST[3]))),
+        qmul(qN, fromTo(down, norm([0.12, 0.86, -0.22]))),
         qrot(qC, [-0.75, -0.75, 0.35]),
         c.hatHold * (1 - 0.75 * run) * (1 - glide) * (1 - curl),
       );

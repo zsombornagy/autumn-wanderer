@@ -13,6 +13,10 @@ export interface Box {
   h: Vec3;
   slope?: number;
   footing?: Footing;
+  /** a stair's tread: only for the feet (collision.ts) */
+  tread?: boolean;
+  /** the ramp under a stair's treads: for the body, not the feet */
+  ramp?: boolean;
   /** turned about its centre by this many quarter turns, so that a ramp can slope towards any side (walls and floors only) */
   q?: number;
 }
@@ -87,6 +91,8 @@ export function solidOf(at: Placement, b: Box): Solid {
     y1: at.y + b.c[1] + b.h[1],
     slope: b.slope,
     footing: b.footing,
+    tread: b.tread,
+    ramp: b.ramp,
   };
 }
 /** A point of the building's frame in the world */

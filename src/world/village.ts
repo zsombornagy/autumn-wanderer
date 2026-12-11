@@ -7,7 +7,7 @@ import { RNG, UP, add, clamp, lerp, mul, norm, quat, sstep, type Vec2, type Vec3
 import { EMISSIVE, MAT, METAL, MOSSY, Mesh, TRIPLANAR } from './mesh.js';
 import { heightAt } from './terrain.js';
 import type { Path } from './path.js';
-import { chochin, roof } from './buildings.js';
+import { chochin, roof, shide } from './buildings.js';
 import { box, parts, stone, type Box, type Parts, type Placement } from './parts.js';
 
 /** The kinds of building */
@@ -543,13 +543,7 @@ export function makeHokora(): Parts {
       { color: [0.85, 0.83, 0.78], mat: MAT.TILE },
     );
   m.box([0, 0.63, 0.33], [0.06, 0.03, 0.04], undefined, { color: [0.86, 0.4, 0.12], mat: MAT.CLOTH, bevel: 0.02 }); // an offering
-  for (const x of [-0.12, 0.12])
-    for (let z = 0; z < 3; z++)
-      m.box([x + (z % 2 ? 0.025 : -0.025), 1.03 - z * 0.07, 0.3], [0.025, 0.035, 0.003], undefined, {
-        color: [0.8, 0.78, 0.72],
-        mat: MAT.CLOTH,
-        bevel: 0.002,
-      });
+  for (const x of [-0.14, 0.1]) shide(m, [x, 1.08, 0.3], 0.26);
   return parts(m, { solids: [B([0, 0.7, 0], [0.6, 0.75, 0.5])] });
 }
 

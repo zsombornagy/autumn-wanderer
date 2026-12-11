@@ -155,7 +155,7 @@ PartOut leaf_part_vs() {
     vec4 h = hashCell(ivec2(iid, 3), 5u), h2 = hashCell(ivec2(iid, 9), 6u); float sp, sp1; vec3 c0 = leafPos(h, h2, u.camPos.w, sp); leafPos(h, h2, u.prevCamPos.w, sp1);
     vec2 dl = (u.leafOff.xy - u.leafOff.zw) * (1.6 + 1.8 * h.w); vec3 c1 = c0 - vec3(dl.x, -0.42 * (u.camPos.w - u.prevCamPos.w), dl.y);
     const vec2 q6[6] = vec2[6]( vec2(-1, -1), vec2(1, -1), vec2(1, 1), vec2(-1, -1), vec2(1, 1), vec2(-1, 1) ); vec2 q = q6[vid];
-    vec3 ax = normalize(h2.xyz * 2.0 - 1.0 + 1e-3); vec4 qt = vec4(ax * sin(sp * .5), cos(sp * .5)); float s = (0.042 + 0.026 * h2.w) * smoothstep(20.0, 11.0, distance(c0, u.camPos.xyz)); if (c0.y < heightBilinear(U_H, c0.xz) + 0.02) s = 0.0;  // far leaves would be single pixels hanging in the air: they shrink away
+    vec3 ax = normalize(h2.xyz * 2.0 - 1.0 + 1e-3); vec4 qt = vec4(ax * sin(sp * .5), cos(sp * .5)); float s = (0.042 + 0.026 * h2.w) * smoothstep(20.0, 11.0, distance(c0, u.camPos.xyz)); if (c0.y < heightBilinear(U_H, c0.xz) + 0.02 || (u.counts.w > 0u && shelter(c0).x > 0.0)) s = 0.0; // none underground, none indoors  // far leaves would be single pixels hanging in the air: they shrink away
     vec3 o3 = qrot(qt, vec3(q.x, 0.18 * q.x * q.x, q.y)) * s; PartOut o; o.n = qrot(qt, vec3(0, 1, 0)); o.uv = q; o.lay = 0.0; o.col = mix(vec3(.58, .05, .015), vec3(.74, .40, .045), step(.55, h.w)) * (.7 + .5 * h2.x);
     o.pos = u.viewProj * vec4(c0 + o3, 1); o.cur = u.viewProjNJ * vec4(c0 + o3, 1); o.prev = u.prevViewProjNJ * vec4(c1 + o3, 1); return o;
 }

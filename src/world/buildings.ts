@@ -192,17 +192,7 @@ export function makeTorii(fourLegged: boolean) {
     rad.push(0.07 + 0.11 * (1 - x * x));
   }
   m.tube(pts, rad, 10, { color: [1, 0.95, 0.8], mat: MAT.STRAW, uv: [0.2, 0.5] });
-  for (const x of [-0.62, -0.22, 0.22, 0.62]) {
-    let y = H - 2.95 - 0.85 * (1 - x * x);
-    for (let z = 0; z < 4; z++) {
-      m.box([x * (W - 0.45) + (z % 2 === 0 ? 0.07 : -0.07), y - 0.14, 0.24 + (z % 2) * 0.008], [0.11, 0.16, 0.006], undefined, {
-        color: [0.8, 0.78, 0.72],
-        mat: MAT.CLOTH | SKIN,
-        bevel: 0.002,
-      });
-      y -= 0.25;
-    }
-  }
+  for (const x of [-0.62, -0.22, 0.22, 0.62]) shide(m, [x * (W - 0.45) - 0.07, H - 2.85 - 0.85 * (1 - x * x), 0.3], 1.0);
   return m;
 }
 
@@ -729,21 +719,21 @@ const WALL = 0.22,
 /** The height of a storey's floor, and the half width inside its walls */
 const floorOf = (f: number) => (f === 0 ? FLOOR : STOREYS[f].y + 0.11),
   innerOf = (f: number) => (f === 0 ? IN : STOREYS[f].hw - 0.12 - WALL);
-/** The stair from storey g up to the next: up the right wall towards the back (from zS to zL, A to M), across a landing along the back
- *  (zL to zLb), and forward up the left wall (zL to zE, M to B). Its strips (x0 to x1, either side) keep inside the storey above, so that it
- *  arrives on that storey's floor; its slope is the same on both flights */
+/** The stair from storey g up to the next: one straight flight along a side wall (side -1 the left, 1 the right, turn about), rising
+ *  towards the back from zS to zE, from floor A to floor B: from x0 to x1, inside the walls of the storey above so that it arrives on its
+ *  floor. As steep as a ladder-like temple stair where the room is short; zH: where the floor above must be open, for the head */
 function stairOf(g: number) {
-  const up = innerOf(g + 1),
+  const side = g % 2 ? 1 : -1,
+    up = innerOf(g + 1),
     A = floorOf(g),
     B = floorOf(g + 1),
-    x0 = up - 1.05,
-    x1 = up - 0.05,
-    zL = -(up - 1.05),
-    zLb = -(up - 0.05),
-    zS = g === 0 ? 4.3 : innerOf(g) - 0.15,
-    zE = up - 1.2,
-    slope = (B - A) / (zS - zL + (zE - zL));
-  return { A, B, M: A + slope * (zS - zL), x0, x1, zS, zL, zLb, zE, slope };
+    W = 1.35,
+    zE = -(up - 0.9),
+    slope = Math.max(1.0, (B - A) / (innerOf(g) - 0.9 - zE)),
+    run = (B - A) / slope,
+    zS = zE + run,
+    xs = [side * (up - 0.05), side * (up - 0.05 - W)];
+  return { side, A, B, W, slope, run, zS, zE, zH: zS - (B - 0.2 - 2.0 - A) / slope, x0: Math.min(...xs), x1: Math.max(...xs) };
 }
 type Stair = ReturnType<typeof stairOf>;
 /** For the tests: the height of each storey's floor, the half width inside its walls, its outer wall line, and the stairs between them */
@@ -759,6 +749,8 @@ function holed(E: number, y: number, hole: [x0: number, x1: number, z0: number, 
     b => b.h[0] > 0.01 && b.h[2] > 0.01,
   );
 }
+/** The opening in the floor above a stair: over its upper part, where a head would otherwise meet the floor */
+const wellOf = (s: Stair): [number, number, number, number] => [s.x0, s.x1, s.zE, s.zH];
 /** Four walls round -hi..hi, WALL thick (its back and front run the full width, so no two faces meet in a plane), from y0 to y1; with a
  *  doorway in the front up to doorTop, or none */
 function wallsRound(hi: number, y0: number, y1: number, doorTop: number | null, w = WALL) {
@@ -779,62 +771,329 @@ function wallsRound(hi: number, y0: number, y1: number, doorTop: number | null, 
         ]),
   ];
 }
-/** A stair: open wooden treads on two stringers, the landing on posts; returns the ramps to walk on and the posts to bump into */
+/** A stair: wooden treads between two stringers, a handrail on posts either side, and a balustrade round the opening it comes up through.
+ *  To walk on: a ramp for the body and the treads for the feet (collision.ts), and the rails to keep to it */
 function stairs(m: Mesh, s: Stair) {
   const wood = { color: mul(darkWood, 1.5), mat: WOOD },
-    w = s.x1 - s.x0,
+    dark = { color: darkWood, mat: WOOD },
+    X: Vec3 = [1, 0, 0],
+    rise = s.B - s.A,
+    n = Math.round(rise / 0.2),
+    r = rise / n,
+    g = s.run / n,
     xc = (s.x0 + s.x1) / 2,
-    X: Vec3 = [1, 0, 0];
-  for (const [x, z0, z1, a, b] of [
-    [xc, s.zS, s.zL, s.A, s.M],
-    [-xc, s.zL, s.zE, s.M, s.B],
-  ]) {
-    const rise = b - a,
-      run = z1 - z0,
-      n = Math.max(1, Math.round(rise / 0.19)),
-      tilt = Math.atan2(rise, Math.abs(run)) * (run < 0 ? 1 : -1),
-      L = Math.hypot(run, rise);
-    for (let k = 0; k < n; k++)
-      m.box(
-        [x, a + (rise * (k + 0.5)) / n - 0.03, z0 + (run * (k + 0.5)) / n],
-        [w / 2 - 0.06, 0.03, Math.abs(run) / n / 2 + 0.02],
-        undefined,
-        wood,
-      );
-    for (const e of [-1, 1])
-      m.box([x + e * (w / 2 - 0.045), (a + b) / 2 - 0.12, (z0 + z1) / 2], [0.04, 0.13, L / 2 + 0.06], quat(tilt, X), {
-        ...wood,
-        color: darkWood,
-      });
+    tilt = Math.atan2(rise, s.run),
+    L = Math.hypot(s.run, rise),
+    at = (z: number) => s.A + (s.zS - z) * s.slope, // the line of the nosings
+    floors: Box[] = [{ ...box([xc, (s.A + s.B) / 2 - 0.1, (s.zS + s.zE) / 2], [s.W / 2, 0.1, s.run / 2], s.slope), ramp: true }],
+    solids: Box[] = [];
+  for (let k = 1; k <= n; k++) {
+    // each tread spans the nosing line, half a going before it and half after, so a foot on it is never far from the ramp
+    const z0 = s.zS - (k - 0.5) * g,
+      z1 = Math.max(s.zS - (k + 0.5) * g, s.zE),
+      y = s.A + k * r,
+      t = box([xc, y - 0.025, (z0 + z1) / 2], [s.W / 2 - 0.07, 0.025, (z0 - z1) / 2]);
+    m.box(t.c, t.h, undefined, wood);
+    floors.push({ ...t, tread: true });
   }
-  const posts = [-1, 1].map(e => box([e * (s.x1 - 0.06), (s.A + s.M) / 2 - 0.05, s.zLb + 0.06], [0.06, (s.M - s.A) / 2 - 0.05, 0.06]));
-  m.box([0, s.M - 0.05, (s.zL + s.zLb) / 2], [s.x1, 0.05, (s.zL - s.zLb) / 2], undefined, wood);
-  for (const p of posts) m.box(p.c, p.h, undefined, { ...wood, color: darkWood });
-  return {
-    floors: [
-      box([xc, (s.A + s.M) / 2 - 0.1, (s.zS + s.zL) / 2], [w / 2, 0.1, (s.zS - s.zL) / 2], s.slope),
-      box([0, s.M - 0.1, (s.zL + s.zLb) / 2], [s.x1, 0.1, (s.zL - s.zLb) / 2]),
-      box([-xc, (s.M + s.B) / 2 - 0.1, (s.zL + s.zE) / 2], [w / 2, 0.1, (s.zE - s.zL) / 2], -s.slope),
-    ],
-    posts,
-  };
+  for (const x of [s.x0, s.x1]) {
+    const e = x === s.x0 ? 1 : -1;
+    m.box([x + e * 0.045, (s.A + s.B) / 2 - 0.1, (s.zS + s.zE) / 2], [0.04, 0.14, L / 2], quat(tilt, X), dark); // stringer
+    m.box([x + e * 0.03, (s.A + s.B) / 2 + 0.9, (s.zS + s.zE) / 2], [0.025, 0.03, L / 2], quat(tilt, X), wood); // handrail
+    for (let z = s.zS - 0.15; z > s.zE + 0.1; z -= 1.0) m.box([x + e * 0.03, at(z) + 0.45, z], [0.02, 0.45, 0.02], undefined, dark);
+    // keeping to it: the rail, in pieces that each reach a little above the stair where they stand
+    for (let z = s.zS; z > s.zE + 1e-3; z -= 0.5) {
+      const z1 = Math.max(z - 0.5, s.zE);
+      solids.push(
+        box(
+          [x, (at(z) - 0.5 + Math.min(at(z1) + 0.9, s.B + 0.9)) / 2, (z + z1) / 2],
+          [0.03, (Math.min(at(z1) + 0.9, s.B + 0.9) - at(z) + 0.5) / 2, (z - z1) / 2],
+        ),
+      );
+    }
+  }
+  // round the opening above: along its open side and across its front
+  const inner = s.side > 0 ? s.x0 : s.x1,
+    bal = [
+      box([inner, s.B + 0.45, (s.zE + s.zH) / 2], [0.03, 0.45, (s.zH - s.zE) / 2]),
+      box([xc, s.B + 0.45, s.zH + 0.03], [s.W / 2, 0.45, 0.03]),
+    ];
+  solids.push(...bal);
+  m.box([inner, s.B + 0.88, (s.zE + s.zH) / 2], [0.03, 0.03, (s.zH - s.zE) / 2], undefined, wood);
+  m.box([xc, s.B + 0.88, s.zH + 0.03], [s.W / 2 + 0.03, 0.03, 0.03], undefined, wood);
+  for (const [x, z] of [
+    [inner, s.zH + 0.03],
+    [inner, (s.zE + s.zH) / 2],
+    [s.side > 0 ? s.x1 : s.x0, s.zH + 0.03],
+  ])
+    m.box([x, s.B + 0.43, z], [0.03, 0.43, 0.03], undefined, dark);
+  return { floors, solids };
 }
 /** The hall's ceiling, open over its stair where the stair rises within a head's height of it */
 function hallCeiling(m: Mesh) {
   const s = stairOf(0),
-    zc = s.zS - (CEIL - 2.0 - s.A) / s.slope,
-    pieces = [
-      slabOf(-IN, -s.x1, -IN, IN, CEIL),
-      slabOf(s.x1, IN, -IN, IN, CEIL),
-      slabOf(-s.x0, s.x0, s.zL, IN, CEIL),
-      slabOf(-s.x1, -s.x0, s.zE, IN, CEIL),
-      slabOf(s.x0, s.x1, zc, IN, CEIL),
-      slabOf(-s.x1, s.x1, -IN, s.zLb, CEIL),
-    ];
+    pieces = holed(IN, CEIL, [s.x0, s.x1, s.zE, s.zS - (CEIL - 2.0 - s.A) / s.slope]);
   for (const b of pieces) m.box(b.c, b.h, undefined, { color: mul(darkWood, 1.3), mat: WOOD });
-  for (let k = -3; k <= 3; k++)
-    m.box([k * 1.0, CEIL - 0.16, (s.zL + IN) / 2], [0.07, 0.07, (IN - s.zL) / 2], undefined, { color: vermilion, mat: WOOD }); // beams
+  for (let k = -2; k <= 2; k++) m.box([k * 1.0, CEIL - 0.16, 0], [0.07, 0.07, IN], undefined, { color: vermilion, mat: WOOD }); // beams
   return pieces;
+}
+/** What each upper storey is for, set out along its side wall (side a), between z0 and z1, in the 1.45 m beside the stairwell:
+ *  1 a sutra library, 2 a meditation room, 3 a small shrine, 4 the bell. Draws into m; returns what to bump into */
+function furnish(m: Mesh, f: number, a: number, hi: number, FL: number, z0: number, z1: number): Box[] {
+  const X = (u: number) => a * (hi - u), // u: how far in from the wall
+    zc = (z0 + z1) / 2,
+    lacquer = { color: [0.05, 0.03, 0.025] as Vec3, mat: WOOD, bevel: 0.01 },
+    teak = { color: [0.2, 0.11, 0.06] as Vec3, mat: WOOD, bevel: 0.01 },
+    paper = { color: [0.86, 0.8, 0.66] as Vec3, mat: MAT.CLOTH },
+    gilt = { color: gold, mat: WOOD | METAL },
+    bronze = { color: [0.22, 0.15, 0.08] as Vec3, mat: METAL },
+    cushion = (u: number, z: number, color: Vec3) =>
+      m.box([X(u), FL + 0.045, z], [0.27, 0.045, 0.27], undefined, { color, mat: MAT.CLOTH, bevel: 0.035 }),
+    flame = (x: number, y: number, z: number) => {
+      m.lathe(
+        [x, y, z],
+        [
+          [0.022, 0],
+          [0.022, 0.12],
+          [0, 0.125],
+        ],
+        8,
+        { color: [0.95, 0.9, 0.8], mat: WOOD },
+      );
+      m.lathe(
+        [x, y + 0.13, z],
+        [
+          [0, 0],
+          [0.012, 0.015],
+          [0.008, 0.045],
+          [0, 0.065],
+        ],
+        8,
+        { color: [1.0, 0.62, 0.22], mat: WOOD | EMISSIVE },
+      );
+    };
+  if (f === 1) {
+    // sutras: a tall chest of drawers against the wall, scrolls on top, and a low reading desk with one unrolled
+    const chest = box([X(0.25), FL + 0.8, zc], [0.25, 0.8, 1.0]);
+    m.box(chest.c, chest.h, undefined, teak);
+    for (let r = 0; r < 4; r++)
+      for (let c = 0; c < 5; c++) {
+        const y = FL + 0.22 + r * 0.38,
+          z = zc - 0.8 + c * 0.4;
+        m.box([X(0.505), y, z], [0.008, 0.16, 0.18], undefined, { ...teak, color: [0.3, 0.17, 0.09] });
+        m.box([X(0.515), y, z], [0.008, 0.015, 0.03], undefined, gilt);
+      }
+    for (const dz of [-0.5, -0.2, 0.15, 0.6])
+      m.tube(
+        [
+          [X(0.06), FL + 1.645, zc + dz],
+          [X(0.44), FL + 1.645, zc + dz],
+        ],
+        [0.04, 0.04],
+        8,
+        paper,
+      );
+    m.box([X(0.95), FL + 0.29, zc], [0.22, 0.02, 0.45], undefined, teak);
+    for (const [du, dz] of [
+      [-0.18, -0.4],
+      [0.18, -0.4],
+      [-0.18, 0.4],
+      [0.18, 0.4],
+    ])
+      m.box([X(0.95 + du), FL + 0.135, zc + dz], [0.025, 0.135, 0.025], undefined, teak);
+    m.box([X(0.95), FL + 0.313, zc], [0.15, 0.003, 0.3], undefined, paper);
+    for (const dz of [-0.3, 0.3])
+      m.tube(
+        [
+          [X(0.8), FL + 0.33, zc + dz],
+          [X(1.1), FL + 0.33, zc + dz],
+        ],
+        [0.022, 0.022],
+        8,
+        { color: [0.3, 0.1, 0.06], mat: WOOD },
+      );
+    cushion(1.35, zc, [0.36, 0.06, 0.05]);
+    return [chest];
+  }
+  if (f === 2) {
+    // meditation: cushions in a row facing the wall, a scroll hung on it, incense burning on a low table below
+    for (const dz of [-0.8, 0, 0.8]) {
+      cushion(1.05, zc + dz, [0.07, 0.09, 0.2]);
+      m.lathe(
+        [X(1.05), FL + 0.09, zc + dz],
+        [
+          [0.17, 0],
+          [0.19, 0.05],
+          [0.15, 0.11],
+          [0, 0.13],
+        ],
+        14,
+        { color: [0.03, 0.03, 0.035], mat: MAT.CLOTH },
+      );
+    }
+    const table = box([X(0.28), FL + 0.3, zc], [0.2, 0.3, 0.5]);
+    m.box(table.c, table.h, undefined, lacquer);
+    m.lathe(
+      [X(0.28), FL + 0.6, zc],
+      [
+        [0.05, 0],
+        [0.1, 0.02],
+        [0.11, 0.08],
+        [0.09, 0.12],
+        [0.1, 0.13],
+        [0, 0.11],
+      ],
+      14,
+      bronze,
+    );
+    for (const dz of [-0.02, 0.03]) {
+      m.tube(
+        [
+          [X(0.28), FL + 0.68, zc + dz],
+          [X(0.28 + dz), FL + 0.9, zc + dz],
+        ],
+        [0.003, 0.003],
+        4,
+        { color: [0.4, 0.2, 0.1], mat: WOOD },
+      );
+      m.box([X(0.28 + dz), FL + 0.905, zc + dz], [0.004, 0.006, 0.004], undefined, { color: [1, 0.4, 0.1], mat: WOOD | EMISSIVE });
+    }
+    m.box([X(0.012), FL + 1.55, zc], [0.006, 0.62, 0.29], undefined, { color: [0.12, 0.15, 0.17], mat: MAT.CLOTH });
+    m.box([X(0.02), FL + 1.58, zc], [0.004, 0.46, 0.21], undefined, paper);
+    for (let k = 0; k < 4; k++)
+      m.box([X(0.024), FL + 1.86 - k * 0.16, zc], [0.003, 0.05, 0.035 + 0.015 * (k % 2)], undefined, {
+        color: [0.04, 0.04, 0.045],
+        mat: MAT.CLOTH,
+      });
+    m.tube(
+      [
+        [X(0.03), FL + 0.92, zc - 0.33],
+        [X(0.03), FL + 0.92, zc + 0.33],
+      ],
+      [0.018, 0.018],
+      8,
+      lacquer,
+    );
+    return [table];
+  }
+  if (f === 3) {
+    // a household shrine: a black lacquer cabinet, open, a small gilt Buddha inside between candles, two cushions before it
+    const stand = box([X(0.35), FL + 0.72, zc], [0.3, 0.72, 0.55]);
+    m.box([X(0.35), FL + 0.25, zc], [0.3, 0.25, 0.55], undefined, lacquer);
+    m.box([X(0.35), FL + 0.505, zc], [0.31, 0.012, 0.56], undefined, gilt);
+    m.box([X(0.08), FL + 0.97, zc], [0.03, 0.455, 0.49], undefined, lacquer); // back
+    for (const s of [-1, 1]) {
+      m.box([X(0.35), FL + 0.97, zc + s * 0.47], [0.27, 0.46, 0.03], undefined, lacquer);
+      m.box([X(0.75), FL + 0.97, zc + s * 0.62], [0.2, 0.44, 0.015], quat(s * a * 0.5, UP), { ...lacquer, color: [0.3, 0.06, 0.03] }); // doors, open
+    }
+    m.box([X(0.35), FL + 1.45, zc], [0.33, 0.03, 0.56], undefined, lacquer);
+    m.box([X(0.35), FL + 1.415, zc], [0.31, 0.008, 0.43], undefined, gilt);
+    const b: Vec3 = [X(0.3), FL + 0.52, zc];
+    m.lathe(
+      b,
+      [
+        [0.16, 0],
+        [0.18, 0.05],
+        [0.12, 0.08],
+      ],
+      14,
+      gilt,
+    );
+    m.lathe(
+      add(b, [0, 0.08, 0]),
+      [
+        [0.14, 0],
+        [0.12, 0.08],
+        [0.11, 0.18],
+        [0.07, 0.27],
+        [0, 0.29],
+      ],
+      14,
+      gilt,
+    );
+    m.lathe(
+      add(b, [0, 0.34, 0]),
+      [
+        [0, 0],
+        [0.055, 0.01],
+        [0.06, 0.06],
+        [0.045, 0.11],
+        [0, 0.15],
+      ],
+      12,
+      gilt,
+    );
+    for (let k = 0; k < 14; k++) {
+      const t = (k / 13 - 0.5) * Math.PI * 1.5;
+      m.box(add(b, [a * 0.13, 0.42 + Math.cos(t) * 0.2, Math.sin(t) * 0.2]), [0.006, 0.03, 0.008], quat(-t, [1, 0, 0]), gilt);
+    }
+    for (const s of [-1, 1]) flame(X(0.55), FL + 0.5, zc + s * 0.38);
+    m.lathe(
+      [X(0.55), FL + 0.5, zc],
+      [
+        [0.06, 0],
+        [0.09, 0.05],
+        [0, 0.06],
+      ],
+      12,
+      bronze,
+    );
+    for (const dz of [-0.35, 0.35]) cushion(1.15, zc + dz, [0.36, 0.06, 0.05]);
+    return [stand];
+  }
+  // the bell: bronze, hung from a frame, and the wooden mallet that strikes it
+  const posts = [-0.7, 0.7].map(dz => box([X(0.7), FL + 1.05, zc + dz], [0.06, 1.05, 0.06])),
+    bell: Vec3 = [X(0.7), FL + 1.05, zc];
+  for (const p of posts) m.box(p.c, p.h, undefined, teak);
+  m.box([X(0.7), FL + 2.05, zc], [0.08, 0.08, 0.9], undefined, teak);
+  m.lathe(
+    bell,
+    [
+      [0.33, 0],
+      [0.34, 0.04],
+      [0.3, 0.12],
+      [0.26, 0.4],
+      [0.25, 0.62],
+      [0.2, 0.76],
+      [0.08, 0.81],
+      [0, 0.82],
+    ],
+    20,
+    bronze,
+  );
+  for (let k = 0; k < 3; k++)
+    m.lathe(
+      add(bell, [0, 0.2 + k * 0.2, 0]),
+      [
+        [0.27 - k * 0.012, 0],
+        [0.275 - k * 0.012, 0.015],
+        [0.265 - k * 0.012, 0.03],
+      ],
+      20,
+      bronze,
+    );
+  m.tube([add(bell, [0, 0.8, 0]), add(bell, [0, 0.93, 0])], [0.03, 0.03], 6, bronze);
+  m.tube(
+    [
+      [X(0.12), FL, zc + 0.95],
+      [X(0.2), FL + 0.85, zc + 0.85],
+    ],
+    [0.022, 0.022],
+    6,
+    teak,
+  );
+  m.lathe(
+    [X(0.2), FL + 0.82, zc + 0.85],
+    [
+      [0, 0],
+      [0.07, 0.01],
+      [0.07, 0.2],
+      [0, 0.21],
+    ],
+    10,
+    teak,
+  );
+  return [...posts, box(add(bell, [0, 0.45, 0]), [0.34, 0.45, 0.34])];
 }
 /** The four storeys above the hall, and the hall's stair up to the first: walls with a door onto the balcony, floors open over the stair
  *  from below, the heart pillar running up through them, a lantern in each; walkable balconies behind railings that a jump clears, and roofs
@@ -846,16 +1105,17 @@ function pagodaStoreys(m: Mesh) {
     floors: Box[] = [],
     rooms: Box[] = [],
     lights: number[] = [];
-  // above the hall's ceiling, up to the first storey's floor
+  // above the hall's ceiling, up to the first storey's floor: the stair goes up through it
   for (const b of wallsRound(IN, CEIL, STOREYS[1].y - 0.07, null, OUT - IN)) {
     m.box(b.c, b.h, undefined, wall);
     solids.push(b);
   }
+  rooms.push(box([0, (CEIL + floorOf(1)) / 2, 0], [IN, (floorOf(1) - CEIL) / 2, IN]));
   for (let f = 0; f < 5; f++) {
     if (f < 4) {
       const st = stairs(m, stairOf(f));
       floors.push(...st.floors);
-      solids.push(...st.posts);
+      solids.push(...st.solids);
     }
     if (f === 0) continue;
     const { y, hw } = STOREYS[f],
@@ -864,10 +1124,9 @@ function pagodaStoreys(m: Mesh) {
       top = f < 4 ? STOREYS[f + 1].y - 0.07 : y + 3.0,
       below = stairOf(f - 1),
       // the floor reaches just inside the outer wall line (the balcony boards begin there), open over the stair coming up from below
-      slab = holed(hw - 0.13, FL, [-below.x1, -below.x0, below.zL, below.zE], 0.2);
+      slab = holed(hw - 0.13, FL, wellOf(below), 0.2);
     for (const b of slab) m.box(b.c, b.h, undefined, boards);
-    floors.push(...slab);
-    solids.push(...slab);
+    floors.push(...slab); // not walls as well: a floor too high to step onto is in the way already (collision.ts), and a wall would stop the step up off the stair
     for (const b of wallsRound(hi, y, top, FL + DOOR_H)) {
       m.box(b.c, b.h, undefined, wall);
       solids.push(b);
@@ -888,13 +1147,17 @@ function pagodaStoreys(m: Mesh) {
       { color: vermilion, mat: WOOD, uv: [0.8, 0.4] },
     );
     solids.push(box([0, (FL + top) / 2, 0], [0.28, (top - FL) / 2, 0.28]));
-    // a paper lantern beside the pillar, out of the way of the stairs and the door
-    chochin(m, 1.3, -0.6, y + 3.0, FL + 2.05, 0.16);
-    lights.push(1.3, FL + 2.2, -0.6, 7.5, 1.0 * 3, 0.7 * 3, 0.38 * 3);
+    // what the room is for, beside the stair coming up; a paper lantern over it
+    const a = below.side,
+      lz = (below.zH + hi) / 2 + 0.1;
+    solids.push(...furnish(m, f, a, hi, FL, below.zH + 0.3, hi - 0.1));
+    chochin(m, a * (hi - 1.0), lz, y + 3.0, FL + 2.1, 0.16);
+    lights.push(a * (hi - 1.0), FL + 2.25, lz, 7.5, 1.0 * 3, 0.7 * 3, 0.38 * 3);
     rooms.push(box([0, FL + 1.45, 0], [hi, 1.45, hi]));
     // the balcony: boards from the wall out to the railing; the railing stops a walk but not a jump
     const bw = hw + 0.95;
-    floors.push(...allSides(box([0, FL - 0.09, (hw - 0.12 + bw + 0.05) / 2], [bw + 0.05, 0.09, (bw + 0.05 - (hw - 0.12)) / 2])));
+    // (from under the wall, so there is no gap between the boards and the floor inside)
+    floors.push(...allSides(box([0, FL - 0.09, (hw - 0.3 + bw + 0.05) / 2], [bw + 0.05, 0.09, (bw + 0.05 - (hw - 0.3)) / 2])));
     solids.push(...allSides(box([0, FL + 0.21, bw - 0.06], [bw + 0.18, 0.21, 0.07])));
   }
   // the roofs: walls for the camera round the outside of the storey, and their tiles to land on, in two straight pieces a side
@@ -922,6 +1185,37 @@ function pagodaStoreys(m: Mesh) {
     }
   }
   return { solids, floors, rooms, lights };
+}
+
+/** A shide: a strip of white paper cut and folded into a zigzag, hung from a sacred rope. top: where it hangs from, facing +z; s: its
+ *  length, m. One strip, both sides, so it reads as folded paper and not as a few loose squares */
+export function shide(m: Mesh, top: Vec3, s: number) {
+  const w = 0.13 * s,
+    a = 0.17 * s,
+    b = 0.09 * s,
+    d = 0.1 * s,
+    line: [number, number][] = [
+      [0, 0],
+      [0, a],
+      [d, a + b],
+      [d, 2 * a + b],
+      [0, 2 * a + 2 * b],
+      [0, 3 * a + 2 * b],
+      [d, 3 * a + 3 * b],
+      [d, 4 * a + 3 * b],
+    ],
+    paper = rgba([0.86, 0.85, 0.8]);
+  for (const side of [1, -1]) {
+    const base = m.count;
+    for (const [x, y] of line)
+      for (const e of [-1, 1])
+        m.add([top[0] + x + (e * w) / 2, top[1] - y, top[2] + side * 0.002], [0, 0.2, side], [e * 0.5 + 0.5, y / s], paper, MAT.CLOTH);
+    for (let k = 0; k + 1 < line.length; k++) {
+      const i = base + k * 2;
+      if (side > 0) m.quad(i, i + 2, i + 3, i + 1);
+      else m.quad(i, i + 1, i + 3, i + 2);
+    }
+  }
 }
 
 /** Hexagonal stone lantern with a glowing paper window */

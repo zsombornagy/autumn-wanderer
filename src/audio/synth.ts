@@ -1,6 +1,6 @@
 // Sounds made from nothing: noise and oscillators through filters, shaped by envelopes. No recordings. Each recipe plays into `out` at
 // time t (seconds on the context's clock) and cleans up after itself; the soundscape decides what plays, when and where
-import { RNG } from '../math.js';
+import { RNG, sstep } from '../math.js';
 import type { Footing } from '../world/parts.js';
 
 export type Ctx = BaseAudioContext;
@@ -127,19 +127,18 @@ export function step(ctx: Ctx, out: AudioNode, noise: Noise, t: number, on: Foot
         chain(burst(ctx, noise.white, u, 0.03), filter(ctx, 'bandpass', 3500 + r() * 3000, 2), g, out);
       }
       break;
-    case 'wood': {
-      // a hollow knock: boards over air
-      hit(noise.white, 'bandpass', 900, 1.2, 0.35, 0.002, 0.03);
-      const o = ctx.createOscillator(),
-        g = gain(ctx);
-      o.frequency.setValueAtTime(140 + r() * 40, t);
-      o.frequency.exponentialRampToValueAtTime(90, t + 0.12);
-      envelope(g, t, 0.55 * v, 0.003, 0.05);
-      chain(o, g, out);
-      o.start(t);
-      o.stop(t + 0.4);
+    case 'wood':
+      // a soft-soled foot on old boards: a dull thump and the scuff of the sole, no ringing note; now and then a board gives a little
+      hit(noise.brown, 'lowpass', 320, 0.5, 0.5, 0.006, 0.035);
+      hit(noise.pink, 'bandpass', 700, 0.5, 0.12, 0.004, 0.025);
+      hit(noise.white, 'highpass', 3500, 0.5, 0.025, 0.01, 0.04);
+      if (r() < 0.12) {
+        const g = gain(ctx),
+          u = t + 0.04 + r() * 0.06;
+        envelope(g, u, 0.04 * v, 0.03, 0.06);
+        chain(burst(ctx, noise.pink, u, 0.2, 0.5), filter(ctx, 'bandpass', 500 + r() * 400, 6), g, out);
+      }
       break;
-    }
     case 'stone':
       hit(noise.white, 'highpass', 2500, 0.7, 0.45, 0.001, 0.02);
       hit(noise.brown, 'lowpass', 300, 0.7, 0.4, 0.002, 0.03);
@@ -235,31 +234,63 @@ export function drip(ctx: Ctx, out: AudioNode, t: number, loud: number) {
   o.stop(t + 0.1);
 }
 
-/** Thunder: a crack if it is close, then a long rumble that rolls in waves, darker the further it is. distance in m */
+/** Thunder from a strike distance metres away. Close, it tears: a rattle of cracks as the sound of the nearest part of the channel
+ *  arrives, a deep boom, then a long roll; far away only the roll is left, low and slow to swell. The roll is several peaks, from the
+ *  parts of the channel at different distances, with a quick irregular flutter on top, as real rumbles have */
 export function thunder(ctx: Ctx, out: AudioNode, noise: Noise, t: number, distance: number, loud: number) {
   const near = 1 / (1 + distance / 900),
-    len = 2.5 + 3 * (1 - near) + Math.random() * 1.5,
-    r = new RNG(Math.floor(t * 1000));
-  {
-    // the crack that ties the sound to its flash: sharp when close, a dull clap far away
+    r = new RNG(Math.floor(t * 1000) + 7),
+    len = 5 + 5 * (1 - near) + r.f() * 3,
+    sr = ctx.sampleRate;
+  if (near > 0.3) {
+    // the tear: a burst of clicks, fast then slower, through a bright filter
+    const n = Math.floor(sr * 1.2),
+      buf = ctx.createBuffer(1, n, sr),
+      d = buf.getChannelData(0),
+      span = 0.2 + 0.5 * r.f();
+    for (let u = 0; u < span; u += 0.002 + 0.018 * r.f() * (1 + (3 * u) / span)) {
+      const at = Math.floor(u * sr),
+        a = (0.3 + 0.7 * r.f()) * (1 - (0.6 * u) / span),
+        w = Math.floor(sr * (0.0008 + 0.004 * r.f()));
+      for (let i = 0; i < w * 4 && at + i < n; i++) d[at + i] += a * (r.f() * 2 - 1) * Math.exp(-i / w);
+    }
+    const s = ctx.createBufferSource(),
+      g = gain(ctx, (0.25 + 0.5 * near) * loud * sstep(0.3, 0.7, near));
+    s.buffer = buf;
+    chain(s, filter(ctx, 'highpass', 300), filter(ctx, 'lowpass', 2500 + 5000 * near), g, out);
+    s.start(t);
+  }
+  if (near > 0.2) {
+    // the boom under it
     const g = gain(ctx);
-    envelope(g, t, (0.35 + 0.6 * near) * loud, 0.005, 0.12 + 0.2 * (1 - near));
-    chain(burst(ctx, noise.white, t, 0.6), filter(ctx, 'lowpass', 2500 + 4000 * near), g, out);
+    envelope(g, t + 0.05, 1.1 * loud * sstep(0.2, 0.6, near), 0.03, 0.5);
+    chain(burst(ctx, noise.brown, t, 3, 0.35), filter(ctx, 'lowpass', 70), g, out);
   }
+  // the roll: an envelope of overlapping swells, times a flutter
+  const N = 512,
+    curve = new Float32Array(N),
+    swells: [number, number, number, number][] = [[0.05 + 0.8 * (1 - near), 1, 0.08 + 0.5 * (1 - near), 0.8 + r.f()]];
+  for (let k = 0, m = 2 + Math.floor(r.f() * 4); k < m; k++)
+    swells.push([len * (0.12 + 0.55 * r.f()), 0.35 + 0.6 * r.f(), 0.15 + 0.4 * r.f(), 0.6 + 1.4 * r.f()]);
+  const knots = Array.from({ length: Math.ceil(len * 9) + 3 }, () => r.f());
+  for (let i = 0; i < N; i++) {
+    const x = (i / (N - 1)) * len;
+    let v = 0;
+    for (const [at, a, rise, fall] of swells) if (x > at) v += a * (1 - Math.exp(-(x - at) / rise)) * Math.exp(-(x - at) / fall);
+    const f = x * 9,
+      j = Math.floor(f),
+      w = (1 - Math.cos((f - j) * Math.PI)) / 2,
+      flutter = 0.55 + 0.9 * (knots[j] * (1 - w) + knots[j + 1] * w);
+    curve[i] = v * flutter * loud * 0.8 * Math.min(1, (len - x) / 0.5);
+  }
+  curve[0] = 0;
   const g = gain(ctx),
-    lp = filter(ctx, 'lowpass', 180 + 500 * near, 0.5),
-    src = burst(ctx, noise.brown, t, len, 0.5);
-  g.gain.setValueAtTime(0, t);
-  let u = t;
-  while (u < t + len) {
-    const peak = loud * (0.4 + 0.6 * r.f()) * Math.exp(-(u - t) / (len * 0.45));
-    g.gain.linearRampToValueAtTime(peak, u + 0.15 + r.f() * 0.3);
-    u += 0.4 + r.f() * 0.8;
-    g.gain.linearRampToValueAtTime(peak * 0.3, u);
-  }
-  g.gain.linearRampToValueAtTime(0, u + 0.5);
-  lp.frequency.setTargetAtTime(120, t + 0.4, len / 3);
-  chain(src, lp, g, out);
+    lp = filter(ctx, 'lowpass', 140 + 450 * near, 0.6),
+    growl = gain(ctx, 0.35 * near);
+  g.gain.setValueCurveAtTime(curve, t, len);
+  lp.frequency.setTargetAtTime(90 + 120 * near, t + 0.5, len / 3);
+  chain(burst(ctx, noise.brown, t, len, 0.5), lp, g, out);
+  chain(burst(ctx, noise.pink, t, len, 0.6), filter(ctx, 'bandpass', 220 + 200 * near, 0.9), growl, g);
 }
 
 // Vowel formants (Hz) of a voice: a, e, i, o, u. Murmur filtered and quiet enough that no words are heard
@@ -270,10 +301,11 @@ const VOWELS = [
   [570, 840, 2410],
   [440, 1020, 2240],
 ];
-/** A villager saying something: syllables on a falling pitch, through three formant filters. pitch: Hz of the voice */
-export function murmur(ctx: Ctx, out: AudioNode, t: number, pitch: number, loud: number, seed: number) {
+/** A villager saying something: syllables on a falling pitch, through three formant filters. pitch: Hz of the voice. greet: a greeting,
+ *  four or five quick syllables that rise and then fall, as a friendly hello does */
+export function murmur(ctx: Ctx, out: AudioNode, t: number, pitch: number, loud: number, seed: number, greet = false) {
   const r = new RNG(seed),
-    syllables = 2 + Math.floor(r.f() * 4),
+    syllables = greet ? 4 + Math.floor(r.f() * 2) : 2 + Math.floor(r.f() * 4),
     src = ctx.createOscillator(),
     g = gain(ctx),
     vib = ctx.createOscillator(),
@@ -295,15 +327,15 @@ export function murmur(ctx: Ctx, out: AudioNode, t: number, pitch: number, loud:
   src.frequency.setValueAtTime(pitch * (1.05 + 0.15 * r.f()), t);
   g.gain.setValueAtTime(0, t);
   for (let k = 0; k < syllables; k++) {
-    const len = 0.11 + r.f() * 0.14,
+    const len = greet ? 0.09 + r.f() * 0.06 + (k === syllables - 1 ? 0.12 : 0) : 0.11 + r.f() * 0.14,
       v = VOWELS[Math.floor(r.f() * 5)],
-      fall = 1 - (0.25 * k) / syllables,
-      q = k === syllables - 1 && r.f() < 0.4 ? 1.25 : 1; // a question rises at the end
+      fall = greet ? 1.12 + 0.12 * Math.sin((k / (syllables - 1)) * Math.PI) - (0.2 * k) / syllables : 1 - (0.25 * k) / syllables,
+      q = !greet && k === syllables - 1 && r.f() < 0.4 ? 1.25 : 1; // a question rises at the end
     bands.forEach((b, i) => b.frequency.linearRampToValueAtTime(v[i], u + len * 0.4));
     src.frequency.linearRampToValueAtTime(pitch * fall * q * (0.95 + 0.1 * r.f()), u + len);
     g.gain.linearRampToValueAtTime(0.5 + 0.5 * r.f(), u + len * 0.3);
     g.gain.linearRampToValueAtTime(0.05, u + len); // consonant dips between syllables
-    u += len + (r.f() < 0.15 ? 0.12 : 0.02);
+    u += len + (!greet && r.f() < 0.15 ? 0.12 : 0.02);
   }
   g.gain.linearRampToValueAtTime(0, u + 0.05);
   for (const x of [src, vib]) {
