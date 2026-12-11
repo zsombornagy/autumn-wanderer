@@ -121,7 +121,8 @@ export class Collision implements Surface {
     );
   }
 
-  /** Is a sphere of radius m at p inside a rock, a trunk (unless trunks is false), a lantern or a wall? */
+  /** Is a sphere of radius m at p inside a rock, a trunk (unless trunks is false, which leaves out thin columns and posts too), a lantern
+   *  or a wall? */
   blocked(p: Nums, m: number, trunks = true) {
     for (const o of this.obstacles.at(p[0], p[2])) {
       const dx = p[0] - o[0],
@@ -132,9 +133,20 @@ export class Collision implements Surface {
       } else if ((trunks || o[3] < -2) && p[1] < o[1] + m && dx * dx + dz * dz < (m - o[3]) ** 2) return true;
     }
     for (const o of this.walls.at(p[0], p[2])) {
+      if (!trunks && o.hx < 0.35 && o.hz < 0.35) continue;
       const dy = Math.max(o.y0 - p[1], 0, p[1] - o.y1);
       if (dy >= m) continue;
       const [lx, lz] = local(o, p[0], p[2]),
+        dx = Math.max(Math.abs(lx) - o.hx, 0),
+        dz = Math.max(Math.abs(lz) - o.hz, 0);
+      if (dx * dx + dy * dy + dz * dz < m * m) return true;
+    }
+    // and floors, from below or the side: the camera under a storey's floor stays under it
+    for (const o of this.floors.at(p[0], p[2])) {
+      if (o.tread) continue;
+      const [lx, lz] = local(o, p[0], p[2]),
+        top = topOf(o, clamp(lz, -o.hz, o.hz)),
+        dy = Math.max(top - (o.y1 - o.y0) - p[1], 0, p[1] - top),
         dx = Math.max(Math.abs(lx) - o.hx, 0),
         dz = Math.max(Math.abs(lz) - o.hz, 0);
       if (dx * dx + dy * dy + dz * dz < m * m) return true;

@@ -35,6 +35,7 @@ export class Character {
   /** set from outside: is it indoors, out of the wind? */
   indoors = false;
   #out = 1;
+  #lastGy = 0;
   bow = 0;
   side = 0;
   planted = [false, false];
@@ -135,6 +136,15 @@ export class Character {
     const real = dt > 0 ? Math.hypot(np[0] - old[0], np[2] - old[2]) / dt : 0;
     const lookAhead = mad(np, [Math.sin(this.heading), 0, Math.cos(this.heading)], this.speed * 0.8); // where it will be in a moment: room to glide is ahead, not below
     this.#jumpStep(dt, gy, w.ground(lookAhead[0], lookAhead[2], old[1]), w.ceiling?.(np[0], np[2], old[1]) ?? Infinity);
+    const edge = this.#lastGy - gy > 0.3; // the ground fell away at once, not down a slope
+    this.#lastGy = gy;
+    if (!this.flying && edge && gy < this.slopeY - 0.5 && !this.fresh) {
+      // off an edge (a balcony, a roof, a ledge): fall, rather than sink to the ground below in a moment, and a glide can open on the way
+      this.flying = true;
+      this.vy = 0;
+      this.leap = 0;
+      this.lead = this.planted[0] ? -1 : 1;
+    }
     if (!this.flying) this.slopeY += (gy - this.slopeY) * damp(14, dt);
     this.pos = [np[0], this.slopeY, np[2]];
     const dh = wrapAngle(this.heading - this.lastHeading);

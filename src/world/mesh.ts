@@ -21,7 +21,9 @@ export const TRIPLANAR = 0x100,
   EMISSIVE = 0x400,
   METAL = 0x800,
   SKIN = 0x1000,
-  LATTICE = 0x2000;
+  LATTICE = 0x2000,
+  /** sways in the wind, more the lower it hangs: uv.y is how far below where it hangs from, m (meshes.glsl) */
+  FLUTTER = 0x4000;
 
 /** 40-byte vertices (48 when skinned), as the shaders read them */
 export interface MeshData {

@@ -18,7 +18,7 @@ import {
   type Vec2,
   type Vec3,
 } from '../math.js';
-import { EMISSIVE, LATTICE, MAT, METAL, MOSSY, Mesh, SKIN, TRIPLANAR, rgba } from './mesh.js';
+import { EMISSIVE, FLUTTER, LATTICE, MAT, METAL, MOSSY, Mesh, SKIN, TRIPLANAR, rgba } from './mesh.js';
 import { allSides, box, parts, stone, turnedSides, type Box, type Parts } from './parts.js';
 
 const vermilion: Vec3 = [0.62, 0.085, 0.028],
@@ -520,10 +520,10 @@ function pagodaHall(m: Mesh) {
   ];
   let ceiling: Box[] = [];
   const altar = box([0, FLOOR + 0.35, 0], [1.6, 0.35, 1.6]),
-    pillar = box([0, (FLOOR + CEIL) / 2, 0], [0.34, (CEIL - FLOOR) / 2, 0.34]);
+    pillar = box([0, (FLOOR + TOP) / 2, 0], [0.34, (TOP - FLOOR) / 2, 0.34]);
   {
     for (const b of walls) m.box(b.c, b.h, undefined, wall);
-    ceiling = hallCeiling(m);
+    ceiling = hallBeams(m);
     m.box([0, (PLINTH + FLOOR) / 2, 0], [IN, (FLOOR - PLINTH) / 2, IN], undefined, { color: [0.3, 0.21, 0.13], mat: WOOD, uvScale: 2 }); // boards
     m.box([0, (PLINTH + FLOOR) / 2, (OUT + IN) / 2], [DOOR, (FLOOR - PLINTH) / 2, (OUT - IN) / 2], undefined, {
       color: darkWood,
@@ -534,7 +534,7 @@ function pagodaHall(m: Mesh) {
       [
         [0.36, 0],
         [0.32, 0.12],
-        [0.3, CEIL - FLOOR],
+        [0.3, TOP - FLOOR],
       ],
       16,
       { color: vermilion, mat: WOOD, uv: [0.8, 0.4] },
@@ -689,7 +689,7 @@ function pagodaHall(m: Mesh) {
       box([0, (PLINTH + FLOOR) / 2, 0], [IN, (FLOOR - PLINTH) / 2, IN]),
       box([0, (PLINTH + FLOOR) / 2, (OUT + IN) / 2], [DOOR, (FLOOR - PLINTH) / 2, (OUT - IN) / 2]),
     ],
-    rooms: [box([0, (FLOOR + CEIL) / 2, 0], [IN, (CEIL - FLOOR) / 2, IN])],
+    rooms: [box([0, (FLOOR + TOP) / 2, 0], [IN, (TOP - FLOOR) / 2, IN])],
     lights: [
       ...[-2.6, 2.6].flatMap(x => [x, CEIL - 1.0, 2.4, 6.5, 1.0 * 4, 0.7 * 4, 0.38 * 4]),
       ...[-1.55, 1.55].flatMap(x => [x, FLOOR + 1.35, 1.9, 5, 1.0 * 2.5, 0.6 * 2.5, 0.25 * 2.5]),
@@ -719,6 +719,8 @@ const WALL = 0.22,
 /** The height of a storey's floor, and the half width inside its walls */
 const floorOf = (f: number) => (f === 0 ? FLOOR : STOREYS[f].y + 0.11),
   innerOf = (f: number) => (f === 0 ? IN : STOREYS[f].hw - 0.12 - WALL);
+/** The top of the hall, open to the underside of the first storey's floor */
+const TOP = floorOf(1) - 0.2;
 /** The stair from storey g up to the next: one straight flight along a side wall (side -1 the left, 1 the right, turn about), rising
  *  towards the back from zS to zE, from floor A to floor B: from x0 to x1, inside the walls of the storey above so that it arrives on its
  *  floor. As steep as a ladder-like temple stair where the room is short; zH: where the floor above must be open, for the head */
@@ -796,21 +798,10 @@ function stairs(m: Mesh, s: Stair) {
     m.box(t.c, t.h, undefined, wood);
     floors.push({ ...t, tread: true });
   }
+  // open stringers, no handrails: nothing to catch on, getting on or off
   for (const x of [s.x0, s.x1]) {
     const e = x === s.x0 ? 1 : -1;
-    m.box([x + e * 0.045, (s.A + s.B) / 2 - 0.1, (s.zS + s.zE) / 2], [0.04, 0.14, L / 2], quat(tilt, X), dark); // stringer
-    m.box([x + e * 0.03, (s.A + s.B) / 2 + 0.9, (s.zS + s.zE) / 2], [0.025, 0.03, L / 2], quat(tilt, X), wood); // handrail
-    for (let z = s.zS - 0.15; z > s.zE + 0.1; z -= 1.0) m.box([x + e * 0.03, at(z) + 0.45, z], [0.02, 0.45, 0.02], undefined, dark);
-    // keeping to it: the rail, in pieces that each reach a little above the stair where they stand
-    for (let z = s.zS; z > s.zE + 1e-3; z -= 0.5) {
-      const z1 = Math.max(z - 0.5, s.zE);
-      solids.push(
-        box(
-          [x, (at(z) - 0.5 + Math.min(at(z1) + 0.9, s.B + 0.9)) / 2, (z + z1) / 2],
-          [0.03, (Math.min(at(z1) + 0.9, s.B + 0.9) - at(z) + 0.5) / 2, (z - z1) / 2],
-        ),
-      );
-    }
+    m.box([x + e * 0.045, (s.A + s.B) / 2 - 0.1, (s.zS + s.zE) / 2], [0.04, 0.14, L / 2], quat(tilt, X), dark);
   }
   // round the opening above: along its open side and across its front
   const inner = s.side > 0 ? s.x0 : s.x1,
@@ -829,13 +820,11 @@ function stairs(m: Mesh, s: Stair) {
     m.box([x, s.B + 0.43, z], [0.03, 0.43, 0.03], undefined, dark);
   return { floors, solids };
 }
-/** The hall's ceiling, open over its stair where the stair rises within a head's height of it */
-function hallCeiling(m: Mesh) {
-  const s = stairOf(0),
-    pieces = holed(IN, CEIL, [s.x0, s.x1, s.zE, s.zS - (CEIL - 2.0 - s.A) / s.slope]);
-  for (const b of pieces) m.box(b.c, b.h, undefined, { color: mul(darkWood, 1.3), mat: WOOD });
-  for (let k = -2; k <= 2; k++) m.box([k * 1.0, CEIL - 0.16, 0], [0.07, 0.07, IN], undefined, { color: vermilion, mat: WOOD }); // beams
-  return pieces;
+/** The hall has no ceiling: it is open up to the first storey's floor, crossed by tie beams at the height of its walls' top, the lanterns
+ *  hanging from the outer two */
+function hallBeams(m: Mesh): Box[] {
+  for (const x of [-2.6, -1.3, 1.3, 2.6]) m.box([x, CEIL - 0.16, 0], [0.08, 0.1, IN], undefined, { color: vermilion, mat: WOOD });
+  return [];
 }
 /** What each upper storey is for, set out along its side wall (side a), between z0 and z1, in the 1.45 m beside the stairwell:
  *  1 a sutra library, 2 a meditation room, 3 a small shrine, 4 the bell. Draws into m; returns what to bump into */
@@ -1110,7 +1099,6 @@ function pagodaStoreys(m: Mesh) {
     m.box(b.c, b.h, undefined, wall);
     solids.push(b);
   }
-  rooms.push(box([0, (CEIL + floorOf(1)) / 2, 0], [IN, (floorOf(1) - CEIL) / 2, IN]));
   for (let f = 0; f < 5; f++) {
     if (f < 4) {
       const st = stairs(m, stairOf(f));
@@ -1209,9 +1197,32 @@ export function shide(m: Mesh, top: Vec3, s: number) {
     const base = m.count;
     for (const [x, y] of line)
       for (const e of [-1, 1])
-        m.add([top[0] + x + (e * w) / 2, top[1] - y, top[2] + side * 0.002], [0, 0.2, side], [e * 0.5 + 0.5, y / s], paper, MAT.CLOTH);
+        m.add(
+          [top[0] + x + (e * w) / 2, top[1] - y, top[2] + side * 0.002],
+          [0, 0.2, side],
+          [e * 0.5 + 0.5, y],
+          paper,
+          MAT.CLOTH | FLUTTER,
+        );
     for (let k = 0; k + 1 < line.length; k++) {
       const i = base + k * 2;
+      if (side > 0) m.quad(i, i + 2, i + 3, i + 1);
+      else m.quad(i, i + 1, i + 3, i + 2);
+    }
+  }
+}
+
+/** A cloth panel hung from its top edge, x0 to x1 at height y, h deep, facing +z: both sides, in rows so that it can bend in the wind */
+export function curtain(m: Mesh, x0: number, x1: number, y: number, z: number, h: number, color: Vec3) {
+  const c = rgba(color),
+    rows = 5;
+  for (const side of [1, -1]) {
+    const base = m.count;
+    for (let j = 0; j <= rows; j++)
+      for (const x of [x0, x1])
+        m.add([x, y - (h * j) / rows, z + side * 0.003], [0, 0, side], [(x - x0) * 2, (h * j) / rows], c, MAT.CLOTH | FLUTTER);
+    for (let j = 0; j < rows; j++) {
+      const i = base + j * 2;
       if (side > 0) m.quad(i, i + 2, i + 3, i + 1);
       else m.quad(i, i + 1, i + 3, i + 2);
     }

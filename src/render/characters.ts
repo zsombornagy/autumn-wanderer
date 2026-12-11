@@ -120,7 +120,7 @@ export class Characters {
       g = G.g,
       h = this.hero;
     h.skin.bind();
-    G.use('hero', mat, look(WANDERER));
+    G.use('hero', mat, look(WANDERER, seenFrom(cam, this.wanderer.pos))); // gone rather than seen from inside, in a tight corner
     this.#part(h.body);
     G.use('cape', mat);
     this.#cape();

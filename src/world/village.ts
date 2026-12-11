@@ -7,7 +7,7 @@ import { RNG, UP, add, clamp, lerp, mul, norm, quat, sstep, type Vec2, type Vec3
 import { EMISSIVE, MAT, METAL, MOSSY, Mesh, TRIPLANAR } from './mesh.js';
 import { heightAt } from './terrain.js';
 import type { Path } from './path.js';
-import { chochin, roof, shide } from './buildings.js';
+import { chochin, curtain, roof, shide } from './buildings.js';
 import { box, parts, stone, type Box, type Parts, type Placement } from './parts.js';
 
 /** The kinds of building */
@@ -155,11 +155,7 @@ export function makeHouse(seed: number): Parts {
     { color: darkWood, mat: WOOD },
   );
   for (let k = 0; k < 3; k++)
-    m.box([(k - 1) * door * 0.66, 2.26, D + 0.22], [door * 0.31, 0.23, 0.008], undefined, {
-      color: [0.07, 0.11, 0.22],
-      mat: MAT.CLOTH,
-      bevel: 0.003,
-    });
+    curtain(m, (k - 1) * door * 0.66 - door * 0.31, (k - 1) * door * 0.66 + door * 0.31, 2.49, D + 0.22, 0.46, [0.07, 0.11, 0.22]);
   for (const s of [-1, 1])
     tri2(m, [s * W, TOP + 0.1, -D - 0.05], [s * W, TOP + 0.1, D + 0.05], [s * W, RIDGE - 0.1, 0], plaster, MAT.CLOTH);
   gable(m, W + 0.75, D + 1.1, TOP - 0.25, RIDGE, 0.48, mul(straw, r.r(0.7, 0.95)), MAT.STRAW, darkWood);

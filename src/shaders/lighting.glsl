@@ -96,7 +96,7 @@ void main() {
     // lamps: the falloff is soft near the flame, so a lamp can light far without burning out close by
     for (uint i = 0u; i < u.counts.x; i++) { vec3 l = u.lightPos[i].xyz - P; float d2 = dot(l, l), r = u.lightPos[i].w; if (d2 > r * r) continue; float at = sq(saturate(1.0 - sq(d2 / (r * r)))) / (d2 + 0.7); l = normalize(l); vec3 h = normalize(l + V); float k = saturate(dot(N, l)); c += u.lightCol[i].rgb * at * (k * (dif / PI + F0 * D_GGX(saturate(dot(N, h)), a) * 0.25) + dif * tr * 0.12); }
     // the eye never sees nothing: at night, a faint cool light everywhere, even under storm clouds and in the forest
-    c += dif / PI * vec3(.50, .60, .85) * 0.09 * u.skySun.w * mix(vec3(0.6), vec3(1.0), aoC) * mix(0.5, 1.0, sky);
+    c += dif / PI * vec3(.50, .60, .85) * 0.15 * u.skySun.w * mix(vec3(0.6), vec3(1.0), aoC) * mix(0.5, 1.0, sky);
     c += alb * emi * u.moon.w;
     o = vec4(min(c, 600.0), 1);
 }

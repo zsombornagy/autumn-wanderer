@@ -60,3 +60,19 @@ test('the wanderer has a cape, the people of the valley do not', () => {
   assert.ok(new Character(world(), 240).cape);
   assert.equal(new Character(world()).cape, null);
 });
+test('walking off a high edge falls, rather than sinking to the ground at once', () => {
+  const w = new Collision(() => 0);
+  w.addFloor(solidOf({ x: 0, y: 0, z: 0, yaw: 0 }, { c: [0, 2.5, 0], h: [3, 2.5, 3] }));
+  const c = new Character(w);
+  c.teleport(0, 2, 0);
+  let t = 0;
+  while (!c.flying && t < 3) {
+    c.update(1 / 60, [0, 2], new Environment(), null);
+    t += 1 / 60;
+  }
+  assert.ok(c.flying, 'never left the edge');
+  for (let k = 0; k < 12; k++) c.update(1 / 60, [0, 2], new Environment(), null);
+  assert.ok(c.pos[1] > 3.5, `dropped ${(5 - c.pos[1]).toFixed(2)} m in a fifth of a second`);
+  for (let k = 0; k < 120; k++) c.update(1 / 60, [0, 0], new Environment(), null);
+  assert.ok(!c.flying && Math.abs(c.pos[1]) < 1e-6, `landed at ${c.pos[1]}`);
+});

@@ -19,13 +19,23 @@ void sendMeshOut(MeshOut o) { place(o.pos); MeshOut_wp = o.wp; MeshOut_op = o.op
 MeshOut receiveMeshOut() { MeshOut o; o.pos = gl_FragCoord; o.wp = MeshOut_wp; o.op = MeshOut_op; o.n = MeshOut_n; o.on = MeshOut_on; o.uv = MeshOut_uv; o.col = MeshOut_col; o.cur = MeshOut_cur; o.prev = MeshOut_prev; o.mat = MeshOut_mat; o.fade = MeshOut_fade; o.q = MeshOut_q; return o; }
 #endif
 #pragma vertex mesh_vs
+// Paper and cloth hung up (FLUTTER): pushed downwind and flapping across it, more the further below its fixing (y, m), a little even in calm air
+vec3 flutter(vec3 wp, float y, float t) {
+    float w = u.wind.z, ph = dot(wp.xz, vec2(1.7, 2.3)), bend = y * (0.35 + 0.65 * min(y, 1.0));
+    vec2 d = u.wind.xy, push = d * w * (0.05 + 0.04 * w) * (0.7 + 0.3 * sin(t * 2.3 + ph)) * (0.8 + 0.2 * sin(t * 5.1 + ph * 1.3)),
+        flap = vec2(-d.y, d.x) * sin(t * (5.0 + 2.0 * w) + ph + y * 6.0) * (0.012 + 0.03 * w);
+    vec2 h = (push + flap + vec2(sin(t * 1.3 + ph), cos(t * 1.1 + ph)) * 0.008) * bend;
+    return vec3(h.x, 0.25 * dot(h, h) / max(y, 0.05), h.y);
+}
 MeshOut mesh_vs() {
     uint vid = uint(gl_VertexID);
     uint iid = uint(gl_InstanceID);
     MeshVertex a = meshVertex(); Instance I = instance(); MeshOut o;
     o.op = a.p * I.posScale.w; o.on = a.n; o.wp = qrot(I.quat, o.op) + I.posScale.xyz; o.n = qrot(I.quat, o.on);
+    vec3 pw = o.wp;
+    if ((a.mat & 0x4000u) != 0u) { float y = a.uv.y * I.posScale.w; pw = o.wp + flutter(o.wp, y, u.prevCamPos.w); o.wp += flutter(o.wp, y, u.camPos.w); }
     o.uv = a.uv; o.col = unpack4x8(a.color) * vec4(I.tint.rgb, 1); o.mat = a.mat; o.fade = I.tint.w; o.q = I.quat;
-    o.pos = u.viewProj * vec4(o.wp, 1); o.cur = u.viewProjNJ * vec4(o.wp, 1); o.prev = u.prevViewProjNJ * vec4(o.wp, 1); return o;
+    o.pos = u.viewProj * vec4(o.wp, 1); o.cur = u.viewProjNJ * vec4(o.wp, 1); o.prev = u.prevViewProjNJ * vec4(pw, 1); return o;
 }
 void main() { sendMeshOut(mesh_vs()); }
 #pragma end
