@@ -118,15 +118,31 @@ export function step(ctx: Ctx, out: AudioNode, noise: Noise, t: number, on: Foot
       hit(noise.pink, 'bandpass', 2000, 0.6, 0.5, 0.015, 0.05);
       hit(noise.white, 'highpass', 5000, 0.5, 0.04, 0.02, 0.05);
       break;
-    case 'path': // packed earth and grit: a crunch
-      hit(noise.white, 'bandpass', 1800, 0.8, 0.55, 0.004, 0.035);
-      for (let k = Math.floor(r() * 3); k < 3; k++) {
+    case 'path': {
+      // packed earth and grit: a low, soft crunch under the sole, sometimes a heel then a toe, sometimes a scuff, a few small stones
+      const heel = r() < 0.4 ? 0.025 + r() * 0.03 : 0,
+        crunch = (u: number, k: number) => {
+          const g = gain(ctx);
+          envelope(g, u, 0.26 * v * k, 0.004 + r() * 0.006, 0.025 + r() * 0.02);
+          chain(burst(ctx, noise.pink, u, 0.2), filter(ctx, 'bandpass', (650 + r() * 700) * tone, 0.6 + r() * 0.6), g, out);
+        };
+      hit(noise.brown, 'lowpass', 260, 0.5, 0.35, 0.005, 0.03);
+      if (heel) crunch(t, 0.6);
+      crunch(t + heel, 1);
+      if (r() < 0.25) {
         const g = gain(ctx),
-          u = t + 0.01 + r() * 0.05;
-        envelope(g, u, 0.12 * v, 0.001, 0.008);
-        chain(burst(ctx, noise.white, u, 0.03), filter(ctx, 'bandpass', 3500 + r() * 3000, 2), g, out);
+          u = t + heel + 0.03;
+        envelope(g, u, 0.06 * v, 0.04, 0.05); // the sole dragging a little
+        chain(burst(ctx, noise.pink, u, 0.25), filter(ctx, 'bandpass', 1100 + r() * 500, 0.7), g, out);
+      }
+      for (let k = Math.floor(r() * 4); k < 3; k++) {
+        const g = gain(ctx),
+          u = t + heel + 0.01 + r() * 0.07;
+        envelope(g, u, (0.02 + 0.03 * r()) * v, 0.001, 0.006);
+        chain(burst(ctx, noise.white, u, 0.03), filter(ctx, 'bandpass', 1800 + r() * 1600, 1.5), g, out);
       }
       break;
+    }
     case 'wood':
       // a soft-soled foot on old boards: a dull thump and the scuff of the sole, no ringing note; now and then a board gives a little
       hit(noise.brown, 'lowpass', 320, 0.5, 0.5, 0.006, 0.035);

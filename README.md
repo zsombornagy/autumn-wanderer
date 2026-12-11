@@ -131,7 +131,7 @@ TypeScript drives WebGL 2 directly. There are no libraries at run time: TypeScri
 
 **Sound**
 - Everything you hear is synthesised from noise and oscillators with Web Audio: wind that rises with the weather and whistles in storms, leaves, rain (on the roof when you are inside), the lake near its shore, thunder that tears and booms when close and only rolls when far, for five to ten seconds, birds by day (most at dawn), crickets at night, drips after rain
-- Footsteps for the wanderer and the people near, on grass, path, wood (a soft thump on old boards), stone or water, splashier when wet; landings after a jump; air rushing past while gliding
+- Footsteps for the wanderer and the people near, on grass, path (a low, soft crunch), wood (a soft thump on old boards), stone or water, splashier when wet; landings after a jump; air rushing past while gliding
 - People murmur now and then as they pass each other, in voices made from vowel formants, too quiet and blurred for words; come up to someone and they turn their head and say hello; at a shrine they chant
 
 **Time and weather**
