@@ -189,7 +189,7 @@ runs the unit tests in `tests/` on Node, without a browser: maths, the path, col
 - `&audio=10` renders ten seconds of the soundscape offline instead of pictures, draws its spectrogram and level, and logs the level every half second; `&only=steps,birds` or `&mix=wind:0,voices:2` solo or change parts of the mix (the parts are `MIX` in `src/audio/soundscape.ts`); `&bolt=60` a lightning strike at that frame
 - `&noclip`, `&nolinear`, `&mrt4` the paths for devices without `EXT_clip_control`, without float texture filtering, or with only four draw buffers
 
-`tools/scenes.sh <folder>` renders seven fixed scenes through the test page in WebKit, for comparing pictures before and after a change with `tools/bin/image-diff` (the Swift tools in `tools/` build into `tools/bin/` on first use).
+`node tools/render.ts <url> out.png [timeout s] [width] [height]` loads a test page in WebKit through Playwright (`ENGINE=chromium` for Chromium), prints what it logs and saves a screenshot when it logs `DONE`. `tools/scenes.sh <folder>` renders seven fixed scenes with it, for comparing pictures before and after a change with `node tools/image-diff.ts a.png b.png`; `node tools/sheet.ts out.jpg <columns> <width> a.png b.png ...` tiles pictures into one. They need `npx playwright install webkit chromium` once.
 
 `tools/camsim.ts` checks the camera without drawing: it walks the wanderer up the pagoda's stairs and in circles on each storey (add `valley` for a whole valley's paths) and prints the largest jump the camera makes in a frame:
 
@@ -227,7 +227,7 @@ src/render/           assets.ts (the world on the GPU: shapes the land, uploads 
                       grass, characters (the wanderer and the people), effects (lightning, rain), post (anti-aliasing, depth of field, bloom,
                       exposure); gl.ts wraps WebGL, shaders.ts assembles the programs
 tests/                unit tests, run on Node with npm test
-tools/                serve.py (local server), scenes.sh, zfight.ts, camsim.ts and the Swift helpers for comparing pictures
+tools/                serve.py (local server), scenes.sh, zfight.ts, camsim.ts, and render.ts, sheet.ts and image-diff.ts for comparing pictures
 docs/                 how it works, with pictures of every pass, and how the code fits together
 ```
 

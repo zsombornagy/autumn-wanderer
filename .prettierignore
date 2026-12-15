@@ -2,6 +2,5 @@ js/
 .test/
 docs/
 media/
-tools/bin/
 *.html
 *.md

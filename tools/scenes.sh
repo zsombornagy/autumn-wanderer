@@ -1,11 +1,10 @@
 #!/bin/sh
 # Renders a fixed set of test scenes to a folder, for comparing two versions of the renderer:
 #   tools/scenes.sh out/            (needs tools/serve.py running)
-#   tools/bin/image-diff a/1.png b/1.png
-for t in webkit-run image-diff sheet; do [ -x tools/bin/$t ] || { mkdir -p tools/bin; swiftc -O tools/$t.swift -o tools/bin/$t; }; done
+#   node tools/image-diff.ts a/1.png b/1.png
 out=${1:?usage: tools/scenes.sh <folder>}; mkdir -p "$out"; n=0
 while read -r q; do
-  n=$((n + 1)); tools/bin/webkit-run "http://127.0.0.1:8765/test.html?$q" "$out/$n.png" 600 1280 720 | grep -v "IOS\|DONE" | sed "s/^/$n: /" | cut -c1-160
+  n=$((n + 1)); node tools/render.ts "http://127.0.0.1:8765/test.html?$q" "$out/$n.png" 600 1280 720 | grep -v "IOS\|DONE" | sed "s/^/$n: /" | cut -c1-160
 done <<'LIST'
 cam=3,2,150,0,-3&frames=40
 cam=3,2,150,0,-3&frames=40&light&scale=0.6&size=1200x675

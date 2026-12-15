@@ -12,6 +12,7 @@
   },
   "devDependencies": {
     "esbuild": "0.28.2",
+    "playwright": "^1.66.0",
     "prettier": "3.10.2",
     "typescript": "7.0.2"
   }
