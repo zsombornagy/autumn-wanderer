@@ -367,7 +367,7 @@ export class Renderer {
     U.set('prevPlayer', [...p.hero, 0]);
     U.set('params', [this.frame, NEAR, this.exposure, dt]);
     U.set('post', [cam.focus, cam.dof, wx.fog, this.sinceCut]);
-    U.set('weather', [wx.rain, 0, 0, env.wet]);
+    U.set('weather', [wx.rain, env.mist, 0, env.wet]);
     U.set('weather2', [wx.overcast, 0, len(env.wind), 0]);
     U.set('rainOff', env.rainOff);
     U.set('leafOff', [...env.leafOff, ...env.prevLeafOff]);

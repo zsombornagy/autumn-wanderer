@@ -107,7 +107,8 @@ float froxelZ(float s) { return 0.4 * pow(FROXEL_FAR / 0.4, s); }
 float froxelS(float z) { return saturate(log(max(z, 0.4) / 0.4) / log(FROXEL_FAR / 0.4)); }
 float fogDensity(vec3 p, sampler3D N3) {
     float n = textureLod(N3, (p + vec3(u.wind.x, 0.05, u.wind.y) * 1.3 * u.camPos.w) / vec3(95, 42, 95), 0.0).x; float n2 = textureLod(N3, (p + vec3(u.wind.x, 0, u.wind.y) * 2.1 * u.camPos.w) / vec3(31, 17, 31), 0.0).y;
-    float low = exp(-max(p.y - 1.0, 0.0) / 7.5), hi = exp(-max(p.y, 0.0) / 85.0); return u.post.z * (0.00042 * hi + 0.0034 * low * smoothstep(0.15, 0.85, n * .7 + n2 * .45));
+    float low = exp(-max(p.y - 1.0, 0.0) / 7.5), hi = exp(-max(p.y, 0.0) / 85.0); float m = smoothstep(0.15, 0.85, n * .7 + n2 * .45), mist = (u.weather.y - 1.0) * exp(-max(p.y - 2.0, 0.0) / 16.0);      // sunrise mist lies thicker and higher in the valley
+    return u.post.z * (0.00042 * hi + 0.0034 * low * m + 0.0011 * mist * mix(0.35, 1.0, m));
 }
 vec3 fogAmbient(sampler2D sh) { return texelFetch(sh, ivec2(0, 0), 0).rgb * 0.282095 * 1.15; }
 vec3 precipHaze(sampler2D sh) { return fogAmbient(sh) * 0.92 + u.flashCol.rgb * 0.05; }
@@ -164,7 +165,7 @@ void main() {
 // distant haze beyond the froxel volume: blue extinction, sky-coloured in-scatter
 vec3 applyFar(vec3 c, vec3 P, sampler2D Sky, sampler2D sh) {
     vec3 v = P - u.camPos.xyz; float dist = length(v); vec3 d = v / max(dist, 1e-3); float x = max(dist - FROXEL_FAR * 0.0, 0.0);
-    float y0 = max(u.camPos.y, 0.0), y1 = max(P.y, 0.0); float H = 130.0; float dy = y1 - y0; float avg = abs(dy) > 1.0 ? H * (exp(-y0 / H) - exp(-y1 / H)) / dy : exp(-y0 / H); vec3 ext = (vec3(.000050, .000072, .000115) + 0.00012 * avg * u.post.z) * x; vec3 T = exp(-ext);
+    float y0 = max(u.camPos.y, 0.0), y1 = max(P.y, 0.0); float H = 130.0; float dy = y1 - y0; float avg = abs(dy) > 1.0 ? H * (exp(-y0 / H) - exp(-y1 / H)) / dy : exp(-y0 / H); vec3 ext = (vec3(.000050, .000072, .000115) + 0.0002 * avg * u.post.z * (0.75 + 0.25 * u.weather.y)) * x; vec3 T = exp(-ext);
     vec3 in_ = skyLUT(Sky, normalize(vec3(d.x, max(d.y, 0.0) * 0.5 + 0.035, d.z)), u.skySun.xyz); in_ = mix(in_, fogAmbient(sh), 0.35); c = c * T + in_ * (1.0 - T);
     float pr = u.weather.x * 0.0012; if (pr > 0.0) { float k = exp(-pr * max(dist - 6.0, 0.0)); c = c * k + precipHaze(sh) * (1.0 - k); } return c;
 }

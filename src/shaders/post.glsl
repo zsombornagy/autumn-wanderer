@@ -65,7 +65,7 @@ uniform sampler2D U_s;  // sLin
 uniform sampler2D U_e;      // the last one
 void main() {
     float sum = 0.0, w = 0.0; for (int y = 0; y < 24; y++) for (int x = 0; x < 32; x++) { vec2 uv = (vec2(x, y) + .5) / vec2(32, 24); float l = luma(textureLod(U_s, uv, 0.0).rgb); float k = exp(-2.2 * length_squared(uv - vec2(.5, .58))); sum += log(clamp(l, mix(0.01, 0.002, u.skySun.w), 12.0)) * k; w += k; }
-    float avg = exp(sum / w); float ng = u.skySun.w, tw = smoothstep(0.12, 0.0, u.skySun.y) * (1.0 - ng); float target = clamp(mix(0.30, 0.27, ng) * (1.0 + 0.5 * tw) / avg, 0.06, mix(3.5, 11.0, max(ng, tw))); target = mix(target, mix(0.36, 5.0, ng), 0.25 * (1.0 - tw)); float k = u.post.w < 8.0 ? 1.0 : 1.0 - exp(-u.params.w * 1.4); o = vec4(u.post.w < 1.0 ? target : mix(texelFetch(U_e, ivec2(0), 0).x, target, k), 0, 0, 1);
+    float avg = exp(sum / w); float ng = u.skySun.w, tw = smoothstep(0.12, 0.0, u.skySun.y) * (1.0 - ng); float target = clamp(mix(0.30, 0.11, ng) * (1.0 + 0.5 * tw) / avg, 0.06, mix(3.5, 7.0, max(ng, tw))); target = mix(target, mix(0.36, 3.0, ng), 0.25 * (1.0 - tw)); float k = u.post.w < 8.0 ? 1.0 : 1.0 - exp(-u.params.w * 1.4); o = vec4(u.post.w < 1.0 ? target : mix(texelFetch(U_e, ivec2(0), 0).x, target, k), 0, 0, 1);
 }
 #pragma end
 
@@ -116,9 +116,13 @@ vec4 final_fs(FsOut in_) {
     float l = luma(tmW(c)), la = (luma(tmW(n)) + luma(tmW(so)) + luma(tmW(e)) + luma(tmW(w))) / 4.0; c *= clamp(1.0 + (l - la) * 0.85 / max(l, .03), 0.6, 1.5);      // sharpen
     vec4 pr = textureLod(U_wx, uv, 0.0); c = c * (1.0 - pr.a) + pr.rgb;                   // rain in front of the lens
     c = mix(c, textureLod(U_bl, uv, 0.0).rgb, 0.075); c *= texelFetch(U_ex, ivec2(0, 0), 0).x * u.params.z; c *= 1.0 - 0.42 * smoothstep(0.15, 0.85, length(cc * vec2(1.15, 1)));
-    c = agx(c); float y = luma(c); c = pow(max(c, 0.0), vec3(1.18, 1.17, 1.13)); c = y + (c - y) * 1.0; float yl = luma(c); c = max(yl + (c - yl) * 1.32, 0.0);
-    if (u.skySun.w > 0.0) { float nk = u.skySun.w * smoothstep(0.45, 0.05, yl); c = mix(c, yl * vec3(.74, .95, 1.32), nk * 0.45); }      // eyes lose colour in the dark
-    float cool = smoothstep(.4, .9, u.weather2.x); c = mix(c * vec3(.94, 1.0, 1.07), c * mix(vec3(1.045, 1.0, .94), vec3(.965, 1.0, 1.045), cool), smoothstep(0.08, 0.6, yl)); c = saturate(agxEotf(c));
+    c = agx(c); c = pow(max(c, 0.0), vec3(1.18, 1.17, 1.13)); float yl = luma(c);
+    // a filmic grade: deeper darks and brighter lights around the middle, colour kept for the lights while the shadows go grey
+    float yc = saturate(yl); float ys = mix(yc, yc * yc * (3.0 - 2.0 * yc), 0.38); c *= ys / max(yl, 1e-4); yl = ys; c = max(yl + (c - yl) * mix(0.92, 1.24, smoothstep(0.06, 0.55, yl)), 0.0);
+    if (u.skySun.w > 0.0) { float nk = u.skySun.w * smoothstep(0.85, 0.04, yl); c = mix(c, yl * vec3(.70, .9, 1.3), nk * 0.82); }      // eyes lose colour in the dark: moonlight goes blue-grey, firelight keeps its warmth
+    // one colour for the time of day: cool shadows always, and at a low sun warm, golden lights
+    float gold = smoothstep(0.32, 0.04, u.skySun.y) * (1.0 - u.skySun.w), cool = smoothstep(.4, .9, u.weather2.x); vec3 warm = mix(vec3(1.045, 1.0, .94), vec3(1.11, 1.0, .84), gold);
+    c = mix(c * mix(vec3(.94, 1.0, 1.07), vec3(.9, .97, 1.1), gold), c * mix(warm, vec3(.965, 1.0, 1.045), cool), smoothstep(0.08, 0.6, yl)); c = saturate(agxEotf(c));
     c += (ign(in_.pos.xy, u.params.x) - .5) * 0.016; return vec4(saturate(c), 1);
 }
 void main() { color = final_fs(receiveFsOut()); }

@@ -152,7 +152,7 @@ One full-screen pass turns the G-buffer into light. For each pixel it adds:
 
 ![Fog](img/pass-fog.jpg)
 
-The view frustum is divided into 160 × 96 × 64 cells, spaced exponentially up to 420 m. Each cell stores fog density and the light scattered towards the camera, including shadows, which is where the light shafts come from. Cells are jittered and blended with the previous frame, then accumulated front to back. Beyond the volume an analytic haze takes over with the colour of the sky.
+The view frustum is divided into 160 × 96 × 64 cells, spaced exponentially up to 420 m. Each cell stores fog density and the light scattered towards the camera, including shadows, which is where the light shafts come from. Cells are jittered and blended with the previous frame, then accumulated front to back. Beyond the volume an analytic haze takes over with the colour of the sky. Around sunrise a thicker mist lies in the valley, a layer some 16 m deep that drifts with the wind; it is gone by the time a walk starts, and a little comes back at dusk.
 
 ### 3.7 Water
 
@@ -170,7 +170,7 @@ Each frame is shifted by a different fraction of a pixel. The upscaler moves the
 2. **Bloom**: seven downsampled levels, added back with a small weight
 3. **Automatic exposure**: adapts over time like an eye, with separate targets for day, twilight and night
 4. **Rain** is composited here, after the temporal filter, so fast drops do not smear
-5. **AgX tone mapping**, grading, sharpening, slight vignette and dither
+5. **AgX tone mapping** and a filmic grade: deeper darks and brighter lights around the middle, shadows less coloured than lights, cool shadows always and warm golden lights when the sun is low. Then sharpening, a slight vignette and dither
 
 ![Final frame](img/pass-final.jpg)
 
@@ -188,7 +188,7 @@ Each frame is shifted by a different fraction of a pixel. The upscaler moves the
 
 Night needs very little extra machinery because of one fact: **a full moon stands exactly opposite the sun**. When the sun sets, the moon rises, and the moon direction is simply the negated sun direction. The sky table can therefore integrate both lights at once, and the same shadows, fog shafts, water glitter and cloud lighting work by moonlight.
 
-The moon is much brighter than the real one, or the screen would be black. Stars come from a hash on the faces of a cube, with a noise-based Milky Way, and clouds hide them correctly. Colours lose saturation in the dark, as they do for human eyes. At night a faint cool light falls everywhere, even under storm clouds and in the forest, so the land is never black. The eye adapts strongly at night, so two things keep the land from looking darker than the sky: moonlight filters partly through the canopy, with softer occlusion (not indoors), and the visible night sky is drawn darker than the light it sheds. The eye adapts over seconds; only a cut (a teleport, a tour shot) resets it at once, not a change of window size.
+The moon is much brighter than the real one, or the screen would be black. Stars come from a hash on the faces of a cube, with a noise-based Milky Way, and clouds hide them correctly. Exposure lets night stay night, and colours lose most of their saturation in the dark, as they do for human eyes: moonlight reads blue-grey, and lanterns keep their warmth. At night a faint cool light falls everywhere, even under storm clouds and in the forest, so the land is never black. The eye adapts strongly at night, so two things keep the land from looking darker than the sky: moonlight filters partly through the canopy, with softer occlusion (not indoors), and the visible night sky is drawn darker than the light it sheds. The eye adapts over seconds; only a cut (a teleport, a tour shot) resets it at once, not a change of window size.
 
 ---
 

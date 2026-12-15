@@ -173,6 +173,8 @@ export class Environment {
   // worked out by derive()
   sunDir: Vec3 = [0, 1, 0];
   night = 0;
+  /** How much more ground mist than the weather alone brings: thick around sunrise, some at dusk */
+  mist = 1;
   moon: Vec3 = [0, 0, 0];
   /** the light that casts shadows: the sun, the moon or a lightning flash */
   keyDir: Vec3 = [0, 1, 0];
@@ -288,6 +290,8 @@ export class Environment {
   derive(cam: Nums) {
     const s = (this.sunDir = sunAt(this.hour));
     this.night = sstep(0.02, -0.16, s[1]);
+    const h = this.hour;
+    this.mist = 1 + 3.5 * sstep(4.5, 6.3, h) * sstep(9.2, 7, h) + 1.3 * sstep(17, 18.5, h) * sstep(23, 20, h);
     // a full moon stands opposite the sun, far brighter than the real one so that night stays readable
     this.moon = mul([0.55, 0.74, 1], 0.85 * sstep(0.02, -0.14, s[1]));
     const useSun = s[1] > -0.026,
