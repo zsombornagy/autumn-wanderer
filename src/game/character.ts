@@ -64,6 +64,14 @@ export class Character {
   pray = 0;
   /** how far the hips are lowered so that no planted leg overstretches: taken at once, given back gently; and this frame's dt */
   sink = 0;
+  /** how far the hips are lowered or raised for the ground under the feet (pose.ts), eased */
+  hipGround = 0;
+  /** the slope of the way ahead, rise over run, eased: positive going up */
+  climb = 0;
+  /** steps are this much shorter on steep ground */
+  get stepScale() {
+    return 1 / (1 + 1.6 * Math.abs(this.climb));
+  }
   dt = 0;
   /** Put it in the world with teleport() once the ground exists. capeRate: cape simulation steps per second, or 0 for no cape */
   constructor(
@@ -161,8 +169,16 @@ export class Character {
     const v = Math.max(Math.min(real, this.speed + 0.5), Math.min(0.75, Math.abs(this.turn) * 0.22));
     this.fade += (sstep(0.08, 0.85, v) - this.fade) * damp(8, dt);
     this.run = sstep(2.6, 4.6, v);
+    // how steep the way ahead is, up or down (a stair, a hillside): steps get shorter and land further forward going up, so the foot left
+    // behind is never far below the hips (on a stair as steep as a ladder, a level stride would leave it three treads down)
     if (!this.flying) {
-      this.phase += (v / stride(v, this.run)) * dt;
+      const [sx, sz] = [Math.sin(this.heading) * 0.35, Math.cos(this.heading) * 0.35],
+        y = this.pos[1],
+        g = (w.ground(np[0] + sx, np[2] + sz, y) - w.ground(np[0] - sx, np[2] - sz, y)) / 0.7;
+      this.climb += (clamp(g, -1.5, 1.5) - this.climb) * damp(6, dt);
+    }
+    if (!this.flying) {
+      this.phase += (v / (stride(v, this.run) * this.stepScale)) * dt;
       this.phase -= Math.floor(this.phase);
     }
     // slow layers: gaze, reaction to the weather

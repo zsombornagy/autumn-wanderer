@@ -64,8 +64,9 @@ function foot(c: Character, ph0: number, s: number, v: number): Foot {
   const { run, fade } = c,
     ph = ph0 - Math.floor(ph0),
     duty = lerp(0.61, 0.28, run),
-    sl = stride(v, run) * duty,
-    z0 = sl * lerp(lerp(0.42, 0.37, sstep(1.75, 2.8, v)), 0.36, run),
+    sl = stride(v, run) * c.stepScale * duty,
+    // going up, each foot lands further ahead, on a higher tread, and is lifted off before it is left far below the hips; going down, behind
+    z0 = sl * (lerp(lerp(0.42, 0.37, sstep(1.75, 2.8, v)), 0.36, run) + 0.25 * clamp(c.climb, -1, 1)),
     z1 = z0 - sl,
     strike = lerp(-0.34, -0.12, run),
     lift = lerp(0.92, 1.1, run);
@@ -164,6 +165,12 @@ export function pose(c: Character, v: number, brace: number) {
   [fL, fR].forEach((f, i) => {
     c.planted[i] = f.planted > 0.5 && amp > 0.4;
   });
+  // the hips follow the ground under the feet: on uneven ground, the lower foot; up or down a steady slope or a stair, where one foot is
+  // always higher than the other, their middle, which is where the body already is. Eased, so a foot crossing onto the next tread does not
+  // jerk them a tread's height
+  const steady = sstep(0.25, 0.6, Math.abs(c.climb)),
+    hg = lerp(min(gL, gR) * 0.8 + (max(gL, gR) - min(gL, gR)) * 0.1, (gL + gR) * 0.5 * 0.6, steady);
+  c.hipGround = c.fresh ? hg : c.hipGround + (hg - c.hipGround) * (1 - Math.exp(-c.dt * lerp(30, 7, steady)));
   // pelvis: vaults over the planted leg when walking, drops into it when running
   const mid = (phase - duty * 0.5) * 2 * TAU,
     bobW = 0.011 * cos(mid) - 0.034,
@@ -177,8 +184,7 @@ export function pose(c: Character, v: number, brace: number) {
       lerp(bobW, bobR, run) * amp * ground -
       0.025 * amp * (1 - run) * ground - // walking on softly bent knees, so the legs reach the next step without the hips dropping into it
       idle * 0.012 +
-      min(gL, gR) * 0.8 +
-      (max(gL, gR) - min(gL, gR)) * 0.1 +
+      c.hipGround +
       breath * 0.0015,
     -0.01 * idle,
   ];

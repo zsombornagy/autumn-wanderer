@@ -60,7 +60,7 @@ export class CameraRig {
     let goalSide = roomR,
       goalRise = 0;
     // indoors, where the boom is cut short (on a stair beside the opening above, the edge of the floor right behind the head), it may
-    // move to the other shoulder or behind the head, or rise as high as is clear overhead (or drop a little, to look up past a floor's edge), whichever reaches furthest back and still sees
+    // move to the other shoulder or behind the head, or rise as high as is clear overhead whichever reaches furthest back and still sees
     // the wanderer; raised, it looks down. The choice holds unless another is clearly better
     if (this.inside > 0.01) {
       const reach = (side: number, r: number) => {
@@ -72,7 +72,7 @@ export class CameraRig {
           to = sub(this.focus, c),
           l = len(to);
         if (l > 0.3 && world.cast(c, mul(to, 1 / l), l, 0.12, ground) < l - 0.3) return -1;
-        return b - 0.4 * Math.abs(r) - 0.25 * (side < 0 ? 1 : side === 0 ? 0.5 : 0);
+        return b - 0.9 * Math.abs(r) - 0.25 * (side < 0 ? 1 : side === 0 ? 0.5 : 0);
       };
       let best = -Infinity;
       for (const side of [roomR, 0, -roomL])
@@ -152,7 +152,7 @@ export class CameraRig {
     p[1] = min(p[1], world.ceiling(p[0], p[2], this.focus[1] - 2.2) - MARGIN);
     p[1] = max(p[1], world.floorNear(p[0], p[2], ground) + MARGIN - 0.02);
     // looking at the head from a raised root: down by as much
-    const view = Math.abs(this.rise) > 0.01 ? norm(add(mul(fw, this.boom), [0, -this.rise, 0])) : fw;
+    const view = Math.abs(this.rise) > 0.01 ? norm(add(mul(fw, max(this.boom, 2)), [0, -this.rise, 0])) : fw; // tilted gently, even close in
     return { pos: p, fwd: view, fov: (lerp(50, 57, sstep(2.5, 5.5, hero.speed)) * Math.PI) / 180, focus: this.boom, dof: 0.1 };
   }
 }
