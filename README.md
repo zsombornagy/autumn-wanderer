@@ -191,6 +191,8 @@ runs the unit tests in `tests/` on Node, without a browser: maths, the path, col
 
 `node tools/render.ts <url> out.png [timeout s] [width] [height]` loads a test page in WebKit through Playwright (`ENGINE=chromium` for Chromium), prints what it logs and saves a screenshot when it logs `DONE`. `tools/scenes.sh <folder>` renders seven fixed scenes with it, for comparing pictures before and after a change with `node tools/image-diff.ts a.png b.png`; `node tools/sheet.ts out.jpg <columns> <width> a.png b.png ...` tiles pictures into one. They need `npx playwright install webkit chromium` once.
 
+`node tools/shots.ts` renders every picture in this README and in `docs/` from one table of test-page queries, over the committed files; `--out <folder>` writes them elsewhere to compare first, names (or their starts, like `time-`) render only those, `--list` lists them. Shots of buildings are placed from where the world put each building, so they follow it if it moves. A new picture in the docs gets a line in that table.
+
 `tools/camsim.ts` checks the camera without drawing: it walks the wanderer up the pagoda's stairs and in circles on each storey (add `valley` for a whole valley's paths) and prints the largest jump the camera makes in a frame:
 
 ```sh
@@ -227,7 +229,7 @@ src/render/           assets.ts (the world on the GPU: shapes the land, uploads 
                       grass, characters (the wanderer and the people), effects (lightning, rain), post (anti-aliasing, depth of field, bloom,
                       exposure); gl.ts wraps WebGL, shaders.ts assembles the programs
 tests/                unit tests, run on Node with npm test
-tools/                serve.py (local server), scenes.sh, zfight.ts, camsim.ts, and render.ts, sheet.ts and image-diff.ts for comparing pictures
+tools/                serve.py (local server), shots.ts (every picture in these docs), scenes.sh, zfight.ts, camsim.ts, stairtrace.ts, and render.ts, sheet.ts and image-diff.ts for comparing pictures
 docs/                 how it works, with pictures of every pass, and how the code fits together
 ```
 

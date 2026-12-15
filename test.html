@@ -1,4 +1,4 @@
-<!doctype html><meta charset=utf-8><style>html,body{margin:0;background:#000}canvas{display:block;width:1280px;height:720px}</style><canvas id=c width=1280 height=720></canvas><script type=module>
+<!doctype html><meta charset=utf-8><style>html,body{margin:0;background:#000}canvas{display:block}</style><canvas id=c width=1280 height=720></canvas><script type=module>
 const log = s => window.webkit?.messageHandlers?.log ? window.webkit.messageHandlers.log.postMessage(String(s)) : console.log(s);
 try {
   const q = new URLSearchParams(location.search), { createGame, WEATHER, VIEWS, breathe, B, REST, Soundscape, PAGODA, PAGODA_YAW, PAGODA_STOREYS, toWorld } = await import('./js/kit.js'), rad = Math.PI / 180;
@@ -16,7 +16,7 @@ try {
   for (const w of game.people.walkers) { if (q.has('still')) w.wait = 1e9; if (q.has('bare')) w.outfit.hat = false; }
   if (q.has('who') && q.get('face')) { const b = game.people.walkers[+q.get('who')].body; hero.teleport(b.pos[0] + 3, b.pos[2] + 3, 0); rig.reset(hero.pos); log(JSON.stringify(game.people.walkers[+q.get('who')].outfit.face, (k, v) => typeof v === 'number' ? +v.toFixed(2) : v)); } // near enough to be animated
   game.autoWalk = +(q.get('walk') ?? 0); if (q.get('tour')) { game.tour(true); game.film.t = +q.get('tour'); }
-  const v = q.get('cam')?.split(',').map(Number), N = +(q.get('frames') ?? 60), sz = (q.get('size') ?? '1280x720').split('x').map(Number); document.getElementById('c').width = sz[0]; document.getElementById('c').height = sz[1]; r.resize(...sz, +(q.get('scale') ?? 0.667)); let up = 0, dr = 0, wall = 0;
+  const v = q.get('cam')?.split(',').map(Number), N = +(q.get('frames') ?? 60), sz = (q.get('size') ?? '1280x720').split('x').map(Number); const cv = document.getElementById('c'); cv.width = sz[0]; cv.height = sz[1]; r.resize(...sz, +(q.get('scale') ?? 0.667)); let up = 0, dr = 0, wall = 0;
   // the camera: cam= fixed, look=from x,y,z,to x,y,z[,fov] in world coordinates, or orbit=angle,distance,height around the wanderer, the angle from straight ahead of it
   const orbit = q.get('orbit')?.split(',').map(Number), look = q.get('look')?.split(',').map(Number), place = () => {
     if (q.get('turn')) rig.yaw += (+q.get('turn') * rad) / 60; // turn=degrees a second: the camera turns, and a walk with it (walking in circles)
@@ -74,7 +74,7 @@ try {
   }
   const n = N - N / 2, e = g.getError(); log(`${location.search}  update ${(up / n).toFixed(1)} ms, draw calls ${(dr / n).toFixed(1)} ms, frame incl. GPU ${(wall / n).toFixed(1)} ms, timer ${r.gpuMs.toFixed(1)}, blades ${r.stats.blades}${e ? ', GL ERROR ' + e : ''}`);
   if (q.has('profile')) for (const [k, t] of Object.entries(prof).sort((a, b) => b[1] - a[1])) log(`  ${k.padEnd(18)} ${(t / N).toFixed(2)} ms`);
-  r.onMark = null; r.render(game.camera, 1 / 60); const b = document.createElement('canvas'); b.width = 1280; b.height = 720; const bc = b.getContext('2d');
+  r.onMark = null; r.render(game.camera, 1 / 60); const b = document.createElement('canvas'); [b.width, b.height] = q.get('strip') ? [1280, 720] : sz; const bc = b.getContext('2d');
   if (q.get('strip')) {             // a filmstrip of the middle of the picture: strip=frames,updates between them
     const [n, every] = q.get('strip').split(',').map(Number), cols = Math.min(n, 8), rows = Math.ceil(n / cols), w = 1280 / cols, h = Math.min(720 / rows, w * 2), src = document.getElementById('c'), sh = src.height * 0.9, sw = Math.min(src.width, sh * w / h);
     bc.fillStyle = '#000'; bc.fillRect(0, 0, 1280, 720);
@@ -84,7 +84,7 @@ try {
       g.readPixels(0, 0, 1, 1, g.RGBA, g.UNSIGNED_BYTE, new Uint8Array(4)); bc.drawImage(src, (src.width - sw) / 2, (src.height - sh) / 2, sw, sh, (f % cols) * w, Math.floor(f / cols) * h, w, h);
       await new Promise(r => setTimeout(r, 0)); // let the browser breathe: hundreds of frames in one task can stall WebKit (a timer: no animation frames come while the display sleeps)
     }
-  } else bc.drawImage(document.getElementById('c'), 0, 0, 1280, 720);
+  } else bc.drawImage(document.getElementById('c'), 0, 0, ...sz);
   document.body.replaceChildren(b); await new Promise(f => setTimeout(f, 300));
   }
 } catch (e) { log('FAILED ' + e.name + ': ' + e.message + '\n' + (e.stack ?? '').split('\n').slice(0, 6).join('\n')); }
