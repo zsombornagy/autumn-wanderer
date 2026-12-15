@@ -22,9 +22,9 @@ import {
 import { EMISSIVE, FLUTTER, LATTICE, MAT, METAL, MOSSY, Mesh, SKIN, TRIPLANAR, rgba } from './mesh.js';
 import { allSides, box, parts, stone, turnedSides, type Box, type Parts } from './parts.js';
 
-const vermilion: Vec3 = [0.62, 0.085, 0.028],
+const vermilion: Vec3 = [0.5, 0.1, 0.045],
   darkWood: Vec3 = [0.085, 0.052, 0.034],
-  plaster: Vec3 = [0.78, 0.74, 0.65],
+  plaster: Vec3 = [0.7, 0.66, 0.57],
   ink: Vec3 = [0.045, 0.045, 0.05];
 const WOOD = MAT.WOOD,
   STONE = MAT.MASONRY | TRIPLANAR,

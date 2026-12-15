@@ -56,11 +56,12 @@ export const WANDERER: Outfit = {
 };
 
 const SKINS: Vec3[] = [
-  [0.55, 0.34, 0.23],
-  [0.5, 0.3, 0.195],
-  [0.44, 0.26, 0.16],
-  [0.36, 0.2, 0.12],
-  [0.58, 0.39, 0.28],
+  [0.42, 0.25, 0.165],
+  [0.38, 0.215, 0.135],
+  [0.33, 0.185, 0.112],
+  [0.26, 0.142, 0.085],
+  [0.45, 0.28, 0.19],
+  [0.36, 0.22, 0.15],
 ];
 /** A villager's face: a monk's head is shaved; a woman wears her hair long and tied back; the old go grey */
 function face(rng: RNG, monk: boolean): Face {
@@ -70,7 +71,7 @@ function face(rng: RNG, monk: boolean): Face {
     dark: Vec3 = rng.f() < 0.8 ? [0.016, 0.012, 0.01] : [0.05, 0.03, 0.018],
     m = (k: number) => rng.r(-1, 1) * k;
   return {
-    skin: mix3(SKINS[Math.floor(rng.f() * SKINS.length)], [0.5, 0.3, 0.2], rng.r(0, 0.4)),
+    skin: mix3(SKINS[Math.floor(rng.f() * SKINS.length)], [0.38, 0.22, 0.14], rng.r(0, 0.4)),
     age,
     hair: mix3(dark, [0.28, 0.27, 0.26], grey),
     style: monk ? 1 : fem ? 2 : 0,
@@ -129,6 +130,7 @@ export class Walker {
     readonly to: number,
   ) {
     this.body = new Character(world.collision);
+    this.body.time = (from * 7.31) % 500; // each at their own point in the slow sways and glances of pose.ts, not all in step
     const monk = rng.f() < 0.2,
       j = monk ? ([0.16, 0.13, 0.09] as Vec3) : DYES[Math.floor(rng.f() * DYES.length)];
     this.outfit = {

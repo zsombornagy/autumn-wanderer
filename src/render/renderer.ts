@@ -358,7 +358,7 @@ export class Renderer {
     U.set('sunDir', env.keyDir);
     U.set('sunColor', env.keyColor);
     U.set('skySun', [...env.sunDir, env.night]);
-    U.set('moon', [...env.moon, lerp(14, 1.6, env.night)]);
+    U.set('moon', [...env.moon, lerp(3, 1.6, env.night)]);
     U.set('jitter', [jx, jy, 0, 0]);
     U.set('renderSize', [this.rw, this.rh, 1 / this.rw, 1 / this.rh]);
     U.set('outSize', [this.outW, this.outH, 1 / this.outW, 1 / this.outH]);

@@ -21,6 +21,7 @@ import {
   sub,
   writeRigid,
   dot,
+  vnoise,
 } from '../math.js';
 import { REST } from './body.js';
 import { GLIDE_TILT, LIFT, LIFT_RUN, ROLL, stride } from './motion.js';
@@ -199,16 +200,30 @@ export function pose(c: Character, v: number, brace: number) {
         (1 - 0.7 * c.glide) +
       curl * 1.05,
     roll = clamp(-turn * lerp(0.03, 0.06, run) * amp, -0.2, 0.2) - c.side;
-  const tw = cos(phase * TAU) * lerp(0.11, 0.17, run) * amp,
-    list = side1 * lerp(0.05, 0.035, run) * amp + shift * 0.045;
+  // no two steps alike: the swing of hips, shoulders and arms wanders a little from step to step, and now and then a walker glances
+  // aside; a body moving like a metronome reads as a machine
+  const vary = 1 + 0.2 * vnoise(time * 0.83, 3.1, 0.7),
+    glance = vnoise(time * 0.19, 7.7, 2.3),
+    look = Math.sign(glance) * sstep(0.35, 0.7, Math.abs(glance)) * 0.42 * amp * (1 - run);
+  const tw = cos(phase * TAU) * lerp(0.11, 0.17, run) * amp * vary,
+    list = side1 * lerp(0.05, 0.035, run) * amp * vary + shift * 0.045;
   const qP = qchain(ry(-tw), rx(lean * 0.35 + 0.03 * run), rz(roll * 0.4 + list)),
     qS = qchain(ry(-tw * 0.2), rx(lean * 0.75), rz(roll * 0.8 - list * 0.4));
   const qC = qchain(ry(tw * 1.05 + gaze * 0.18), rx(lean * 1.05 - 0.02 + breath * 0.009 + 0.012 * cos(mid) * amp), rz(roll - list * 0.7));
   // the head stays level, leads into turns and follows the camera
   const qN = qchain(
-    ry(gaze * 0.75 + clamp(turn * 0.1, -0.35, 0.35) + sin(time * 0.31) * 0.16 * idle),
-    rx(0.05 + curl * 0.55 - tilt * GLIDE_TILT * 0.75 + lean * 0.3 + c.bow + sin(time * 0.5) * 0.02 - 0.01 * cos(mid) * amp),
-    rz(roll * 0.35),
+    ry(gaze * 0.75 + clamp(turn * 0.1, -0.35, 0.35) + sin(time * 0.31) * 0.16 * idle + look - tw * 0.35),
+    rx(
+      0.05 +
+        curl * 0.55 -
+        tilt * GLIDE_TILT * 0.75 +
+        lean * 0.3 +
+        c.bow +
+        sin(time * 0.5) * 0.02 -
+        0.022 * cos(mid) * amp +
+        0.03 * vnoise(time * 0.27, 1.3, 5.1) * amp,
+    ),
+    rz(roll * 0.35 + list * 0.45),
   );
   const ankle = (f: Foot, s: number): [Vec3, Quat] => {
       const slope = f.planted > 0.5 ? -Math.atan2(gnd(f.p, 0.1) - gnd(f.p, -0.08), 0.18) : 0,
@@ -277,7 +292,11 @@ export function pose(c: Character, v: number, brace: number) {
     const ph = phase * TAU + (s > 0 ? Math.PI : 0),
       sw = cos(ph),
       lag = cos(ph - 0.55),
-      swingG = sw * lerp(0.4, 0.8, run) * amp + lerp(0.04, -0.12, run) + breath * 0.008 * idle - crouch * 0.9 * (1 - air);
+      swingG =
+        sw * lerp(0.4, 0.8, run) * amp * (vary + 0.12 * s * vnoise(time * 0.6, 9.2, 4.4)) +
+        lerp(0.04, -0.12, run) +
+        breath * 0.008 * idle -
+        crouch * 0.9 * (1 - air);
     // in the air: both arms come up from a standing jump, a leap swings them against the legs
     const swingA = lerp(1.15 - 0.35 * tuck, s === lead ? -0.7 : 1.0, leap),
       swing = lerp(lerp(lerp(swingG, swingA, air), 0.25, glide), 0.75, curl),

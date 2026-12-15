@@ -31,9 +31,12 @@ void main() {
         if (h2.x > pm * 0.85) return;
         b = vec4(0.95 + 0.75 * h2.y, 0.050 * (0.8 + .5 * h2.z), h2.w, 1);
     } else {                                                    // red spider lilies line the path and the groves
-        float pn = textureLod(U_noise, xz / 23.0 + .23, 0.0).w; float pm = smoothstep(0.53, 0.62, pn) * saturate(smoothstep(.22, .62, c.y) + tr.x * .7) * m;
-        if (h2.x > pm * 0.75) return;
-        b = vec4(0.40 + 0.22 * h2.y, 0.115 * (0.8 + .4 * h2.z), h2.w, 2);
+        // in clumps a couple of metres across, the band along the path wider here and narrower there, and a few strays between
+        float pn = textureLod(U_noise, xz / 23.0 + .23, 0.0).w, cl = textureLod(U_noise, xz / 2.9 + .61, 0.0).y, nb = textureLod(U_noise, xz / 9.0 + .37, 0.0).x;
+        float band = smoothstep(.22 + .3 * (nb - .5), .62 + .3 * (nb - .5), c.y), clump = smoothstep(0.42, 0.64, cl);
+        float pm = smoothstep(0.5, 0.62, pn) * saturate(band + tr.x * .7) * m * mix(0.08, 1.0, clump);
+        if (h2.x > pm * 0.8 && h2.x > 0.012 * band * m) return;
+        b = vec4((0.30 + 0.36 * h2.y) * (0.8 + 0.3 * clump), 0.115 * (0.8 + .4 * h2.z), h2.w, 2);
     }
     if (b.x < 0.02) return;
     tfA = vec4(p, h.z * 6.2831853); tfB = b;
@@ -135,11 +138,16 @@ GBuf plume_fs(GrassOut in_) {
         } else { if (abs(x) > .085) discard; col = vec3(.32, .25, .10); }
     } else {
         if (t > 0.6) {                                         // curled petals radiating from the stem top
-            vec2 q = vec2(x, (t - 0.80) / 0.20); float r = length(q), a = atan(q.y, q.x) + in_.hash * 6.0;
-            float pet = abs(fract(a * 1.75 + 0.35 * r) - 0.5); float fil = abs(fract(a * 3.2 - 0.2 * r) - 0.5);
-            bool inside = (pet < 0.21 * (1.15 - r) + 0.03 && r < 0.86) || (fil < 0.05 && r < 1.0) || (abs(x) < 0.07 && q.y < 0.0);
+            // no two alike: head size, petal count, a nod to one side, and the colour: crimson to scarlet, some fading, a rare white one
+            float h1 = fract(in_.hash * 13.7), h2 = fract(in_.hash * 71.3), h3 = fract(in_.hash * 5.1), h4 = fract(in_.hash * 97.1);
+            vec2 q = vec2(x - (h3 - .5) * 0.22, (t - 0.80) / 0.20) / mix(0.74, 1.04, h1); float r = length(q), a = atan(q.y, q.x) + in_.hash * 6.0;
+            float pet = abs(fract(a * mix(1.45, 2.05, h2) + 0.35 * r) - 0.5); float fil = abs(fract(a * 3.2 - 0.2 * r) - 0.5);
+            bool inside = (pet < 0.21 * (1.15 - r) + 0.03 && r < 0.86) || (fil < 0.05 && r < mix(0.85, 1.05, h3)) || (abs(x) < 0.07 && q.y < 0.0);
             if (!inside) discard;
-            col = mix(vec3(.34, .008, .012), vec3(.78, .035, .025), smoothstep(0.1, .9, r)); tr = .6;
+            vec3 deep = vec3(.34, .008, .012), lit = mix(vec3(.78, .035, .025), vec3(.86, .1, .03), smoothstep(.6, .9, h2));
+            if (h1 < 0.12) { deep = vec3(.36, .05, .05); lit = vec3(.62, .17, .14); }      // past their best
+            if (h4 < 0.03) { deep = vec3(.62, .58, .5); lit = vec3(.92, .89, .82); }
+            col = mix(deep, lit, smoothstep(0.1, .9, r)) * mix(0.82, 1.12, fract(in_.hash * 41.9)); tr = .6;
             if (abs(x) < 0.07 && q.y < -.15) col = vec3(.10, .16, .04);
         } else { if (abs(x) > .05) discard; col = vec3(.085, .14, .035); }
     }

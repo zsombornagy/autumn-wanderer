@@ -61,7 +61,7 @@ GBuf shadeMesh(MeshOut in_, sampler2DArray C, sampler2DArray Nn, sampler2D noise
         s.alb *= mix(0.5, 1.0, smoothstep(WATER_LEVEL - 0.05, WATER_LEVEL + 0.3, in_.wp.y)); s.rough *= mix(0.35, 1.0, smoothstep(WATER_LEVEL, WATER_LEVEL + 0.35, in_.wp.y));
     }
     if ((in_.mat & MATF_METAL) != 0u) { metal = 0.48; s.rough = 0.34 + 0.2 * s.h; s.alb = in_.col.rgb; }
-    if ((in_.mat & MATF_SKIN) != 0u) { s.alb = in_.col.rgb; s.rough = .46; transl = .22; N = normalize(in_.n); s.ao = 1.0; }
+    if ((in_.mat & MATF_SKIN) != 0u) { s.alb = in_.col.rgb; s.rough = .46; transl = .16; N = normalize(in_.n); s.ao = 1.0; }
     else if (l == MAT_CLOTH) transl = 0.10;
     // window lattice: the real bars dither out once a pixel is wider than half a bar; the glowing panel draws them with filtered coverage,
     // which settles to their average from afar instead of flickering between bar and glow
@@ -133,14 +133,16 @@ uniform vec4 U_face;    // x beard (0 none, 1 stubble, 2 moustache and tuft, 3 f
 void paintHead(vec3 p, float aa, inout vec3 c, inout float h, inout bool skin, inout float rough) {
     vec3 SKIN = U_skin.rgb, HAIR = U_hair.rgb; float age = U_skin.w, style = U_hair.w, beard = U_face.x, fem = U_face.w;
     float ax = abs(p.x), y = p.y, z = p.z, front = smoothstep(.03, .07, z); vec3 q = p - vec3(0, 1.640, 0);
-    skin = true;
+    skin = true; rough = mix(.52, .36, max(exp(-(sq(p.x) * 3000.0 + sq(y - 1.62) * 900.0)), smoothstep(1.66, 1.69, y)) * front);
     // complexion: warmer cheeks, nose tip and ears, a cooler jaw, fine mottling
     c = SKIN * (.94 + .12 * vn3(p * 380.0));
     float cheek = exp(-(sq(ax - .044) + sq(q.y + .03)) * 1500.0) * front, tip = exp(-(sq(p.x) + sq(y - 1.61)) * 4500.0) * step(.085, z);
     c = mix(c, SKIN * vec3(1.15, .84, .78), .35 * cheek + .12 * tip + .3 * smoothstep(.07, .08, ax));
     c = mix(c, SKIN * vec3(.86, .84, .88), .25 * smoothstep(1.575, 1.545, y) * front);
     // eye sockets in soft shadow under the brow
-    c *= 1.0 - .16 * exp(-(sq(ax - .033) * 2600.0 + sq(q.y - .002) * 4200.0)) * front;
+    c *= 1.0 - .34 * exp(-(sq(ax - .033) * 2600.0 + sq(q.y - .002) * 4200.0)) * front;
+    // the face is round, not a mask: it darkens towards the temples and the sides of the jaw, and under the chin
+    c *= 1.0 - .2 * smoothstep(.045, .078, ax) * front - .25 * smoothstep(1.565, 1.535, y) * smoothstep(.07, .02, z);
     // age: forehead lines, crow's feet, the lines from nose to mouth, bags under the eyes; a sallower skin
     if (age > .05) {
         float lines = smoothstep(1.668, 1.676, y) * smoothstep(1.70, 1.69, y) * front * step(ax, .05) * smoothstep(.75, 1.0, sin(y * 900.0 + sin(p.x * 60.0) * 1.5));
@@ -153,7 +155,7 @@ void paintHead(vec3 p, float aa, inout vec3 c, inout float h, inout bool skin, i
     // shade in the hollows: beside the nose, under it, under the lower lip, at the inner corners of the eyes
     float hol = exp(-(sq(ax - .016) * 9000.0 + sq(y - 1.612) * 3000.0)) * .5 + exp(-(sq(p.x) * 6000.0 + sq(y - 1.596) * 30000.0)) * .15
               + exp(-(sq(p.x) * 2500.0 + sq(y - 1.5615) * 60000.0)) * .45 + exp(-(sq(ax - .015) * 40000.0 + sq(y - 1.641) * 30000.0)) * .4;
-    c *= 1.0 - .22 * hol * front;
+    c *= 1.0 - .36 * hol * front;
     // nostrils, and the creases round the wings of the nose
     float nostril = smoothstep(.0028, .0014, length(vec2(ax - .0082, y - 1.6005) * vec2(1.0, 1.8))) * step(.088, z);
     c = mix(c, SKIN * .3, nostril * .7);
@@ -170,18 +172,18 @@ void paintHead(vec3 p, float aa, inout vec3 c, inout float h, inout bool skin, i
         // eyes: almond shaped, outer corners a little up. Sclera shaded under the lid; a brown iris with streaks and a dark rim; pupil; catchlight
         vec2 e = vec2(ax - .0325, q.y) / U_face.z; e.y -= (.10 + .08 * fem) * e.x;
         float w = .0165, lid = .0075 * (1.0 - sq(e.x / w)), lo = .0052 * (1.0 - sq(e.x / w));
-        float open = smoothstep(aa, -aa, e.y - lid * .70) * smoothstep(aa, -aa, -e.y - lo * .72) * step(abs(e.x), w);
+        float open = smoothstep(aa, -aa, e.y - lid * .86) * smoothstep(aa, -aa, -e.y - lo * .84) * step(abs(e.x), w);
         vec3 sclera = vec3(.52, .48, .45) * (1.0 - .45 * smoothstep(-.003, .005, e.y) - .35 * smoothstep(.007, .016, abs(e.x)));
         vec2 ic = e - vec2(-.0008, .0006); float r = length(ic);
         vec3 iris = vec3(.075, .038, .018) * (1.0 + .5 * smoothstep(.0055, .0025, r) * (.6 + .4 * vn3(vec3(atan(ic.y, ic.x) * 8.0, r * 600.0, 0.0))));
         iris = mix(iris, vec3(.015, .01, .008), smoothstep(.0048, .0060, r)); iris = mix(iris, vec3(.008), smoothstep(.0027, .0021, r));
-        vec3 eye = mix(sclera, iris, smoothstep(.0066 + aa, .0066 - aa, r)) * (1.0 - .5 * smoothstep(lid * .2, lid * .70, e.y));
+        vec3 eye = mix(sclera, iris, smoothstep(.0066 + aa, .0066 - aa, r)) * (1.0 - .5 * smoothstep(lid * .2, lid * .86, e.y));
         eye = mix(eye, vec3(.95), smoothstep(.0012, .0006, length(e - vec2(.0016, .0028))));
         c = mix(c, eye, open); if (open > .5) { skin = false; rough = .08; }
         // the upper lid's line and lashes, heavier towards the outer end; a fold above it; a faint lower line
-        c = mix(c, HAIR * .6, band(e.y, lid * .70, .0011 + .0006 * smoothstep(-.005, .015, e.x) + .0004 * fem, aa) * step(abs(e.x), w + .001));
-        c *= 1.0 - .22 * band(e.y, lid * .70 + .0042, .0009, aa) * step(abs(e.x), w * .9);
-        c *= 1.0 - .18 * band(-e.y, lo * .72, .0008, aa) * step(abs(e.x), w * .85);
+        c = mix(c, HAIR * .6, band(e.y, lid * .86, .0011 + .0006 * smoothstep(-.005, .015, e.x) + .0004 * fem, aa) * step(abs(e.x), w + .001));
+        c *= 1.0 - .22 * band(e.y, lid * .86 + .0042, .0009, aa) * step(abs(e.x), w * .9);
+        c *= 1.0 - .18 * band(-e.y, lo * .84, .0008, aa) * step(abs(e.x), w * .85);
         // brows: thick at the inner end and tapering out, drawn as short hairs; greying with age
         vec2 b = vec2(ax - .034, q.y - .0185 - .0045 * (1.0 - sq((ax - .038) / .02)) + .002 * fem);
         float bw = (.0024 + .0024 * U_face.y) * (1.0 - .6 * smoothstep(-.012, .020, b.x)) * (1.0 - .3 * fem), soft = aa + .0006;
