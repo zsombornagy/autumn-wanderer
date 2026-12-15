@@ -70,16 +70,27 @@ export function place(h: Float32Array, way: Path, models: TreeModel[], pagoda: V
     const y = ground(x, z),
       [w, ht] = models[m].size;
     placed(trees[m], [x, y - 0.05, z], s, yaw(rng.r(0, 6.28)), tint);
-    trees[m].push(w * s, ht * s);
+    trees[m].push(w * s * 1.12, ht * s * 1.22); // its bounds, for the largest stretch the shader gives it (treeShape, trees.glsl)
     paint(x, z, w * s * (m >= 8 ? 0.9 : 1.05), m >= 8 ? 0.3 : m >= 5 ? 0.85 : 0.75, m < 3 ? 0.08 : m < 5 ? 0.95 : 0.45);
     if (m < 8) {
       colliders.push(x, z, 0.032 * ht * s * 0.6 + 0.25, y - 3 * ht * s, y + ht * s); // a trunk hardly narrows
       obstacles.push(x, y + ht * s * 0.8, z, -(0.032 * ht * s * 0.6 + 0.05));
     }
   }
-  const maple = () =>
-    rng.f() < 0.62 ? mix3([0.62, 0.052, 0.018], [0.8, 0.13, 0.022], rng.f()) : mix3([0.86, 0.23, 0.028], [0.88, 0.38, 0.045], rng.f());
-  const ginkgo = () => mix3([0.92, 0.6, 0.065], [0.82, 0.66, 0.11], rng.f()),
+  // crimson, scarlet, orange, the odd one gone dull bronze or still yellow; ginkgos butter-yellow to amber
+  const maple = (): Vec3 => {
+    const t = rng.f();
+    return t < 0.18
+      ? mix3([0.45, 0.03, 0.03], [0.6, 0.05, 0.04], rng.f())
+      : t < 0.6
+        ? mix3([0.62, 0.052, 0.018], [0.8, 0.13, 0.022], rng.f())
+        : t < 0.85
+          ? mix3([0.86, 0.23, 0.028], [0.88, 0.38, 0.045], rng.f())
+          : t < 0.93
+            ? mix3([0.5, 0.25, 0.08], [0.6, 0.32, 0.1], rng.f())
+            : mix3([0.85, 0.55, 0.06], [0.9, 0.48, 0.05], rng.f());
+  };
+  const ginkgo = () => mix3([0.95, 0.66, 0.06], [0.8, 0.52, 0.09], rng.f()),
     cedar = () => mix3([0.1, 0.135, 0.05], [0.165, 0.175, 0.062], rng.f());
   const shrub = (): Vec3 => {
     const t = rng.f();

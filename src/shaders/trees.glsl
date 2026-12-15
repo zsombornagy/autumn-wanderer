@@ -6,6 +6,27 @@ vec3 treeSway(vec3 wp, vec3 base, float lh, float leaf, float t, sampler2D noise
         o += vec3(sin(t * 2.6 + q.x + q.z), sin(t * 3.3 + q.y * 1.3 + q.x) * 0.8, cos(t * 2.9 + q.z)) * 0.055 * s * leaf + vec3(w2.x, -0.15 * s, w2.y) * 0.10 * leaf; }
     return o;
 }
+// No two trees alike, though there are only a few shapes: each is stretched taller and slimmer or squatter and wider, and its leaves have not
+// all turned at once. Keyed off where it stands, the same for its mesh, its shadow and its impostor
+vec2 treeShape(vec3 base) {
+    vec2 h = hash22(base.xz * 0.37 + 11.3); float k = mix(0.84, 1.22, h.x);
+    return vec2(k, mix(0.88, 1.12, h.y) * mix(1.06, 0.95, (k - 0.84) / 0.38));
+}
+// how far a tree has turned: some still half green, most turned through
+float treeTurned(vec3 base) { return mix(0.55, 1.3, hash12(base.xz * 0.53 + 3.7)); }
+const vec3 TREE_GREEN = vec3(0.30, 0.36, 0.07);
+// a leaf's colour: the tree's own, but greener in patches and low down where it is turning late, warmer (red towards orange, gold towards
+// lemon) in others, and each cluster a little lighter or darker
+vec3 leafTint(vec3 tint, vec3 base, vec3 op) {
+    vec3 q = op * 0.24 + base.zxy * 0.1;
+    float n1 = gnoise(q.xz + q.y * 0.6, vec2(1e4), 41.0), n2 = gnoise(q.zy * 1.7 + q.x, vec2(1e4), 42.0), n3 = gnoise(q.xy * 2.3, vec2(1e4), 43.0);
+    float t = treeTurned(base) + n1 * 0.9 + (op.y / 10.0 - 0.6) * 0.4;
+    vec3 c = mix(TREE_GREEN, tint, smoothstep(0.3, 0.75, t));
+    c *= mix(vec3(1), vec3(0.96, 1.35, 1.0), saturate(n2 * 1.6 + 0.2) * 0.8);
+    return c * (0.86 + 0.28 * saturate(n3 + 0.5));
+}
+// the impostor's single colour: about the average of its leaves'
+vec3 leafTintMean(vec3 tint, vec3 base) { return mix(TREE_GREEN, tint, smoothstep(0.2, 0.75, treeTurned(base))) * vec3(1.0, 1.07, 1.0); }
 // Trees never block the camera, nor the view of the wanderer: leaves and wood near the lens, and inside a tube from the camera to the
 // wanderer (at the focus distance, u.post.x, along the view), dither away. Gliding low over a forest, the crowns open around the wanderer
 void seeThrough(vec3 wp, vec4 pos) {
@@ -18,9 +39,9 @@ MeshOut tree_vs() {
     uint vid = uint(gl_VertexID);
     uint iid = uint(gl_InstanceID);
     MeshVertex a = meshVertex(); Instance I = instance(); MeshOut o; float leaf = float(((a.mat & 0x10000u) != 0u) ? 1 : 0);
-    o.op = a.p * I.posScale.w; o.on = a.n; vec3 p = qrot(I.quat, o.op) + I.posScale.xyz;
+    vec2 sh = treeShape(I.posScale.xyz); o.op = a.p * I.posScale.w * vec3(sh.y, sh.x, sh.y); o.on = normalize(a.n / vec3(sh.y, sh.x, sh.y)); vec3 p = qrot(I.quat, o.op) + I.posScale.xyz;
     o.wp = p + treeSway(p, I.posScale.xyz, o.op.y, leaf, u.camPos.w, U_noise); vec3 pp = p + treeSway(p, I.posScale.xyz, o.op.y, leaf, u.prevCamPos.w, U_noise);
-    o.n = qrot(I.quat, o.on); o.uv = a.uv; o.col = unpack4x8(a.color); if (leaf > 0.0) o.col.rgb *= I.tint.rgb; o.mat = a.mat; o.fade = I.tint.w; o.q = I.quat;
+    o.n = qrot(I.quat, o.on); o.uv = a.uv; o.col = unpack4x8(a.color); if (leaf > 0.0) o.col.rgb *= leafTint(I.tint.rgb, I.posScale.xyz, o.op); o.mat = a.mat; o.fade = I.tint.w; o.q = I.quat;
     o.pos = u.viewProj * vec4(o.wp, 1); o.cur = u.viewProjNJ * vec4(o.wp, 1); o.prev = u.prevViewProjNJ * vec4(pp, 1); return o;
 }
 void main() { sendMeshOut(tree_vs()); }
@@ -103,13 +124,13 @@ ImpOut imp_vs() {
     uint iid = uint(gl_InstanceID);
     Instance I = Instance(a0, a1, a2); vec2 c = vec2((vid == 1u || vid == 2u || vid == 4u) ? 1 : -1, (vid == 2u || vid == 4u || vid == 5u) ? 1 : 0); if (vid == 3u) c = vec2(-1, 0); 
     const vec2 q6[6] = vec2[6]( vec2(-1, 0), vec2(1, 0), vec2(1, 1), vec2(-1, 0), vec2(1, 1), vec2(-1, 1) ); c = q6[vid];
-    vec3 base = I.posScale.xyz; vec2 tc = normalize(u.camPos.xz - base.xz); vec3 right = vec3(tc.y, 0, -tc.x);
-    float s = max(U_dim.x * 2.0, U_dim.y); vec3 p = base + (right * c.x * s * 0.5 + vec3(0, c.y * s, 0)) * I.posScale.w;
+    vec3 base = I.posScale.xyz; vec2 tc = normalize(u.camPos.xz - base.xz); vec3 right = vec3(tc.y, 0, -tc.x); vec2 sh = treeShape(base);
+    float s = max(U_dim.x * 2.0, U_dim.y); vec3 p = base + (right * c.x * s * 0.5 * sh.y + vec3(0, c.y * s * sh.x, 0)) * I.posScale.w;
     p += vec3(u.wind.x, 0, u.wind.y) * 0.0;
     vec3 lv = qrot(vec4(-I.quat.xyz, I.quat.w), vec3(tc.x, 0, tc.y)); float a = atan(lv.z, lv.x) / (2.0 * PI) * 8.0; a = a < 0.0 ? a + 8.0 : a; float f0 = floor(a); 
     ImpOut o; vec2 uv = vec2(c.x * 0.5 + 0.5, 1.0 - c.y); uv = clamp(uv, 0.004, 0.996);
     o.uv0 = vec2((fmod(f0, 8.0) + uv.x) / 8.0, (U_dim.z + uv.y) / U_rows); o.uv1 = vec2((fmod(f0 + 1.0, 8.0) + uv.x) / 8.0, (U_dim.z + uv.y) / U_rows); o.blend = smoothstep(0.3, 0.7, a - f0);
-    o.wp = p; o.q = I.quat; o.tint = I.tint.rgb; o.fade = I.tint.w; o.tr = U_dim.w == 2.0 ? 0.14 : 0.42;
+    o.wp = p; o.q = I.quat; o.tint = leafTintMean(I.tint.rgb, base); o.fade = I.tint.w; o.tr = U_dim.w == 2.0 ? 0.14 : 0.42;
     o.pos = u.viewProj * vec4(p, 1); o.cur = u.viewProjNJ * vec4(p, 1); o.prev = u.prevViewProjNJ * vec4(p, 1); return o;
 }
 void main() { sendImpOut(imp_vs()); }
@@ -193,7 +214,7 @@ uniform sampler2D U_noise;  // sLinRep
 ShOut sh_tree_vs() {
     uint vid = uint(gl_VertexID);
     uint iid = uint(gl_InstanceID);
-    MeshVertex a = meshVertex(); Instance I = instance(); ShOut o; vec3 lp = a.p * I.posScale.w, p = qrot(I.quat, lp) + I.posScale.xyz; p += treeSway(p, I.posScale.xyz, lp.y, float(((a.mat & 0x10000u) != 0u) ? 1 : 0), u.camPos.w, U_noise); o.pos = U_vp * vec4(p, 1); o.uv = a.uv; o.mat = a.mat; return o; }
+    MeshVertex a = meshVertex(); Instance I = instance(); ShOut o; vec2 sh = treeShape(I.posScale.xyz); vec3 lp = a.p * I.posScale.w * vec3(sh.y, sh.x, sh.y), p = qrot(I.quat, lp) + I.posScale.xyz; p += treeSway(p, I.posScale.xyz, lp.y, float(((a.mat & 0x10000u) != 0u) ? 1 : 0), u.camPos.w, U_noise); o.pos = U_vp * vec4(p, 1); o.uv = a.uv; o.mat = a.mat; return o; }
 void main() { sendShOut(sh_tree_vs()); }
 #pragma end
 #pragma vertex sh_skin_vs
