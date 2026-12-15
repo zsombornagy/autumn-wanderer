@@ -65,7 +65,7 @@ uniform sampler2D U_s;  // sLin
 uniform sampler2D U_e;      // the last one
 void main() {
     float sum = 0.0, w = 0.0; for (int y = 0; y < 24; y++) for (int x = 0; x < 32; x++) { vec2 uv = (vec2(x, y) + .5) / vec2(32, 24); float l = luma(textureLod(U_s, uv, 0.0).rgb); float k = exp(-2.2 * length_squared(uv - vec2(.5, .58))); sum += log(clamp(l, mix(0.01, 0.002, u.skySun.w), 12.0)) * k; w += k; }
-    float avg = exp(sum / w); float ng = u.skySun.w, tw = smoothstep(0.12, 0.0, u.skySun.y) * (1.0 - ng); float target = clamp(mix(0.30, 0.11, ng) * (1.0 + 0.5 * tw) / avg, 0.06, mix(3.5, 7.0, max(ng, tw))); target = mix(target, mix(0.36, 3.0, ng), 0.25 * (1.0 - tw)); float k = u.post.w < 8.0 ? 1.0 : 1.0 - exp(-u.params.w * 1.4); o = vec4(u.post.w < 1.0 ? target : mix(texelFetch(U_e, ivec2(0), 0).x, target, k), 0, 0, 1);
+    float avg = exp(sum / w); float ng = u.skySun.w, tw = smoothstep(0.12, 0.0, u.skySun.y) * (1.0 - ng); float target = clamp(mix(0.30, 0.058, ng) * (1.0 + 0.5 * tw) / avg, 0.06, mix(3.5, 7.0, max(ng, tw))); target = mix(target, mix(0.36, 1.6, ng), 0.25 * (1.0 - tw)); float k = u.post.w < 8.0 ? 1.0 : 1.0 - exp(-u.params.w * 1.4); o = vec4(u.post.w < 1.0 ? target : mix(texelFetch(U_e, ivec2(0), 0).x, target, k), 0, 0, 1);
 }
 #pragma end
 
@@ -103,6 +103,17 @@ FsOut fs_vs() {
     uint id = uint(gl_VertexID); vec2 p = vec2((id << 1) & 2u, id & 2u); FsOut o; o.pos = vec4(p * 2.0 - 1.0, 0, 1); o.uv = vec2(p.x, 1.0 - p.y); return o; }
 void main() { sendFsOut(fs_vs()); }
 #pragma end
+// Looking into the sun: veiling glare, a broad warm glow that washes over whatever stands against it. How much of the sun shows
+// (its disk is far brighter than anything else) dims it behind trees and hills
+vec3 sunGlare(vec2 uv, sampler2D S, float ex) {
+    vec3 sd = u.skySun.xyz; float fz = dot(sd, u.camFwd.xyz);
+    if (fz < 0.05 || u.skySun.w > 0.5 || sd.y < -0.03) return vec3(0);
+    vec2 sp = vec2(dot(sd, u.camRight.xyz) / dot(u.camRight.xyz, u.camRight.xyz), dot(sd, u.camUp.xyz) / dot(u.camUp.xyz, u.camUp.xyz)) / fz, su = vec2(sp.x, -sp.y) * .5 + .5;
+    float vis = 0.0; for (int i = 0; i < 5; i++) { vec2 o = i == 0 ? vec2(0) : vec2(i == 1 ? -1 : i == 2 ? 1 : 0, i == 3 ? -1 : i == 4 ? 1 : 0) * 0.008; vis += smoothstep(0.35, 1.1, luma(textureLod(S, clamp(su + o, 0.0, 1.0), 0.0).rgb) * ex); }
+    vis *= 0.2 * (1.0 - smoothstep(0.0, 0.3, max(abs(su.x - .5), abs(su.y - .5)) - .5));
+    float cs = dot(rayDir(uv), sd), low = smoothstep(0.35, 0.03, sd.y); vec3 tint = u.sunColor.rgb / max(luma(u.sunColor.rgb), 1e-4);
+    return vis * min(tint, vec3(3)) * (0.8 * exp((cs - 1.0) * 900.0) + 0.4 * exp((cs - 1.0) * 70.0) + 0.25 * exp((cs - 1.0) * 9.0)) * mix(0.6, 1.8, low) * (1.0 - 0.8 * u.weather2.x);
+}
 #pragma fragment final_fs
 layout(location = 0) out vec4 color;
 uniform sampler2D U_ex;
@@ -115,11 +126,12 @@ vec4 final_fs(FsOut in_) {
     vec3 n = textureLod(U_s, uv + vec2(0, -t.y), 0.0).rgb, so = textureLod(U_s, uv + vec2(0, t.y), 0.0).rgb, e = textureLod(U_s, uv + vec2(t.x, 0), 0.0).rgb, w = textureLod(U_s, uv - vec2(t.x, 0), 0.0).rgb;
     float l = luma(tmW(c)), la = (luma(tmW(n)) + luma(tmW(so)) + luma(tmW(e)) + luma(tmW(w))) / 4.0; c *= clamp(1.0 + (l - la) * 0.85 / max(l, .03), 0.6, 1.5);      // sharpen
     vec4 pr = textureLod(U_wx, uv, 0.0); c = c * (1.0 - pr.a) + pr.rgb;                   // rain in front of the lens
-    c = mix(c, textureLod(U_bl, uv, 0.0).rgb, 0.075); c *= texelFetch(U_ex, ivec2(0, 0), 0).x * u.params.z; c *= 1.0 - 0.42 * smoothstep(0.15, 0.85, length(cc * vec2(1.15, 1)));
+    c = mix(c, textureLod(U_bl, uv, 0.0).rgb, 0.075); c *= texelFetch(U_ex, ivec2(0, 0), 0).x * u.params.z;
+    c += sunGlare(uv, U_s, texelFetch(U_ex, ivec2(0, 0), 0).x * u.params.z); c *= 1.0 - 0.42 * smoothstep(0.15, 0.85, length(cc * vec2(1.15, 1)));
     c = agx(c); c = pow(max(c, 0.0), vec3(1.18, 1.17, 1.13)); float yl = luma(c);
     // a filmic grade: deeper darks and brighter lights around the middle, colour kept for the lights while the shadows go grey
     float yc = saturate(yl); float ys = mix(yc, yc * yc * (3.0 - 2.0 * yc), 0.38); c *= ys / max(yl, 1e-4); yl = ys; c = max(yl + (c - yl) * mix(0.92, 1.24, smoothstep(0.06, 0.55, yl)), 0.0);
-    if (u.skySun.w > 0.0) { float nk = u.skySun.w * smoothstep(0.85, 0.04, yl); c = mix(c, yl * vec3(.70, .9, 1.3), nk * 0.82); }      // eyes lose colour in the dark: moonlight goes blue-grey, firelight keeps its warmth
+    if (u.skySun.w > 0.0) { float nk = u.skySun.w * smoothstep(0.85, 0.04, yl); c = mix(c, yl * vec3(.70, .9, 1.3), nk * 0.82); c *= mix(1.0, 1.05 * yl / (yl + 0.05), 0.85 * u.skySun.w); }      // and the night's shadows go deep, while what a lamp lights stays      // eyes lose colour in the dark: moonlight goes blue-grey, firelight keeps its warmth
     // one colour for the time of day: cool shadows always, and at a low sun warm, golden lights
     float gold = smoothstep(0.32, 0.04, u.skySun.y) * (1.0 - u.skySun.w), cool = smoothstep(.4, .9, u.weather2.x); vec3 warm = mix(vec3(1.045, 1.0, .94), vec3(1.11, 1.0, .84), gold);
     c = mix(c * mix(vec3(.94, 1.0, 1.07), vec3(.9, .97, 1.1), gold), c * mix(warm, vec3(.965, 1.0, 1.045), cool), smoothstep(0.08, 0.6, yl)); c = saturate(agxEotf(c));

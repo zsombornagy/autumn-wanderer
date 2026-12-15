@@ -119,7 +119,9 @@ float froxelS(float z) { return saturate(log(max(z, 0.4) / 0.4) / log(FROXEL_FAR
 float fogDensity(vec3 p, sampler3D N3) {
     float n = textureLod(N3, (p + vec3(u.wind.x, 0.05, u.wind.y) * 1.3 * u.camPos.w) / vec3(95, 42, 95), 0.0).x; float n2 = textureLod(N3, (p + vec3(u.wind.x, 0, u.wind.y) * 2.1 * u.camPos.w) / vec3(31, 17, 31), 0.0).y;
     float low = exp(-max(p.y - 1.0, 0.0) / 7.5), hi = exp(-max(p.y, 0.0) / 85.0); float m = smoothstep(0.15, 0.85, n * .7 + n2 * .45), mist = (u.weather.y - 1.0) * exp(-max(p.y - 2.0, 0.0) / 16.0);      // sunrise mist lies thicker and higher in the valley
-    return u.post.z * (0.00042 * hi + 0.0034 * low * m + 0.0018 * mist * mix(0.35, 1.0, m));
+    // a low sun lights up a thin haze, which glows towards it (the phase function's forward lobe); at night fog gathers on the ground
+    float gold = smoothstep(0.3, 0.03, u.skySun.y) * (1.0 - u.skySun.w) * (1.0 - 0.7 * u.weather2.x), dusk = exp(-max(p.y - 1.0, 0.0) / 30.0);
+    return u.post.z * (0.00042 * hi + 0.0034 * low * m + 0.0018 * mist * mix(0.35, 1.0, m) + 0.0004 * gold * dusk + 0.007 * u.skySun.w * low * m);
 }
 vec3 fogAmbient(sampler2D sh) { return texelFetch(sh, ivec2(0, 0), 0).rgb * 0.282095 * 1.15; }
 vec3 precipHaze(sampler2D sh) { return fogAmbient(sh) * 0.92 + u.flashCol.rgb * 0.05; }
@@ -145,7 +147,7 @@ vec4 inject(int slice) {
     den += 0.0032 * u.post.z * underCanopy(p, U_treeT, U_H);
     float vis = terrainSun(p, U_SH); if (vis > 0.01) vis *= shadowHard(p, U_SM, U_SM_c) * mix(1.0, cloudShadow(p, U_noise), .7); float c = dot(normalize(dir), u.sunDir.xyz); float ph = mix(hg(c, 0.76), hg(c, 0.15), 0.45);
     vec3 S = (u.sunColor.rgb * vis * ph + fogAmbient(U_sh)) * den;
-    for (uint i = 0u; i < u.counts.x; i++) { vec3 l = u.lightPos[i].xyz - p; float d2 = dot(l, l), r = u.lightPos[i].w; if (d2 < r * r) S += u.lightCol[i].rgb * sq(saturate(1.0 - d2 / (r * r))) / (d2 + .4) * den * 0.25; }
+    for (uint i = 0u; i < u.counts.x; i++) { vec3 l = u.lightPos[i].xyz - p; float d2 = dot(l, l), r = u.lightPos[i].w; if (d2 < r * r) S += u.lightCol[i].rgb * sq(saturate(1.0 - d2 / (r * r))) / (d2 + .4) * den * mix(0.25, 0.8, u.skySun.w); }      // lamps glow in the night fog
     vec4 cur = vec4(S, den);
     // reproject at the froxel centre
     float zc = froxelZ((float(id.z) + 0.5) / dim.z); vec2 uc = (vec2(id.xy) + 0.5) / dim.xy; vec3 pc = u.camPos.xyz + (u.camFwd.xyz + u.camRight.xyz * (uc.x * 2.0 - 1.0) + u.camUp.xyz * (1.0 - uc.y * 2.0)) * zc; vec4 q = u.prevViewProjNJ * vec4(pc, 1);
@@ -180,7 +182,7 @@ void main() {
 // distant haze beyond the froxel volume: blue extinction, sky-coloured in-scatter
 vec3 applyFar(vec3 c, vec3 P, sampler2D Sky, sampler2D sh) {
     vec3 v = P - u.camPos.xyz; float dist = length(v); vec3 d = v / max(dist, 1e-3); float x = max(dist - FROXEL_FAR * 0.0, 0.0);
-    float y0 = max(u.camPos.y, 0.0), y1 = max(P.y, 0.0); float H = 130.0; float dy = y1 - y0; float avg = abs(dy) > 1.0 ? H * (exp(-y0 / H) - exp(-y1 / H)) / dy : exp(-y0 / H); vec3 ext = (vec3(.000050, .000072, .000115) + 0.0002 * avg * u.post.z * (0.75 + 0.25 * u.weather.y)) * x; vec3 T = exp(-ext);
+    float y0 = max(u.camPos.y, 0.0), y1 = max(P.y, 0.0); float H = 130.0; float dy = y1 - y0; float avg = abs(dy) > 1.0 ? H * (exp(-y0 / H) - exp(-y1 / H)) / dy : exp(-y0 / H); vec3 ext = (vec3(.00016, .00022, .00033) + 0.0004 * avg * u.post.z * (0.75 + 0.25 * u.weather.y)) * x; vec3 T = exp(-ext);
     vec3 in_ = skyLUT(Sky, normalize(vec3(d.x, max(d.y, 0.0) * 0.5 + 0.035, d.z)), u.skySun.xyz); in_ = mix(in_, fogAmbient(sh), 0.35); c = c * T + in_ * (1.0 - T);
     float pr = u.weather.x * 0.0012; if (pr > 0.0) { float k = exp(-pr * max(dist - 6.0, 0.0)); c = c * k + precipHaze(sh) * (1.0 - k); } return c;
 }

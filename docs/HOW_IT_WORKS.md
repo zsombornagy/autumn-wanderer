@@ -153,7 +153,7 @@ One full-screen pass turns the G-buffer into light. For each pixel it adds:
 
 ![Fog](img/pass-fog.jpg)
 
-The view frustum is divided into 160 × 96 × 64 cells, spaced exponentially up to 420 m. Each cell stores fog density and the light scattered towards the camera, including shadows, which is where the light shafts come from. Cells are jittered and blended with the previous frame, then accumulated front to back. Beyond the volume an analytic haze takes over with the colour of the sky. A faint haze hangs under dense canopy, so sun through the gaps shows as shafts. Around sunrise a thicker mist lies in the valley, a layer some 16 m deep that drifts with the wind; it is gone by the time a walk starts, and a little comes back at dusk.
+The view frustum is divided into 160 × 96 × 64 cells, spaced exponentially up to 420 m. Each cell stores fog density and the light scattered towards the camera, including shadows, which is where the light shafts come from. Cells are jittered and blended with the previous frame, then accumulated front to back. Beyond the volume an analytic haze takes over with the colour of the sky, thick enough that ridges fade in layers with distance and the far mountains turn blue and pale, which is most of what makes the valley read as large. When the sun is low a thin haze near the ground catches it and glows towards it. At night fog gathers on the ground, and lamps light more of it, so they stand in halos. A faint haze hangs under dense canopy, so sun through the gaps shows as shafts. Around sunrise a thicker mist lies in the valley, a layer some 16 m deep that drifts with the wind; it is gone by the time a walk starts, and a little comes back at dusk.
 
 ### 3.7 Water
 
@@ -168,8 +168,8 @@ Each frame is shifted by a different fraction of a pixel. The upscaler moves the
 ### 3.9 Post-processing
 
 1. **Depth of field**: a light gather blur, focused on the wanderer
-2. **Bloom**: seven downsampled levels, added back with a small weight
-3. **Automatic exposure**: adapts over time like an eye, with separate targets for day, twilight and night
+2. **Bloom**: seven downsampled levels, added back with a small weight. Looking into the sun adds **veiling glare**, a broad warm glow around it that washes over whatever stands against it; a few samples of the picture where the sun is say how much of it shows, so trees and hills in front of it dim the glow
+3. **Automatic exposure**: adapts over time like an eye, with separate targets for day, twilight and night. The night is kept dark, and its shadows go deeper still in the grade, so a lantern's pool of light stands out
 4. **Rain** is composited here, after the temporal filter, so fast drops do not smear
 5. **AgX tone mapping** and a filmic grade: deeper darks and brighter lights around the middle, shadows less coloured than lights, cool shadows always and warm golden lights when the sun is low. Then sharpening, a slight vignette and dither
 
