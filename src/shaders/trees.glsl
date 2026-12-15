@@ -219,10 +219,11 @@ void main() { sendShOut(sh_tree_vs()); }
 #pragma end
 #pragma vertex sh_skin_vs
 uniform mat4 U_vp;
+uniform vec4 U_hair;  // w: hair style (a shaved head loses its topknot)
 ShOut sh_skin_vs() {
     uint vid = uint(gl_VertexID);
     MeshVertex a = meshVertex(); vec4 w = unpack4x8(skinWeights); w /= max(w.x + w.y + w.z + w.w, 1e-4); uvec4 b = (uvec4(skinBones) >> uvec4(0, 8, 16, 24)) & 255u; mat4 m = sk.bones[b.x] * w.x + sk.bones[b.y] * w.y + sk.bones[b.z] * w.z + sk.bones[b.w] * w.w;
-    ShOut o; o.pos = U_vp * (m * vec4(a.p, 1)); o.uv = vec2(0); o.mat = 0u; return o; }
+    vec3 n = a.n, p = (a.mat >> 16) == 7u ? shaveKnot(a.p, U_hair.w, n) : a.p; ShOut o; o.pos = U_vp * (m * vec4(p, 1)); o.uv = vec2(0); o.mat = 0u; return o; }
 void main() { sendShOut(sh_skin_vs()); }
 #pragma end
 #pragma vertex sh_cape_vs

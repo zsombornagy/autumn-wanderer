@@ -83,9 +83,12 @@ void main() {
     // at night the eye adapts and moonlight filters through the canopy: shadows and occlusion are softer (not indoors)
     float sky = u.counts.w > 0u ? shelter(P).y : 1.0, ng = u.skySun.w * sky;
     sun = max(sun, 0.32 * ng * terrainSun(P, U_SH)); aoC = mix(aoC, sqrt(aoC), 0.7 * ng);
-    vec3 sunL = u.sunColor.rgb * sun; vec3 c = sunL * nl * (dif / PI * (1.0 - F) + F * D_GGX(nh, a) * V_Smith(nv, nl, a));
+    vec3 sunL = u.sunColor.rgb * sun; bool skinM = isSkin(g2.a);
+    // skin: light scatters under it, so it wraps a little past where the surface turns from the sun, and the edge of the shade glows red
+    const vec3 WRAP = vec3(.30, .12, .08); vec3 nlD = skinM ? saturate((dot(N, L) + WRAP) / (1.0 + WRAP)) : vec3(nl);
+    vec3 c = sunL * (nlD * dif / PI * (1.0 - F) + nl * F * D_GGX(nh, a) * V_Smith(nv, nl, a));
     if (tr > 0.01) {                                        // light through leaves, blades and petals
-        float back = saturate(dot(-N, L)) * 0.55 + 0.28; float vl = pow(saturate(dot(-V, L)), 5.0); vec3 tc = pow(max(dif, 1e-4), vec3(0.82, 0.88, 1.0)) * vec3(1.28, 1.12, 0.62);
+        float back = saturate(dot(-N, L)) * 0.55 + 0.28; float vl = pow(saturate(dot(-V, L)), 5.0); vec3 tc = skinM ? dif * vec3(1.25, .42, .28) : pow(max(dif, 1e-4), vec3(0.82, 0.88, 1.0)) * vec3(1.28, 1.12, 0.62);
         c += sunL * tc * tr * (back * 0.55 + vl * 1.45) / PI * mix(0.45, 1.0, g0.a); }
     // ambient: sky SH plus sun-lit ground bounce
     vec3 nA = normalize(mix(N, vec3(0, 1, 0), tr * 0.25)); vec3 irr = shIrradiance(U_sh, nA); if (tr > 0.01) irr = mix(irr, shIrradiance(U_sh, -nA), tr * 0.3);

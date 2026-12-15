@@ -144,10 +144,13 @@ export class Characters {
       this.#cape();
     }
     if (c < 2) {
-      G.use('shNpc', {}, vp);
       for (const k of this.seen) {
         const p = this.people.walkers[k].body.pos;
-        if (Math.hypot(p[0] - cam[0], p[2] - cam[2]) < SHADOW_DIST) this.#person(k, true);
+        if (Math.hypot(p[0] - cam[0], p[2] - cam[2]) < SHADOW_DIST) {
+          const f = this.people.walkers[k].outfit.face;
+          G.use('shNpc', {}, { ...vp, hair: ['4f', [...f.hair, f.style]] });
+          this.#person(k, true);
+        }
       }
     }
   }

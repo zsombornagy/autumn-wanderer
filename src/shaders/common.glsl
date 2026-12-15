@@ -39,6 +39,16 @@
 #define MATF_TRIPLANAR 0x100u
 #define MATF_MOSSY 0x200u
 #define MATF_EMISSIVE 0x400u
+// skin is told apart in the lighting by its specular scale, which only skin uses
+#define SKIN_SPEC 0.45
+bool isSkin(float specScale) { return abs(specScale - SKIN_SPEC) < 0.02; }
+// A shaved head has no topknot: where the head mesh has the root of one (style 1 is shaved), it is drawn back onto the skull. k: how much
+float shavedKnot(vec3 p, float style) { return style > .5 && style < 1.5 ? (1.0 - smoothstep(-.11, -.06, p.z)) * smoothstep(1.62, 1.66, p.y) : 0.0; }
+vec3 shaveKnot(vec3 p, float style, inout vec3 n) {
+    float k = shavedKnot(p, style); if (k <= 0.0) return p;
+    vec3 c = vec3(0, 1.672, -.02), r = vec3(.074, .096, .099), e = (p - c) / r; float l = length(e);
+    if (l > 1.0) { p = mix(p, c + e / l * r, k); n = normalize(mix(n, normalize(e / r), k)); } return p;
+}
 #define MATF_METAL 0x800u
 #define MATF_SKIN 0x1000u
 #define MATF_LATTICE 0x2000u

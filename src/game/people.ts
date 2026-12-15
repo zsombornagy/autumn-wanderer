@@ -68,7 +68,7 @@ function face(rng: RNG, monk: boolean): Face {
   const fem = !monk && rng.f() < 0.4,
     age = Math.pow(rng.f(), 1.3),
     grey = Math.max(0, age - 0.5) * 2 * rng.r(0.4, 1),
-    dark: Vec3 = rng.f() < 0.8 ? [0.016, 0.012, 0.01] : [0.05, 0.03, 0.018],
+    dark: Vec3 = rng.f() < 0.8 ? [0.03, 0.022, 0.017] : [0.07, 0.042, 0.024],
     m = (k: number) => rng.r(-1, 1) * k;
   return {
     skin: mix3(SKINS[Math.floor(rng.f() * SKINS.length)], [0.38, 0.22, 0.14], rng.r(0, 0.4)),

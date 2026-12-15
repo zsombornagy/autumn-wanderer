@@ -70,7 +70,7 @@ GBuf shadeMesh(MeshOut in_, sampler2DArray C, sampler2DArray Nn, sampler2D noise
         else { float w = max(fwidth(in_.uv.x), 1e-4), hb = in_.uv.y, d = abs(fract(in_.uv.x + .5) - .5), c = saturate((hb - d) / w + .5); c = mix(c, 2.0 * hb, smoothstep(0.3, 0.9, w)); in_.col.rgb *= 1.0 - 0.95 * c; }
     }
     if ((in_.mat & MATF_EMISSIVE) != 0u) { metal = 1.0; s.alb = in_.col.rgb; } else weatherSurface(s.alb, s.rough, in_.wp, normalize(in_.n), l == MAT_TILE || ((in_.mat & MATF_METAL) != 0u) ? 0.4 : 0.9);
-    GBuf o; o.albedo = vec4(sqrt(saturate(s.alb)), s.ao * in_.col.a); o.normal = octEnc(N); o.mat = vec4(saturate(s.rough), transl, metal, 0.5); o.motion = motionVec(in_.cur, in_.prev); return o;
+    GBuf o; o.albedo = vec4(sqrt(saturate(s.alb)), s.ao * in_.col.a); o.normal = octEnc(N); o.mat = vec4(saturate(s.rough), transl, metal, (in_.mat & MATF_SKIN) != 0u ? SKIN_SPEC : 0.5); o.motion = motionVec(in_.cur, in_.prev); return o;
 }
 #pragma fragment mesh_fs
 uniform sampler2DArray U_C;  // sLinRep
@@ -137,7 +137,7 @@ void paintHead(vec3 p, float aa, inout vec3 c, inout float h, inout bool skin, i
     // complexion: warmer cheeks, nose tip and ears, a cooler jaw, fine mottling
     c = SKIN * (.94 + .12 * vn3(p * 380.0));
     float cheek = exp(-(sq(ax - .044) + sq(q.y + .03)) * 1500.0) * front, tip = exp(-(sq(p.x) + sq(y - 1.61)) * 4500.0) * step(.085, z);
-    c = mix(c, SKIN * vec3(1.15, .84, .78), .35 * cheek + .12 * tip + .3 * smoothstep(.07, .08, ax));
+    c = mix(c, SKIN * vec3(1.18, .8, .76), .45 * cheek + .12 * tip + .3 * smoothstep(.07, .08, ax));
     c = mix(c, SKIN * vec3(.86, .84, .88), .25 * smoothstep(1.575, 1.545, y) * front);
     // eye sockets in soft shadow under the brow
     c *= 1.0 - .34 * exp(-(sq(ax - .033) * 2600.0 + sq(q.y - .002) * 4200.0)) * front;
@@ -164,8 +164,8 @@ void paintHead(vec3 p, float aa, inout vec3 c, inout float h, inout bool skin, i
     float mw = .020 * (1.0 + .06 * fem), ml = 1.5712 + .0015 * sq(ax / mw), across = sqrt(max(1.0 - sq(min(ax / mw, 1.0)), 0.0));
     float upper = smoothstep(aa, -aa, abs(y - ml - .0028) - .0028 * across) * front;
     float lower = smoothstep(aa, -aa, abs(y - ml + .0036) - (.0034 + .0008 * fem) * across) * front;
-    vec3 lip = mix(SKIN * vec3(.98, .70, .66), vec3(.36, .11, .10), .4 * fem);
-    c = mix(c, lip * .82, upper * .9); c = mix(c, lip * (1.0 + .05 * smoothstep(.003, -.001, abs(y - ml + .0030) - .001)), lower * .85);
+    vec3 lip = mix(SKIN * vec3(.95, .62, .6), vec3(.36, .11, .10), .4 * fem);
+    c = mix(c, lip * .74, upper * .9); c = mix(c, lip * (1.0 + .05 * smoothstep(.003, -.001, abs(y - ml + .0030) - .001)), lower * .85);
     c = mix(c, lip * .28, band(y, ml, .0006, aa) * smoothstep(mw + .002, mw - .002, ax) * front); c *= 1.0 - .25 * exp(-(sq(ax - mw - .001) + sq(y - ml)) * 2.0e5) * front;
     c *= 1.0 - .08 * band(ax, .0045, .0012, aa) * step(ml + .007, y) * step(y, 1.598) * front;                  // the philtrum's ridges
     if (z > .045) {
@@ -181,7 +181,7 @@ void paintHead(vec3 p, float aa, inout vec3 c, inout float h, inout bool skin, i
         eye = mix(eye, vec3(.95), smoothstep(.0012, .0006, length(e - vec2(.0016, .0028))));
         c = mix(c, eye, open); if (open > .5) { skin = false; rough = .08; }
         // the upper lid's line and lashes, heavier towards the outer end; a fold above it; a faint lower line
-        c = mix(c, HAIR * .6, band(e.y, lid * .86, .0011 + .0006 * smoothstep(-.005, .015, e.x) + .0004 * fem, aa) * step(abs(e.x), w + .001));
+        c = mix(c, HAIR * .6, band(e.y, lid * .86, .0007 + .0005 * smoothstep(-.005, .015, e.x) + .0004 * fem, aa) * step(abs(e.x), w + .001));
         c *= 1.0 - .22 * band(e.y, lid * .86 + .0042, .0009, aa) * step(abs(e.x), w * .9);
         c *= 1.0 - .18 * band(-e.y, lo * .84, .0008, aa) * step(abs(e.x), w * .85);
         // brows: thick at the inner end and tapering out, drawn as short hairs; greying with age
@@ -207,15 +207,18 @@ void paintHead(vec3 p, float aa, inout vec3 c, inout float h, inout bool skin, i
     // hair: short with a topknot, the hairline over the brow and round the ears; long, tied back, parted; or shaved, only a shadow of it
     // the hairline round the head, by the angle from the front: a soft arc over the forehead, a little higher at the temples, down to
     // sideburns in front of the ears, and low at the nape
-    float th = atan(ax, z + .014), edge = .003 + .0015 * vn3(p * 400.0);
+    float th = atan(ax, z + .014), edge = .0055 + .002 * vn3(p * 400.0);
     float hy = th < 1.5 ? mix(1.709 + .006 * smoothstep(.25, .75, th), 1.632, smoothstep(.95, 1.4, th)) : mix(1.632, 1.565, smoothstep(1.55, 2.0, th));
     if (style > 1.5) hy = th < 1.5 ? mix(1.712 - .010 * smoothstep(.15, .7, th), 1.655, smoothstep(.8, 1.45, th)) : mix(1.655, 1.575, smoothstep(1.6, 2.1, th));
     float hl = smoothstep(-edge, edge, y - hy - .0015 * (vn3(p * 250.0) - .5));
     hl *= 1.0 - smoothstep(.074, .078, ax) * step(abs(z + .008), .022) * step(y, style > 1.5 ? 1.648 : 1.665);         // not over the ears
     if (style > .5 && style < 1.5) c = mix(c, c * vec3(.80, .82, .88), hl * .55);
-    else if (hl > .5) {
-        skin = false; float str = vn3(style > 1.5 ? vec3(p.x * 40.0, p.y * 260.0 + ax * 200.0, p.z * 260.0) : vec3(p.x * 260.0, p.y * 30.0, p.z * 60.0));
-        c = HAIR * (1.0 + .6 * str); h = .0012 * str; rough = .42;
+    else if (hl > .02) {
+        // the hair thins out over the last few millimetres of the hairline rather than ending like a cap; matte, with a soft sheen
+        float str = vn3(style > 1.5 ? vec3(p.x * 40.0, p.y * 260.0 + ax * 200.0, p.z * 260.0) : vec3(p.x * 260.0, p.y * 30.0, p.z * 60.0));
+        float fine = vn3(p * vec3(900.0, 300.0, 900.0)), cover = smoothstep(.1, .9, hl) * mix(.75, 1.0, smoothstep(.0, .6, fine + hl - .5));
+        c = mix(c, HAIR * (1.0 + .5 * str + .25 * fine), cover); h = .0012 * str * cover;
+        if (cover > .5) { skin = false; rough = .6; }
         if (style > 1.5) c *= 1.0 - .5 * band(p.x, 0.0, .0016, aa) * step(-.04, z) * step(1.70, y);
     }
 }
@@ -263,14 +266,17 @@ void main() { writeGBuf(hero_fs(receiveMeshOut())); }
 #pragma vertex skin_vs
 uniform vec4 U_shape;   // the face's shape (people.ts: Face): jaw width, nose, cheeks, chin, each -1..1
 uniform vec4 U_face;    // w: feminine 0..1, a softer brow
+uniform vec4 U_hair;    // w: hair style, 1 shaved
 // Reshapes the head (part 7) a little, in the rest pose; the painting stays on the undeformed surface (op), so it moves with it
-vec3 faceShape(vec3 p, vec3 n) {
+vec3 faceShape(vec3 p, inout vec3 n) {
     float ax = abs(p.x), front = smoothstep(.0, .05, p.z), neck = smoothstep(1.52, 1.545, p.y);
     p.x *= 1.0 + U_shape.x * .07 * smoothstep(1.625, 1.56, p.y) * smoothstep(-.03, .02, p.z) * neck;
     p += n * U_shape.y * .005 * exp(-(sq(p.x) + sq(p.y - 1.612) + sq(p.z - .098)) / sq(.013));
     p += n * U_shape.z * .004 * exp(-(sq(ax - .045) + sq(p.y - 1.61) + sq(p.z - .058)) / sq(.017));
     float ch = smoothstep(1.575, 1.545, p.y) * smoothstep(.04, .07, p.z) * neck; p.y -= U_shape.w * .008 * ch; p.z += U_shape.w * .004 * ch;
     p -= n * U_face.w * .002 * exp(-(sq(ax - .03) + sq(p.y - 1.662) + sq(p.z - .078)) / sq(.015));
+    // a shaved head has no topknot: what the mesh has of one is drawn back onto the skull
+    p = shaveKnot(p, U_hair.w, n);
     // a woman's hair: fuller over the crown and the sides, and a large bun at the back
     float hair = smoothstep(1.69, 1.73, p.y) * smoothstep(.07, .0, p.z) + smoothstep(1.62, 1.68, p.y) * smoothstep(-.0, -.04, p.z) * .8;
     p += n * U_face.w * (.007 * min(hair, 1.0) + .02 * exp(-(sq(p.x * 1.3) + sq(p.y - 1.705) + sq(p.z + .12)) / sq(.03)));
@@ -280,7 +286,7 @@ MeshOut skin_vs() {
     uint vid = uint(gl_VertexID);
     MeshVertex a = meshVertex(); vec4 w = unpack4x8(skinWeights); w /= max(w.x + w.y + w.z + w.w, 1e-4); uvec4 b = (uvec4(skinBones) >> uvec4(0, 8, 16, 24)) & 255u;
     mat4 m = sk.bones[b.x] * w.x + sk.bones[b.y] * w.y + sk.bones[b.z] * w.z + sk.bones[b.w] * w.w, mp = sk.prevBones[b.x] * w.x + sk.prevBones[b.y] * w.y + sk.prevBones[b.z] * w.z + sk.prevBones[b.w] * w.w;
-    MeshOut o; vec4 p = vec4(a.p, 1); o.op = p.xyz; if ((a.mat >> 16) == 7u) p.xyz = faceShape(p.xyz, a.n); o.on = a.n; o.wp = (m * p).xyz; o.n = normalize((m * vec4(o.on, 0)).xyz); o.uv = a.uv; o.col = unpack4x8(a.color); o.mat = a.mat; o.fade = 0.0; o.q = vec4(0, 0, 0, 1);
+    MeshOut o; vec4 p = vec4(a.p, 1); o.op = p.xyz; vec3 an = a.n; if ((a.mat >> 16) == 7u) p.xyz = faceShape(p.xyz, an); o.on = an; o.wp = (m * p).xyz; o.n = normalize((m * vec4(o.on, 0)).xyz); o.uv = a.uv; o.col = unpack4x8(a.color); if ((a.mat >> 16) == 7u) o.col.a = mix(o.col.a, 1.0, shavedKnot(a.p, U_hair.w)); o.mat = a.mat; o.fade = 0.0; o.q = vec4(0, 0, 0, 1);
     o.pos = u.viewProj * vec4(o.wp, 1); o.cur = u.viewProjNJ * vec4(o.wp, 1); o.prev = u.prevViewProjNJ * vec4((mp * p).xyz, 1); return o;
 }
 void main() { sendMeshOut(skin_vs()); }
