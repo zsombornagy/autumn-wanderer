@@ -15,7 +15,6 @@ import {
   qmul,
   qrot,
   quat,
-  sat,
   slerp,
   sstep,
   sub,

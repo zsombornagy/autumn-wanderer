@@ -1,7 +1,7 @@
 // The wanderer's body: shapes described as signed distance fields, turned into meshes with surface nets, then skinned to the skeleton.
 // Shapes only: colours, patterns, stitching and wrinkles are painted per pixel by hero_fs, which tells the parts apart by `part`
-import { UP, add, cross, mad, mul, norm, qrot, quat, sat, sstep, sub, vnoise, lerp, type Nums, type Vec2, type Vec3 } from '../math.js';
-import { MAT, METAL, Mesh, TRIPLANAR, rgba, type MeshData } from '../world/mesh.js';
+import { add, mad, mul, norm, qrot, quat, sat, sstep, sub, vnoise, lerp, type Nums, type Vec2, type Vec3 } from '../math.js';
+import { MAT, Mesh, TRIPLANAR, rgba, type MeshData } from '../world/mesh.js';
 
 /** Bones */
 export const B = {

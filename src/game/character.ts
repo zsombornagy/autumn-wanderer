@@ -1,6 +1,6 @@
 // A character of the valley, the wanderer or one of its people: where it is and how it moves (walking, running, jumping, gliding on the
 // cape, rolling), driven by a wanted velocity. Its pose each frame comes from pose.ts, its cape from cape.ts
-import { add, clamp, damp, lerp, len, mad, mul, qrot, quat, sstep, transform, vnoise, wrapAngle, UP } from '../math.js';
+import { add, clamp, damp, lerp, len, mad, mul, sstep, transform, vnoise, wrapAngle } from '../math.js';
 import { Cape, type Capsule } from './cape.js';
 import { REST } from './body.js';
 import { pose } from './pose.js';
@@ -11,7 +11,6 @@ import type { Vec3 } from '../math.js';
 
 /** Bones of the skeleton (body.ts) */
 export const BONES = 24;
-const ry = (a: number) => quat(a, UP);
 
 export class Character {
   heading = Math.PI;

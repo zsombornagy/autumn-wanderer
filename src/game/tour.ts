@@ -64,7 +64,7 @@ const SHOTS: Shot[] = [
   {
     len: 8,
     start: [-6, 100],
-    cam: (g, t) => {
+    cam: (_g, t) => {
       const e = slow(t);
       return look([lerp(19, 8, e), lerp(1.3, 4.5, e), lerp(66, 14, e)], [lerp(0, -60, e), lerp(9, 24, e), lerp(-30, -180, e)], 46);
     },

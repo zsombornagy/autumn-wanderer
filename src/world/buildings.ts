@@ -19,7 +19,7 @@ import {
   type Vec2,
   type Vec3,
 } from '../math.js';
-import { EMISSIVE, FLUTTER, LATTICE, MAT, METAL, MOSSY, Mesh, SKIN, TRIPLANAR, rgba } from './mesh.js';
+import { EMISSIVE, FLUTTER, LATTICE, MAT, METAL, MOSSY, Mesh, TRIPLANAR, rgba } from './mesh.js';
 import { allSides, box, parts, stone, turnedSides, type Box, type Parts } from './parts.js';
 
 const vermilion: Vec3 = [0.5, 0.1, 0.045],
@@ -800,7 +800,6 @@ function stairs(m: Mesh, s: Stair) {
     xc = (s.x0 + s.x1) / 2,
     tilt = Math.atan2(rise, s.run),
     L = Math.hypot(s.run, rise),
-    at = (z: number) => s.A + (s.zS - z) * s.slope, // the line of the nosings
     floors: Box[] = [{ ...box([xc, (s.A + s.B) / 2 - 0.1, (s.zS + s.zE) / 2], [s.W / 2, 0.1, s.run / 2], s.slope), ramp: true }],
     rng = new RNG(Math.round(s.A * 100)),
     solids: Box[] = [];

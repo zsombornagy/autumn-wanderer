@@ -44,6 +44,8 @@ void main() {
 
 float D_GGX(float nh, float a) { float a2 = a * a, f = (nh * a2 - nh) * nh + 1.0; return a2 / (PI * f * f + 1e-7); }
 float V_Smith(float nv, float nl, float a) { float a2 = a * a; return 0.5 / (nl * sqrt(nv * nv * (1.0 - a2) + a2) + nv * sqrt(nl * nl * (1.0 - a2) + a2) + 1e-5); }
+/** How deep under the trees a point is, 0..1: the shade map that placement paints under each crown (treeT.x), only below the crowns */
+float underCanopy(vec3 p, sampler2D treeT, sampler2D H) { return textureLod(treeT, worldToUV(p.xz), 0.0).x * (1.0 - smoothstep(4.5, 15.0, p.y - heightAt(H, p.xz))); }
 
 #pragma kernel lighting
 layout(location = 0) out vec4 o;
@@ -97,7 +99,7 @@ void main() {
     if (u.flash.w > 0.001) irr += u.flashCol.rgb * (0.22 + 0.12 * nA.y);
     // under a dense canopy little of the sky gets through: the forest floor, trunks and undergrowth are dark, and where the sun finds a gap
     // it stands out, as shafts and bright patches
-    float canopy = textureLod(U_treeT, worldToUV(P.xz), 0.0).x * (1.0 - smoothstep(5.0, 14.0, P.y - heightAt(U_H, P.xz)));
+    float canopy = underCanopy(P, U_treeT, U_H);
     irr *= mix(1.0, 0.36, canopy);
     c += dif / PI * irr * aoC * 1.35 * sky;             // indoors (sky < 1), only what comes in through the door
     vec3 R = reflect(-V, N); float hor = saturate(1.0 + R.y * 1.6); vec3 spec = mix(skyWithClouds(vec3(R.x, abs(R.y) * .9 + .04, R.z), U_Sky, U_Cl, false), shIrradiance(U_sh, R) / PI, smoothstep(0.12, 0.6, rough)) * hor;
@@ -140,7 +142,7 @@ vec4 inject(int slice) {
     vec2 uv = (vec2(id.xy) + 0.5 + (vec2(fract(fr * .7549), fract(fr * .5698)) - .5) * 0.9) / dim.xy; float z = froxelZ((float(id.z) + j) / dim.z);
     vec3 dir = u.camFwd.xyz + u.camRight.xyz * (uv.x * 2.0 - 1.0) + u.camUp.xyz * (1.0 - uv.y * 2.0); vec3 p = u.camPos.xyz + dir * z; float den = fogDensity(p, U_N3);
     // a faint haze under the trees, for the sun coming through gaps in the canopy to show as shafts
-    den += 0.0032 * u.post.z * textureLod(U_treeT, worldToUV(p.xz), 0.0).x * (1.0 - smoothstep(4.0, 16.0, p.y - heightAt(U_H, p.xz)));
+    den += 0.0032 * u.post.z * underCanopy(p, U_treeT, U_H);
     float vis = terrainSun(p, U_SH); if (vis > 0.01) vis *= shadowHard(p, U_SM, U_SM_c) * mix(1.0, cloudShadow(p, U_noise), .7); float c = dot(normalize(dir), u.sunDir.xyz); float ph = mix(hg(c, 0.76), hg(c, 0.15), 0.45);
     vec3 S = (u.sunColor.rgb * vis * ph + fogAmbient(U_sh)) * den;
     for (uint i = 0u; i < u.counts.x; i++) { vec3 l = u.lightPos[i].xyz - p; float d2 = dot(l, l), r = u.lightPos[i].w; if (d2 < r * r) S += u.lightCol[i].rgb * sq(saturate(1.0 - d2 / (r * r))) / (d2 + .4) * den * 0.25; }

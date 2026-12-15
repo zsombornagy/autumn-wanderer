@@ -1,7 +1,7 @@
 // The people of the valley: villagers, pilgrims and monks walking the path. Each has a stretch of path it goes up and down, keeping to its
 // side, slowing for whoever is in the way, and stopping now and then at a wayside shrine to bow. They are animated by the same procedural
 // walk as the wanderer (character.ts, pose.ts), without the cape; far from the camera only their position is kept up
-import { RNG, clamp, lerp, mix3, sstep, type Vec3 } from '../math.js';
+import { RNG, clamp, mix3, sstep, type Vec3 } from '../math.js';
 import { Character } from './character.js';
 import type { Environment } from './environment.js';
 import type { World } from '../world/world.js';
