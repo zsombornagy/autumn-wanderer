@@ -43,12 +43,15 @@ void main() {
     vec2 d = normalize(c + 1e-3);
     float gap = smoothstep(0.72, 0.98, dot(d, U_g.sunAz.xy));
     float m = smoothstep(380.0, 1650.0, r + 190.0 * tfbm(p / 500.0, vec2(4096), 2, 41.0));
-    float ridge = tridge(w / 900.0, vec2(4096), 5, 51.0);
+    float ridge = tridge(w / 900.0, vec2(4096), 7, 51.0);
     float massif = 0.5 + 0.75 * tfbm(p / 1300.0 + 3.3, vec2(4096), 2, 61.0);
     float mh = pow(m, 1.45) * (250.0 + 720.0 * ridge * massif + 260.0 * massif);
     mh *= mix(1.0, 0.22, gap);
     float back = saturate(dot(d, normalize(vec2(-0.35, -1))));         // hero peaks behind the pagoda
     mh *= 0.72 + 0.62 * back * back;
+    // broken, rocky relief, more of it the higher it stands: without it the ridges' faces are flat planes between straight creases
+    float rough = smoothstep(60.0, 320.0, mh);
+    mh += rough * (tfbm(w / 150.0 + 7.1, vec2(4096), 4, 81.0) * 26.0 + tfbm(p / 41.0, vec2(4096), 3, 82.0) * 6.0 * (0.4 + 0.6 * ridge));
     h += mh;
 
     // pagoda hill with a flat top

@@ -64,7 +64,7 @@ The shaders are GLSL files in `src/shaders/`. Each holds shared code and entry p
 
 Nothing is downloaded but the code (under 1 MB). Building the world takes about two seconds on a laptop, including compiling the shaders. The character's body is built in a worker meanwhile.
 
-**Terrain** (`worldgen.glsl`). A GPU pass writes a 2048² heightfield covering 4 × 4 km: ridged noise for the mountains, a carved basin for the lake, and gullies that follow the slope to imitate erosion. The heights are read back once. TypeScript then lays a spline path from the meadow to the pagoda and a second pass flattens the ground around it. Physics, camera and shaders all evaluate the same cubic B-spline over this grid, so feet and ground agree.
+**Terrain** (`worldgen.glsl`). A GPU pass writes a 2048² heightfield covering 4 × 4 km: ridged noise for the mountains, with broken rocky relief that grows with altitude (without it their faces would be flat planes between straight creases), a carved basin for the lake, and gullies that follow the slope to imitate erosion. The heights are read back once. TypeScript then lays a spline path from the meadow to the pagoda and a second pass flattens the ground around it. Physics, camera and shaders all evaluate the same cubic B-spline over this grid, so feet and ground agree.
 
 **Materials.** Thirteen PBR materials (soil, path, rock, bark, roof tile, cloth, straw, plaster and others) are drawn by GPU passes into texture arrays: colour and height in one, normal, roughness and occlusion in the other. Height lets materials interlock, so pebbles stick out of the soil instead of fading into it. Nothing built is laid perfectly: the dressed stone breaks its courses unevenly, some stones stand proud or are sunk, chipped or cracked across; the lime plaster shows trowel sweeps, damp and hairline cracks; the stone steps on the path are each a few stones of their own lengths, placed turned and settled differently.
 
@@ -142,7 +142,8 @@ One full-screen pass turns the G-buffer into light. For each pixel it adds:
 
 - the key light (sun, moon or lightning) with a GGX specular model and the shadows from 3.3
 - **transmission**: leaves, grass and cloth glow when the light is behind them
-- ambient light from the sky harmonics, darkened by occlusion with a multi-bounce tint
+- ambient light from the sky harmonics, darkened by occlusion with a multi-bounce tint, and by the canopy: under dense trees (the shade map that placement paints) little sky gets through, so the forest floor and trunks are dark and the sun through gaps stands out
+- **skin** is told apart by its specular scale: light wraps a little past the terminator with a red edge, and backlight glows red
 - sky reflections for smooth surfaces
 - up to 32 lamps, each lighting a wide pool (its falloff is soft close to the flame, so it can reach far without burning out near it), chosen for what they add to the view (in view, bright, close) and faded in and out as the choice changes, so far lanterns light the path too
 
@@ -152,7 +153,7 @@ One full-screen pass turns the G-buffer into light. For each pixel it adds:
 
 ![Fog](img/pass-fog.jpg)
 
-The view frustum is divided into 160 × 96 × 64 cells, spaced exponentially up to 420 m. Each cell stores fog density and the light scattered towards the camera, including shadows, which is where the light shafts come from. Cells are jittered and blended with the previous frame, then accumulated front to back. Beyond the volume an analytic haze takes over with the colour of the sky. Around sunrise a thicker mist lies in the valley, a layer some 16 m deep that drifts with the wind; it is gone by the time a walk starts, and a little comes back at dusk.
+The view frustum is divided into 160 × 96 × 64 cells, spaced exponentially up to 420 m. Each cell stores fog density and the light scattered towards the camera, including shadows, which is where the light shafts come from. Cells are jittered and blended with the previous frame, then accumulated front to back. Beyond the volume an analytic haze takes over with the colour of the sky. A faint haze hangs under dense canopy, so sun through the gaps shows as shafts. Around sunrise a thicker mist lies in the valley, a layer some 16 m deep that drifts with the wind; it is gone by the time a walk starts, and a little comes back at dusk.
 
 ### 3.7 Water
 
@@ -243,6 +244,7 @@ There are no keyframes. `src/game/character.ts` moves the character (walking, ju
 - **Pelvis and spine** vault over the standing leg when walking, sink when running, and twist against each other. Walking, the knees stay softly bent, so the legs reach each next step without the hips dropping into it: the head rises and falls about 3 cm, smoothly, instead of jolting down at every heel strike
 - **Arms** swing against the legs with a lagging forearm. In strong wind the right hand holds the hat
 - **Head** stays nearly level, steadied against the shoulders' twist but leaning a little with the body, and looks where the camera looks
+- **Unhurried steps**: a walk at 2.1 m/s takes about 150 steps a minute, and the swinging foot slows evenly to the ground instead of stopping just above it. The stride drifts a few per cent longer and shorter, the steps slower or quicker with it, so the speed stays the same
 - **No two steps alike**: the swing of hips, shoulders and arms wanders a little from step to step, and now and then a walker glances aside. The villagers each start at their own point in these slow rhythms, so they are never in step
 - **Reactions**: leaning into acceleration, turns and wind, bowing in rain, and holding the hat in a storm
 - **Jumping**: a short crouch, then a ballistic arc. Standing, the knees tuck at the top and the arms rise; running, the legs split into a leap and the arms swing against them. The feet reach for the ground before landing, and the legs absorb the impact in proportion to the fall speed. In the air the cape falls with the body

@@ -84,13 +84,13 @@ function foot(c: Character, ph0: number, s: number, v: number): Foot {
     // walking: a low arc. Running: the foot carries on back after push-off while the heel folds up, the knee drives forward,
     // and the foot reaches past its landing spot and sweeps back to meet the ground nearly at rest
     const t = (ph - duty) / (1 - duty),
-      m = (-sl / duty) * (1 - duty) * lerp(0.75, 1, run),
+      m = (-sl / duty) * (1 - duty) * lerp(0.8, 1, run),
       t2 = t * t,
       t3 = t2 * t;
     pl = 0;
     z = (2 * t3 - 3 * t2 + 1) * z1 + (t3 - 2 * t2 + t) * m + (3 * t2 - 2 * t3) * z0 + (t3 - t2) * m; // leaves and meets the ground at (nearly) its speed
     const early = (k: number) => 1 - (1 - t) ** k; // fast at first, but never a jump
-    const walkY = 0.045 * Math.max(0, Math.sin(Math.PI * t ** 0.85)) ** 1.2,
+    const walkY = 0.045 * Math.max(0, Math.sin(Math.PI * t ** 1.08)) ** 1.1, // no hovering before the heel comes down: it carries on to the ground
       runY = 0.48 * Math.sin(Math.PI * early(1.9)) ** 1.6 + 0.1 * Math.sin(Math.PI * t) ** 0.8 * sstep(0.3, 0.65, t);
     y = lerp(walkY, runY, run);
     pitch = lerp(lift + 0.6 * run * Math.sin(Math.PI * early(1.6)), strike, sstep(lerp(0.08, 0.45, run), 0.92, t));

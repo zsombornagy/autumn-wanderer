@@ -4,8 +4,8 @@ import { lerp, sat } from '../math.js';
 /** Walking and running speed of the wanderer, m/s */
 export const WALK = 2.1,
   RUN = 6.8;
-/** Length of a full gait cycle, two steps. Runners mostly lengthen their stride to go faster: about 2.5 m at a jog, 3.35 m at a sprint */
-export const stride = (v: number, run: number) => lerp(lerp(0.62, 1.5, sat(v / 1.75)), lerp(2.5, 3.35, sat((v - 3) / 2.6)), run);
+/** Length of a full gait cycle, two steps: a walk at 2.1 m/s takes about 150 steps a minute, unhurried. Runners mostly lengthen their stride to go faster: about 2.5 m at a jog, 3.35 m at a sprint */
+export const stride = (v: number, run: number) => lerp(lerp(0.62, 1.66, sat(v / 2)), lerp(2.5, 3.35, sat((v - 3) / 2.6)), run);
 /** Jumping: gravity (a little more than real, so that jumps feel quick), take-off speed standing and running, crouch before take-off */
 export const GRAVITY = 17,
   LIFT = 4.7,

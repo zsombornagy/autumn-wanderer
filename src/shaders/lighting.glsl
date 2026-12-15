@@ -60,6 +60,8 @@ uniform sampler2D U_noise;  // sLinRep
 uniform sampler2D U_Sky;  // sLin
 uniform sampler2D U_Cl;  // sLinRepU
 uniform sampler2D U_sh;
+uniform sampler2D U_treeT;  // sLin
+uniform sampler2D U_H;  // sLin
 void main() {
     uvec2 id = uvec2(gl_FragCoord.xy);
     float d = texelFetch(U_D, ivec2(id), 0).x; if (d <= 0.0) { o = vec4(0); return; }
@@ -93,9 +95,13 @@ void main() {
     // ambient: sky SH plus sun-lit ground bounce
     vec3 nA = normalize(mix(N, vec3(0, 1, 0), tr * 0.25)); vec3 irr = shIrradiance(U_sh, nA); if (tr > 0.01) irr = mix(irr, shIrradiance(U_sh, -nA), tr * 0.3);
     if (u.flash.w > 0.001) irr += u.flashCol.rgb * (0.22 + 0.12 * nA.y);
+    // under a dense canopy little of the sky gets through: the forest floor, trunks and undergrowth are dark, and where the sun finds a gap
+    // it stands out, as shafts and bright patches
+    float canopy = textureLod(U_treeT, worldToUV(P.xz), 0.0).x * (1.0 - smoothstep(5.0, 14.0, P.y - heightAt(U_H, P.xz)));
+    irr *= mix(1.0, 0.36, canopy);
     c += dif / PI * irr * aoC * 1.35 * sky;             // indoors (sky < 1), only what comes in through the door
     vec3 R = reflect(-V, N); float hor = saturate(1.0 + R.y * 1.6); vec3 spec = mix(skyWithClouds(vec3(R.x, abs(R.y) * .9 + .04, R.z), U_Sky, U_Cl, false), shIrradiance(U_sh, R) / PI, smoothstep(0.12, 0.6, rough)) * hor;
-    vec3 ks = F0 + (max(vec3(1.0 - rough) * f90, F0) - F0) * pow(1.0 - nv, 5.0); vec2 ab = vec2(-1.04, 1.04) * (min(sq(1.0 - rough), exp2(-9.28 * nv)) * (1.0 - rough) + rough * 0.0 + (0.0425 - 0.0275 * rough)) + vec2(1.0 - rough * .5, 0) ; c += spec * ks * aoT * saturate(1.15 - 0.65 * rough) * sky;
+    vec3 ks = F0 + (max(vec3(1.0 - rough) * f90, F0) - F0) * pow(1.0 - nv, 5.0); vec2 ab = vec2(-1.04, 1.04) * (min(sq(1.0 - rough), exp2(-9.28 * nv)) * (1.0 - rough) + rough * 0.0 + (0.0425 - 0.0275 * rough)) + vec2(1.0 - rough * .5, 0) ; c += spec * ks * aoT * saturate(1.15 - 0.65 * rough) * sky * mix(1.0, 0.5, canopy);
     // lamps: the falloff is soft near the flame, so a lamp can light far without burning out close by
     for (uint i = 0u; i < u.counts.x; i++) { vec3 l = u.lightPos[i].xyz - P; float d2 = dot(l, l), r = u.lightPos[i].w; if (d2 > r * r) continue; float at = sq(saturate(1.0 - sq(d2 / (r * r)))) / (d2 + 0.7); l = normalize(l); vec3 h = normalize(l + V); float k = saturate(dot(N, l)); c += u.lightCol[i].rgb * at * (k * (dif / PI + F0 * D_GGX(saturate(dot(N, h)), a) * 0.25) + dif * tr * 0.12); }
     // the eye never sees nothing: at night, a faint cool light everywhere, even under storm clouds and in the forest
@@ -111,7 +117,7 @@ float froxelS(float z) { return saturate(log(max(z, 0.4) / 0.4) / log(FROXEL_FAR
 float fogDensity(vec3 p, sampler3D N3) {
     float n = textureLod(N3, (p + vec3(u.wind.x, 0.05, u.wind.y) * 1.3 * u.camPos.w) / vec3(95, 42, 95), 0.0).x; float n2 = textureLod(N3, (p + vec3(u.wind.x, 0, u.wind.y) * 2.1 * u.camPos.w) / vec3(31, 17, 31), 0.0).y;
     float low = exp(-max(p.y - 1.0, 0.0) / 7.5), hi = exp(-max(p.y, 0.0) / 85.0); float m = smoothstep(0.15, 0.85, n * .7 + n2 * .45), mist = (u.weather.y - 1.0) * exp(-max(p.y - 2.0, 0.0) / 16.0);      // sunrise mist lies thicker and higher in the valley
-    return u.post.z * (0.00042 * hi + 0.0034 * low * m + 0.0011 * mist * mix(0.35, 1.0, m));
+    return u.post.z * (0.00042 * hi + 0.0034 * low * m + 0.0018 * mist * mix(0.35, 1.0, m));
 }
 vec3 fogAmbient(sampler2D sh) { return texelFetch(sh, ivec2(0, 0), 0).rgb * 0.282095 * 1.15; }
 vec3 precipHaze(sampler2D sh) { return fogAmbient(sh) * 0.92 + u.flashCol.rgb * 0.05; }
@@ -125,12 +131,16 @@ uniform sampler2D U_SH;  // sLin
 uniform sampler2D U_noise;  // sLinRep
 uniform sampler3D U_N3;  // sLinRep
 uniform sampler2D U_sh;
+uniform sampler2D U_treeT;  // sLin
+uniform sampler2D U_H;  // sLin
 // the light scattered in one cell, and its density
 vec4 inject(int slice) {
     uvec3 id = uvec3(uvec2(gl_FragCoord.xy), uint(slice));
     float fr = fmod(u.params.x, 16.0); float j = fract(ign(vec2(id.xy), 0.0) + fr * 0.61803); vec3 dim = vec3(FROXEL_W, FROXEL_H, FROXEL_D);
     vec2 uv = (vec2(id.xy) + 0.5 + (vec2(fract(fr * .7549), fract(fr * .5698)) - .5) * 0.9) / dim.xy; float z = froxelZ((float(id.z) + j) / dim.z);
     vec3 dir = u.camFwd.xyz + u.camRight.xyz * (uv.x * 2.0 - 1.0) + u.camUp.xyz * (1.0 - uv.y * 2.0); vec3 p = u.camPos.xyz + dir * z; float den = fogDensity(p, U_N3);
+    // a faint haze under the trees, for the sun coming through gaps in the canopy to show as shafts
+    den += 0.0032 * u.post.z * textureLod(U_treeT, worldToUV(p.xz), 0.0).x * (1.0 - smoothstep(4.0, 16.0, p.y - heightAt(U_H, p.xz)));
     float vis = terrainSun(p, U_SH); if (vis > 0.01) vis *= shadowHard(p, U_SM, U_SM_c) * mix(1.0, cloudShadow(p, U_noise), .7); float c = dot(normalize(dir), u.sunDir.xyz); float ph = mix(hg(c, 0.76), hg(c, 0.15), 0.45);
     vec3 S = (u.sunColor.rgb * vis * ph + fogAmbient(U_sh)) * den;
     for (uint i = 0u; i < u.counts.x; i++) { vec3 l = u.lightPos[i].xyz - p; float d2 = dot(l, l), r = u.lightPos[i].w; if (d2 < r * r) S += u.lightCol[i].rgb * sq(saturate(1.0 - d2 / (r * r))) / (d2 + .4) * den * 0.25; }

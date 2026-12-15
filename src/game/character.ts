@@ -68,9 +68,10 @@ export class Character {
   hipGround = 0;
   /** the slope of the way ahead, rise over run, eased: positive going up */
   climb = 0;
-  /** steps are this much shorter on steep ground */
+  /** steps are this much shorter on steep ground; and no two stretches of walking alike, the stride drifts a few per cent longer and
+   *  shorter, the steps slower or quicker with it, so the speed stays the same. Slowly enough that a planted foot never visibly slides */
   get stepScale() {
-    return 1 / (1 + 1.6 * Math.abs(this.climb));
+    return (1 + 0.07 * vnoise(this.time * 0.45, 5.3, 1.9)) / (1 + 1.6 * Math.abs(this.climb));
   }
   dt = 0;
   /** Put it in the world with teleport() once the ground exists. capeRate: cape simulation steps per second, or 0 for no cape */

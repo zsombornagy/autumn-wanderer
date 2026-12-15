@@ -286,9 +286,18 @@ export class Renderer {
     const gb = { D: t.depth, G0: t.g0, G1: t.g1, G2: t.g2 };
     G.pass('ssao', t.ao, { D: t.depth, Nt: t.g1 });
     this.onMark?.('ssao');
-    G.pass('lighting', t.lit, { ...gb, ...skyT, AO: t.ao, SM: shadows.map, SH: T.sunHeight, noise: T.noise2D });
+    G.pass('lighting', t.lit, {
+      ...gb,
+      ...skyT,
+      AO: t.ao,
+      SM: shadows.map,
+      SH: T.sunHeight,
+      noise: T.noise2D,
+      treeT: T.treeMap,
+      H: T.height,
+    });
     this.onMark?.('lighting');
-    this.fog.update(f, { SM: shadows.map, SH: T.sunHeight, noise: T.noise2D, N3: T.noise3D, sh });
+    this.fog.update(f, { SM: shadows.map, SH: T.sunHeight, noise: T.noise2D, N3: T.noise3D, sh, treeT: T.treeMap, H: T.height });
     this.onMark?.('fog');
 
     // water reads a copy of the lit scene
