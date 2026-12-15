@@ -182,12 +182,21 @@ class Skinned {
               sz += (a >> 2) + (ax === 2 ? t : 0);
               n++;
             }
-          const p: Vec3 = [lo[0] + (x + sx / n) * h, lo[1] + (y + sy / n) * h, lo[2] + (z + sz / n) * h];
-          const g = norm([
-            sdf([p[0] + e, p[1], p[2]]) - sdf([p[0] - e, p[1], p[2]]),
-            sdf([p[0], p[1] + e, p[2]]) - sdf([p[0], p[1] - e, p[2]]),
-            sdf([p[0], p[1], p[2] + e]) - sdf([p[0], p[1], p[2] - e]),
-          ]);
+          const p: Vec3 = [lo[0] + (x + sx / n) * h, lo[1] + (y + sy / n) * h, lo[2] + (z + sz / n) * h],
+            grad = (p: Vec3) =>
+              norm([
+                sdf([p[0] + e, p[1], p[2]]) - sdf([p[0] - e, p[1], p[2]]),
+                sdf([p[0], p[1] + e, p[2]]) - sdf([p[0], p[1] - e, p[2]]),
+                sdf([p[0], p[1], p[2] + e]) - sdf([p[0], p[1], p[2] - e]),
+              ]);
+          // the average of the crossings lies off the surface by up to a quarter of a cell, which bends whatever is painted on it
+          // (an eyelid, a lip line): two steps along the gradient put the vertex back on it
+          for (let k = 0; k < 2; k++) {
+            const gk = grad(p),
+              dk = Math.max(-h * 0.5, Math.min(h * 0.5, sdf(p)));
+            for (let a = 0; a < 3; a++) p[a] -= gk[a] * dk;
+          }
+          const g = grad(p);
           // weights fall off with the fifth power of the distance to each bone; the four strongest are kept
           const w = bones
               .map(b => {
@@ -397,21 +406,21 @@ export function buildBody(): MeshData {
     const q: Vec3 = [Math.abs(p[0]), p[1], p[2]];
     // a skull that the face grows out of, not a mask on a ball: the forehead slopes back, the midface and jaw blend into the sides,
     // cheekbones and brow are ridges rather than lumps, the nose stands out from the face, and the chin is a chin
-    let d = ell(p, [0, 1.672, -0.02], [0.074, 0.096, 0.099]);
-    d = smin(d, ell(p, [0, 1.612, 0.021], [0.051, 0.064, 0.07]), 0.036); // midface
-    d = smin(d, cone(q, [0.046, 1.584, -0.008], [0.011, 1.549, 0.068], 0.014, 0.015), 0.024); // jaw, narrowing to the chin
+    let d = ell(p, [0, 1.668, -0.02], [0.077, 0.091, 0.099]);
+    d = smin(d, ell(p, [0, 1.612, 0.018], [0.061, 0.064, 0.07]), 0.042); // midface
+    d = smin(d, cone(q, [0.051, 1.586, -0.008], [0.013, 1.549, 0.066], 0.016, 0.016), 0.03); // jaw, narrowing to the chin
     d = smin(d, ell(p, [0, 1.546, 0.076], [0.019, 0.015, 0.014]), 0.014); // chin
-    d = smin(d, ell(q, [0.046, 1.626, 0.052], [0.024, 0.012, 0.022]), 0.028); // cheekbones
+    d = smin(d, ell(q, [0.05, 1.624, 0.048], [0.026, 0.016, 0.026]), 0.034); // cheekbones
     d = smin(d, cone(p, [0, 1.42, -0.018], [0, 1.57, -0.014], 0.054, 0.049), 0.03); // neck
     d = smin(d, cone(q, [0.008, 1.661, 0.082], [0.046, 1.659, 0.064], 0.011, 0.008), 0.016); // brow
     d = Math.max(d, -ell(q, [0.032, 1.641, 0.099], [0.021, 0.013, 0.018]));
     d = smin(d, ell(q, [0.032, 1.64, 0.068], [0.0165, 0.0125, 0.0155]), 0.004); // socket and eyeball
-    d = smin(d, cone(p, [0, 1.652, 0.086], [0, 1.609, 0.108], 0.0066, 0.0098), 0.01); // the bridge of the nose
-    d = smin(d, ell(p, [0, 1.6065, 0.1065], [0.0102, 0.009, 0.0095]), 0.005); // its tip
-    d = smin(d, ell(q, [0.0118, 1.6015, 0.0955], [0.0074, 0.0064, 0.0078]), 0.005); // and wings
+    d = smin(d, cone(p, [0, 1.652, 0.086], [0, 1.609, 0.104], 0.0066, 0.0098), 0.012); // the bridge of the nose
+    d = smin(d, ell(p, [0, 1.6065, 0.1025], [0.0104, 0.009, 0.0095]), 0.007); // its tip
+    d = smin(d, ell(q, [0.0118, 1.6015, 0.0925], [0.0074, 0.0064, 0.0078]), 0.007); // and wings
     d = smin(d, cone(q, [0, 1.5755, 0.0885], [0.017, 1.5725, 0.0805], 0.0062, 0.0045), 0.006);
     d = smin(d, cone(q, [0, 1.5655, 0.0875], [0.014, 1.5675, 0.0805], 0.0068, 0.0048), 0.005); // lips
-    d = smin(d, ell(q, [0.076, 1.634, -0.012], [0.0062, 0.029, 0.017]), 0.005); // ears
+    d = smin(d, ell(q, [0.075, 1.632, -0.01], [0.0075, 0.026, 0.015]), 0.009); // ears, close to the head
     return smin(d, cone(p, [0, 1.7, -0.1], [0, 1.705, -0.137], 0.022, 0.03), 0.015); // a topknot or a bun
   });
   // straw hat (kasa)

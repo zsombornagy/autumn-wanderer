@@ -173,8 +173,8 @@ export function pose(c: Character, v: number, brace: number) {
   c.hipGround = c.fresh ? hg : c.hipGround + (hg - c.hipGround) * (1 - Math.exp(-c.dt * lerp(30, 7, steady)));
   // pelvis: vaults over the planted leg when walking, drops into it when running
   const mid = (phase - duty * 0.5) * 2 * TAU,
-    bobW = 0.011 * cos(mid) - 0.034,
-    bobR = -0.028 * cos(mid) - 0.095,
+    bobW = 0.018 * cos(mid) - 0.03,
+    bobR = -0.028 * cos(mid) - 0.075,
     side1 = cos((phase - duty * 0.5) * TAU);
   const hip: Vec3 = [
     side1 * lerp(0.026, 0.012, run) * amp * ground + shift * 0.028,
@@ -182,11 +182,13 @@ export function pose(c: Character, v: number, brace: number) {
       crouch * 0.24 -
       curl * 0.42 +
       lerp(bobW, bobR, run) * amp * ground -
-      0.025 * amp * (1 - run) * ground - // walking on softly bent knees, so the legs reach the next step without the hips dropping into it
+      0.01 * amp * (1 - run) * ground - // the knees a little soft, but the leg nearly straight over the planted foot: lower, and the walk looks crouched
       idle * 0.012 +
       c.hipGround +
       breath * 0.0015,
-    -0.01 * idle,
+    -0.01 * idle -
+      // the body is slowest over the planted foot and quickest between steps, not carried along at an even speed
+      lerp(0.012, 0.007, run) * Math.sin(mid) * amp * ground,
   ];
   const lean =
       (0.015 +
@@ -301,8 +303,8 @@ export function pose(c: Character, v: number, brace: number) {
       swing = lerp(lerp(lerp(swingG, swingA, air), 0.25, glide), 0.75, curl),
       el = lerp(lerp(lerp(0.16 + 0.1 * amp, 1.5, run) + lerp(0.2, 0.28, run) * lag * amp, lerp(0.5, 1.1, leap), air), 1.25, curl),
       spread = s * 1.2 * glide; // gliding: arms out to the sides, holding the cape open
-    const qu = qchain(qC, rx(-swing), rz(s * (-0.06 + 0.1 * run) * (1 - glide) * (1 - curl) + spread + s * 0.18 * curl)),
-      qf = qchain(qu, rx(-max(0.08, lerp(el, 0.12, glide))), rz(-s * (0.1 + 0.4 * run) * (1 - glide)));
+    const qu = qchain(qC, rx(-swing), rz(s * (-0.035 + 0.085 * run) * (1 - glide) * (1 - curl) + spread + s * 0.18 * curl)),
+      qf = qchain(qu, rx(-max(0.08, lerp(el, 0.12, glide))), rz(-s * (0.03 + 0.47 * run) * (1 - glide))); // walking, the hands hang by the thighs
     P[u] = child(u, 2, qC);
     P[u][1] += 0.004 * breath * idle;
     P[u + 1] = child(u + 1, u, qu);
