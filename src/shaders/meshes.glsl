@@ -171,9 +171,9 @@ void paintHead(vec3 p, float aa, inout vec3 c, inout float h, inout bool skin, i
     if (z > .045) {
         // eyes: almond shaped, outer corners a little up. Sclera shaded under the lid; a brown iris with streaks and a dark rim; pupil; catchlight
         vec2 e = vec2(ax - .0325, q.y) / U_face.z; e.y -= (.10 + .08 * fem) * e.x;
-        float w = .0165, lid = .0075 * (1.0 - sq(e.x / w)), lo = .0052 * (1.0 - sq(e.x / w));
+        float w = .0165, lid = .0082 * (1.0 - sq(e.x / w)), lo = .0056 * (1.0 - sq(e.x / w));
         float open = smoothstep(aa, -aa, e.y - lid * .86) * smoothstep(aa, -aa, -e.y - lo * .84) * step(abs(e.x), w);
-        vec3 sclera = vec3(.74, .70, .66) * (1.0 - .22 * smoothstep(-.003, .005, e.y) - .2 * smoothstep(.008, .016, abs(e.x)));
+        vec3 sclera = vec3(.78, .74, .70) * (1.0 - .22 * smoothstep(-.003, .005, e.y) - .2 * smoothstep(.008, .016, abs(e.x)));
         vec2 ic = e - vec2(-.0008, .0006); float r = length(ic);
         vec3 iris = vec3(.13, .075, .04) * (1.0 + .5 * smoothstep(.0055, .0025, r) * (.6 + .4 * vn3(vec3(atan(ic.y, ic.x) * 8.0, r * 600.0, 0.0))));
         iris = mix(iris, vec3(.015, .01, .008), smoothstep(.0048, .0060, r)); iris = mix(iris, vec3(.008), smoothstep(.0027, .0021, r));
@@ -207,8 +207,8 @@ void paintHead(vec3 p, float aa, inout vec3 c, inout float h, inout bool skin, i
     // hair: short with a topknot, the hairline over the brow and round the ears; long, tied back, parted; or shaved, only a shadow of it
     // the hairline round the head, by the angle from the front: a soft arc over the forehead, a little higher at the temples, down to
     // sideburns in front of the ears, and low at the nape
-    float th = atan(ax, z + .014), edge = .0055 + .002 * vn3(p * 400.0);
-    float hy = th < 1.5 ? mix(1.709 + .006 * smoothstep(.25, .75, th), 1.632, smoothstep(.95, 1.4, th)) : mix(1.632, 1.565, smoothstep(1.55, 2.0, th));
+    float th = atan(ax, z + .014), edge = .0055 + .002 * vn3(p * 400.0) + .006 * smoothstep(.8, 1.3, th) * smoothstep(1.7, 1.4, th);
+    float hy = th < 1.5 ? mix(1.709 + .006 * smoothstep(.25, .75, th), 1.632, smoothstep(.9, 1.5, th)) : mix(1.632, 1.565, smoothstep(1.55, 2.0, th));
     if (style > 1.5) hy = th < 1.5 ? mix(1.712 - .010 * smoothstep(.15, .7, th), 1.655, smoothstep(.8, 1.45, th)) : mix(1.655, 1.575, smoothstep(1.6, 2.1, th));
     float hl = smoothstep(-edge, edge, y - hy - .0015 * (vn3(p * 250.0) - .5));
     hl *= 1.0 - smoothstep(.074, .078, ax) * step(abs(z + .008), .022) * step(y, style > 1.5 ? 1.648 : 1.665);         // not over the ears
