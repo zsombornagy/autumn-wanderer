@@ -190,11 +190,13 @@ class Skinned {
                 sdf([p[0], p[1], p[2] + e]) - sdf([p[0], p[1], p[2] - e]),
               ]);
           // the average of the crossings lies off the surface by up to a quarter of a cell, which bends whatever is painted on it
-          // (an eyelid, a lip line): two steps along the gradient put the vertex back on it
+          // (an eyelid, a lip line): two steps along the gradient put the vertex back on it, kept inside its own cell, since in a tight
+          // crease (beside the nose) a vertex pushed into the next cell folds its triangles over and leaves a hole
+          const c0 = [lo[0] + x * h, lo[1] + y * h, lo[2] + z * h];
           for (let k = 0; k < 2; k++) {
             const gk = grad(p),
               dk = Math.max(-h * 0.5, Math.min(h * 0.5, sdf(p)));
-            for (let a = 0; a < 3; a++) p[a] -= gk[a] * dk;
+            for (let a = 0; a < 3; a++) p[a] = Math.max(c0[a], Math.min(c0[a] + h, p[a] - gk[a] * dk));
           }
           const g = grad(p);
           // weights fall off with the fifth power of the distance to each bone; the four strongest are kept
@@ -410,16 +412,18 @@ export function buildBody(): MeshData {
     d = smin(d, ell(p, [0, 1.608, 0.006], [0.056, 0.06, 0.072]), 0.03); // midface, behind the eyes and nose
     d = smin(d, cone(q, [0.051, 1.586, -0.008], [0.013, 1.549, 0.066], 0.016, 0.016), 0.03); // jaw, narrowing to the chin
     d = smin(d, ell(p, [0, 1.548, 0.074], [0.02, 0.016, 0.016]), 0.014); // chin
-    d = smin(d, ell(p, [0, 1.578, 0.058], [0.032, 0.026, 0.026]), 0.022); // the mouth's curve over the teeth
+    d = smin(d, ell(p, [0, 1.584, 0.06], [0.032, 0.03, 0.03]), 0.022); // the mouth's curve over the teeth, up to the nose
     d = smin(d, ell(q, [0.048, 1.622, 0.04], [0.024, 0.015, 0.024]), 0.03); // cheekbones
     d = smin(d, cone(p, [0, 1.42, -0.018], [0, 1.57, -0.014], 0.052, 0.047), 0.03); // neck
     d = smin(d, cone(q, [0.006, 1.662, 0.08], [0.05, 1.66, 0.062], 0.012, 0.009), 0.018); // brow
-    d = Math.max(d, -ell(q, [0.032, 1.641, 0.099], [0.021, 0.013, 0.018]));
+    d = Math.max(d, -ell(q, [0.034, 1.641, 0.1], [0.018, 0.012, 0.017]));
     d = smin(d, ell(q, [0.032, 1.64, 0.068], [0.017, 0.013, 0.016]), 0.004); // socket and eyeball
     d = smin(d, ell(q, [0.032, 1.6485, 0.0775], [0.0165, 0.0042, 0.0065]), 0.003); // upper lid
-    d = smin(d, cone(p, [0, 1.652, 0.086], [0, 1.609, 0.1], 0.0066, 0.0098), 0.012); // the bridge of the nose
-    d = smin(d, ell(p, [0, 1.6065, 0.0985], [0.0104, 0.009, 0.0095]), 0.007); // its tip
+    d = smin(d, cone(p, [0, 1.652, 0.086], [0, 1.609, 0.102], 0.0066, 0.0098), 0.012); // the bridge of the nose
+    d = smin(d, cone(p, [0, 1.646, 0.078], [0, 1.61, 0.088], 0.013, 0.016), 0.012); // its sides, sloping into the corners of the eyes
+    d = smin(d, ell(p, [0, 1.6065, 0.1005], [0.0104, 0.009, 0.0095]), 0.007); // its tip
     d = smin(d, ell(q, [0.0118, 1.6015, 0.0895], [0.0074, 0.0064, 0.0078]), 0.007); // and wings
+    d = smin(d, cone(p, [0, 1.598, 0.089], [0, 1.579, 0.088], 0.006, 0.008), 0.008); // from under the nose down to the lip
     d = smin(d, cone(q, [0, 1.5755, 0.091], [0.018, 1.5725, 0.081], 0.0072, 0.005), 0.005);
     d = smin(d, cone(q, [0, 1.5652, 0.0903], [0.015, 1.5672, 0.081], 0.008, 0.0054), 0.004); // lips, with some fullness
     d = smin(d, ell(q, [0.079, 1.632, -0.012], [0.006, 0.025, 0.015]), 0.005); // ears, standing a little off the head

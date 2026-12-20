@@ -179,7 +179,7 @@ void paintHead(vec3 p, float aa, inout vec3 c, inout float h, inout bool skin, i
         iris = mix(iris, vec3(.015, .01, .008), smoothstep(.0048, .0060, r)); iris = mix(iris, vec3(.008), smoothstep(.0027, .0021, r));
         vec3 eye = mix(sclera, iris, smoothstep(.0066 + aa, .0066 - aa, r)) * (1.0 - .25 * smoothstep(lid * .2, lid * .86, e.y));
         eye = mix(eye, vec3(.95), smoothstep(.0012, .0006, length(e - vec2(.0016, .0028))));
-        c = mix(c, eye, open); if (open > .5) { skin = false; rough = .08; }
+        c = mix(c, eye, open); if (open > .5) { skin = false; rough = .2; }
         // the upper lid's line and lashes, heavier towards the outer end; a fold above it; a faint lower line
         c = mix(c, HAIR * .6, band(e.y, lid * .86, .0007 + .0005 * smoothstep(-.005, .015, e.x) + .0004 * fem, aa) * step(abs(e.x), w + .001));
         c *= 1.0 - .22 * band(e.y, lid * .86 + .0042, .0009, aa) * step(abs(e.x), w * .9);
