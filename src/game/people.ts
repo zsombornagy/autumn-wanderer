@@ -140,7 +140,8 @@ export class Walker {
       sash: SASHES[Math.floor(rng.f() * SASHES.length)],
       sash2: [rng.r(0.15, 0.35), rng.r(0.1, 0.2), rng.r(0.04, 0.1)],
       scarf: mix3([0.3, 0.255, 0.19], DYES[Math.floor(rng.f() * DYES.length)], rng.r(0, 0.8)),
-      hat: !monk && rng.f() < 0.65,
+      // most wear the straw hat on the road, monks too (the wide kasa of a mendicant), so faces are mostly seen in its shade
+      hat: rng.f() < (monk ? 0.5 : 0.85),
       face: face(rng, monk),
     };
     this.s = rng.r(from, to);

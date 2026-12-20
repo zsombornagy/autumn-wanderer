@@ -406,27 +406,19 @@ export function buildBody(): MeshData {
   // 7 head
   m.net([-0.13, 1.4, -0.18], [0.13, 1.82, 0.16], 0.0056, [B.chest, B.head], MAT.CLOTH, 7, p => {
     const q: Vec3 = [Math.abs(p[0]), p[1], p[2]];
-    // a skull that the face grows out of, not a mask on a ball: the forehead slopes back, the midface and jaw blend into the sides,
-    // cheekbones and brow are ridges rather than lumps, the nose stands out from the face, and the chin is a chin
+    // a simple, soft head, on purpose: a round skull, a face of a few broad forms (cheeks, a mouth over the teeth, a chin), a small
+    // soft nose and a gentle brow. The eyes, brows and mouth are painted on (paintHead); built as shapes they came close enough to a
+    // real face to look wrong in every detail
     let d = ell(p, [0, 1.664, -0.024], [0.08, 0.086, 0.102]);
-    d = smin(d, ell(p, [0, 1.608, 0.006], [0.056, 0.06, 0.072]), 0.03); // midface, behind the eyes and nose
+    d = smin(d, ell(p, [0, 1.608, 0.006], [0.057, 0.06, 0.072]), 0.03); // cheeks
     d = smin(d, cone(q, [0.051, 1.586, -0.008], [0.013, 1.549, 0.066], 0.016, 0.016), 0.03); // jaw, narrowing to the chin
-    d = smin(d, ell(p, [0, 1.548, 0.074], [0.02, 0.016, 0.016]), 0.014); // chin
-    d = smin(d, ell(p, [0, 1.584, 0.06], [0.032, 0.03, 0.03]), 0.022); // the mouth's curve over the teeth, up to the nose
-    d = smin(d, ell(q, [0.048, 1.622, 0.04], [0.024, 0.015, 0.024]), 0.03); // cheekbones
+    d = smin(d, ell(p, [0, 1.549, 0.072], [0.02, 0.016, 0.016]), 0.016); // chin
+    d = smin(d, ell(p, [0, 1.58, 0.058], [0.03, 0.028, 0.028]), 0.024); // the mouth's curve over the teeth
     d = smin(d, cone(p, [0, 1.42, -0.018], [0, 1.57, -0.014], 0.052, 0.047), 0.03); // neck
-    d = smin(d, cone(q, [0.006, 1.662, 0.08], [0.05, 1.66, 0.062], 0.012, 0.009), 0.018); // brow
-    d = Math.max(d, -ell(q, [0.034, 1.641, 0.1], [0.018, 0.012, 0.017]));
-    d = smin(d, ell(q, [0.032, 1.64, 0.068], [0.017, 0.013, 0.016]), 0.004); // socket and eyeball
-    d = smin(d, ell(q, [0.032, 1.6485, 0.0775], [0.0165, 0.0042, 0.0065]), 0.003); // upper lid
-    d = smin(d, cone(p, [0, 1.652, 0.086], [0, 1.609, 0.102], 0.0066, 0.0098), 0.012); // the bridge of the nose
-    d = smin(d, cone(p, [0, 1.646, 0.078], [0, 1.61, 0.088], 0.013, 0.016), 0.012); // its sides, sloping into the corners of the eyes
-    d = smin(d, ell(p, [0, 1.6065, 0.1005], [0.0104, 0.009, 0.0095]), 0.007); // its tip
-    d = smin(d, ell(q, [0.0118, 1.6015, 0.0895], [0.0074, 0.0064, 0.0078]), 0.007); // and wings
-    d = smin(d, cone(p, [0, 1.598, 0.089], [0, 1.579, 0.088], 0.006, 0.008), 0.008); // from under the nose down to the lip
-    d = smin(d, cone(q, [0, 1.5755, 0.091], [0.018, 1.5725, 0.081], 0.0072, 0.005), 0.005);
-    d = smin(d, cone(q, [0, 1.5652, 0.0903], [0.015, 1.5672, 0.081], 0.008, 0.0054), 0.004); // lips, with some fullness
-    d = smin(d, ell(q, [0.079, 1.632, -0.012], [0.006, 0.025, 0.015]), 0.005); // ears, standing a little off the head
+    d = smin(d, cone(q, [0.008, 1.661, 0.075], [0.048, 1.659, 0.058], 0.011, 0.008), 0.026); // brow
+    d = smin(d, cone(p, [0, 1.648, 0.079], [0, 1.608, 0.094], 0.008, 0.0115), 0.016); // nose
+    d = smin(d, ell(p, [0, 1.6055, 0.093], [0.0125, 0.0095, 0.0105]), 0.012); // its tip
+    d = smin(d, ell(q, [0.079, 1.632, -0.012], [0.006, 0.025, 0.015]), 0.006); // ears
     return smin(d, cone(p, [0, 1.7, -0.1], [0, 1.705, -0.137], 0.022, 0.03), 0.015); // a topknot or a bun
   });
   // straw hat (kasa)
