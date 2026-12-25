@@ -9,24 +9,37 @@ import type { Strike } from '../game/environment.js';
 
 /** How loud each part is, before the master volume */
 export const MIX = {
-  wind: 0.35,
-  whistle: 0.12,
-  leaves: 0.16,
-  rain: 0.2,
-  roof: 0.45,
+  wind: 0.25,
+  whistle: 0.08,
+  leaves: 0.12,
+  rain: 0.13,
+  roof: 0.32,
   water: 0.3,
-  rush: 0.2,
+  rush: 0.1,
   crickets: 0.03,
   birds: 0.05,
   steps: 0.7,
   voices: 0.9,
-  thunder: 0.9,
+  thunder: 0.75,
   drips: 0.05,
 };
 /** Speed of sound, m/s */
 const SOUND_SPEED = 343;
 /** People further than this from the camera are not heard */
 const HEARD = 16;
+
+/** The master volume, into a compressor that keeps a loud moment (a near thunder) from clipping, out to the speakers */
+export function master(c: Ctx, level: number) {
+  const comp = c.createDynamicsCompressor();
+  comp.threshold.value = -14;
+  comp.ratio.value = 4;
+  comp.attack.value = 0.01; // not faster: a compressor that reacts within one wave of a deep boom bends the wave, and it rasps
+  comp.release.value = 0.3;
+  comp.connect(c.destination);
+  const m = gain(c, level);
+  m.connect(comp);
+  return m;
+}
 
 export class Soundscape {
   /** the mix, which the test page can change part by part */
@@ -75,13 +88,7 @@ export class Soundscape {
     }
     const c = (this.ctx = ctx ?? new AudioContext({ latencyHint: 'playback' })),
       n = (this.noise = makeNoise(c));
-    const comp = c.createDynamicsCompressor();
-    comp.threshold.value = -14;
-    comp.ratio.value = 4;
-    comp.connect(c.destination);
-    this.master = gain(c, this.level());
-    this.master.connect(comp);
-    const m = this.master;
+    const m = (this.master = master(c, this.level()));
     this.wind = new Bed(c, n.brown, m, 'bandpass', 380, 0.5);
     this.whistle = new Bed(c, n.pink, m, 'bandpass', 1100, 7);
     this.leaves = new Bed(c, n.pink, m, 'highpass', 2800, 0.5, 0.9);
@@ -154,8 +161,9 @@ export class Soundscape {
     this.rain.set(t, this.mix.rain * rain * (1 - 0.85 * inside), 2600 - 1400 * inside);
     this.roof.set(t, this.mix.roof * rain * inside);
     this.water.set(t, this.mix.water * this.shore * (0.6 + 0.4 * w) * (0.75 + 0.25 * Math.sin(now * 0.9)) * out, 400 + 300 * w);
-    const v = hero.flying || hero.gliding ? Math.hypot(hero.speed, hero.vy) : 0;
-    this.air.set(t, this.mix.rush * sstep(3, 9, v), 400 + 60 * v, 0.1);
+    // air rushing past: on the cape, and in a long fall, not in an ordinary jump
+    const v = hero.gliding ? Math.hypot(hero.speed, hero.vy) : hero.flying ? Math.max(0, -hero.vy - 7) * 1.5 : 0;
+    this.air.set(t, this.mix.rush * sstep(3, 9, v), 400 + 60 * v, 0.3);
     this.cricket.gain.setTargetAtTime(
       this.mix.crickets * sstep(0.3, 0.8, env.night) * (1 - sstep(0.1, 0.4, rain)) * (1 - 0.7 * inside) * (1 - 0.6 * sstep(1.2, 2.2, wind)),
       t,

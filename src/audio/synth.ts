@@ -115,8 +115,8 @@ export function step(ctx: Ctx, out: AudioNode, noise: Noise, t: number, on: Foot
   };
   switch (on) {
     case 'grass':
-      hit(noise.pink, 'bandpass', 2000, 0.6, 0.5, 0.015, 0.05);
-      hit(noise.white, 'highpass', 5000, 0.5, 0.04, 0.02, 0.05);
+      hit(noise.pink, 'bandpass', 2000, 0.6, 0.3, 0.015, 0.05);
+      hit(noise.white, 'highpass', 5000, 0.5, 0.025, 0.02, 0.05);
       break;
     case 'path': {
       // packed earth and grit: a low, soft crunch under the sole, sometimes a heel then a toe, sometimes a scuff, a few small stones
@@ -252,29 +252,21 @@ export function drip(ctx: Ctx, out: AudioNode, t: number, loud: number) {
 
 /** Thunder from a strike distance metres away. Close, it tears: a rattle of cracks as the sound of the nearest part of the channel
  *  arrives, a deep boom, then a long roll; far away only the roll is left, low and slow to swell. The roll is several peaks, from the
- *  parts of the channel at different distances, with a quick irregular flutter on top, as real rumbles have */
+ *  parts of the channel at different distances, with a slow irregular flutter on top, as real rumbles have (a quick one buzzes) */
 export function thunder(ctx: Ctx, out: AudioNode, noise: Noise, t: number, distance: number, loud: number) {
   const near = 1 / (1 + distance / 900),
     r = new RNG(Math.floor(t * 1000) + 7),
-    len = 5 + 5 * (1 - near) + r.f() * 3,
-    sr = ctx.sampleRate;
+    len = 5 + 5 * (1 - near) + r.f() * 3;
   if (near > 0.3) {
-    // the tear: a burst of clicks, fast then slower, through a bright filter
-    const n = Math.floor(sr * 1.2),
-      buf = ctx.createBuffer(1, n, sr),
-      d = buf.getChannelData(0),
-      span = 0.2 + 0.5 * r.f();
-    for (let u = 0; u < span; u += 0.002 + 0.018 * r.f() * (1 + (3 * u) / span)) {
-      const at = Math.floor(u * sr),
-        a = (0.3 + 0.7 * r.f()) * (1 - (0.6 * u) / span),
-        w = Math.floor(sr * (0.0008 + 0.004 * r.f()));
-      for (let i = 0; i < w * 4 && at + i < n; i++) d[at + i] += a * (r.f() * 2 - 1) * Math.exp(-i / w);
+    // the tear: a ripping hiss of overlapping noise swells, quick then slower. Not clicks: those sound like a fault in the speakers
+    const span = 0.25 + 0.5 * r.f(),
+      top = (0.2 + 0.35 * near) * loud * sstep(0.3, 0.7, near);
+    for (let u = 0; u < span; u += 0.03 + 0.07 * r.f() * (1 + (2 * u) / span)) {
+      const g = gain(ctx),
+        at = t + u;
+      envelope(g, at, top * (0.4 + 0.6 * r.f()) * (1 - (0.6 * u) / span), 0.008 + 0.012 * r.f(), 0.05 + 0.08 * r.f());
+      chain(burst(ctx, noise.pink, at, 0.5, 0.8 + 0.4 * r.f()), filter(ctx, 'bandpass', 600 + (1200 + 1500 * near) * r.f(), 0.8), g, out);
     }
-    const s = ctx.createBufferSource(),
-      g = gain(ctx, (0.25 + 0.5 * near) * loud * sstep(0.3, 0.7, near));
-    s.buffer = buf;
-    chain(s, filter(ctx, 'highpass', 300), filter(ctx, 'lowpass', 2500 + 5000 * near), g, out);
-    s.start(t);
   }
   if (near > 0.2) {
     // the boom under it
@@ -288,15 +280,15 @@ export function thunder(ctx: Ctx, out: AudioNode, noise: Noise, t: number, dista
     swells: [number, number, number, number][] = [[0.05 + 0.8 * (1 - near), 1, 0.08 + 0.5 * (1 - near), 0.8 + r.f()]];
   for (let k = 0, m = 2 + Math.floor(r.f() * 4); k < m; k++)
     swells.push([len * (0.12 + 0.55 * r.f()), 0.35 + 0.6 * r.f(), 0.15 + 0.4 * r.f(), 0.6 + 1.4 * r.f()]);
-  const knots = Array.from({ length: Math.ceil(len * 9) + 3 }, () => r.f());
+  const knots = Array.from({ length: Math.ceil(len * 3.5) + 3 }, () => r.f());
   for (let i = 0; i < N; i++) {
     const x = (i / (N - 1)) * len;
     let v = 0;
     for (const [at, a, rise, fall] of swells) if (x > at) v += a * (1 - Math.exp(-(x - at) / rise)) * Math.exp(-(x - at) / fall);
-    const f = x * 9,
+    const f = x * 3.5,
       j = Math.floor(f),
       w = (1 - Math.cos((f - j) * Math.PI)) / 2,
-      flutter = 0.55 + 0.9 * (knots[j] * (1 - w) + knots[j + 1] * w);
+      flutter = 0.7 + 0.6 * (knots[j] * (1 - w) + knots[j + 1] * w);
     curve[i] = v * flutter * loud * 0.8 * Math.min(1, (len - x) / 0.5);
   }
   curve[0] = 0;
