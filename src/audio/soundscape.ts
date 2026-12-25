@@ -1,6 +1,7 @@
-// What the valley sounds like, from where the camera is: wind and rain beds that follow the weather (muffled indoors, on the roof instead),
-// water near the lake, birds by day and crickets by night, thunder after each flash (late by the distance), the footsteps of the wanderer
-// and of the people near, on whatever they walk on, and the people murmuring as they pass. All of it is synthesised (synth.ts)
+// What the valley sounds like, from where the camera is: wind and rain beds that follow the weather (muffled while the wanderer is
+// indoors, on the roof instead), water near the lake, birds by day and crickets by night, thunder after each flash (late by the distance),
+// the footsteps of the wanderer and of the people near, on whatever they walk on, and the people murmuring as they pass. All of it is
+// synthesised (synth.ts)
 import { clamp, cross, len, norm, sstep, sub, type Vec3 } from '../math.js';
 import { Bed, bird, crickets, drip, gain, makeNoise, murmur, rush, step, thud, thunder, type Ctx, type Noise } from './synth.js';
 import type { Character } from '../game/character.js';
@@ -12,8 +13,8 @@ export const MIX = {
   wind: 0.25,
   whistle: 0.08,
   leaves: 0.12,
-  rain: 0.13,
-  roof: 0.32,
+  rain: 0.075,
+  roof: 0.08,
   water: 0.3,
   rush: 0.1,
   crickets: 0.03,
@@ -145,13 +146,15 @@ export class Soundscape {
     // ---- the beds: every frame they glide towards what the weather, the place and the hour say. Slower things a few times a second
     if ((this.slow -= dt) <= 0) {
       this.slow = 0.15;
-      this.inside += ((world.indoors(cam) ? 1 : 0) - this.inside) * 0.5;
       this.shore = this.#shore(g);
     }
+    // indoors or out by where the wanderer stands, not the camera (but on the tour, where there is only the camera): turning the view round inside the pagoda swings the camera out through
+    // the wall, and the storm came and went with it. Eased over about a second, as stepping through a doorway sounds
+    this.inside += (+(g.touring ? world.indoors(cam) : hero.indoors) - this.inside) * Math.min(1, dt * 1.5);
     const inside = this.inside,
-      out = 1 - 0.75 * inside,
+      out = 1 - 0.8 * inside,
       wind = wx.wind * env.gust,
-      w = clamp(wind / 2.5, 0, 1.2),
+      w = clamp(wind / 2.5, 0, 1), // gusts no louder than a full storm
       rain = wx.rain; // wind 1 calm .. 2.5 storm
     const day = 1 - env.night,
       dawn = sstep(5.2, 6.2, env.hour) * (1 - sstep(8, 9.5, env.hour));

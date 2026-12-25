@@ -690,7 +690,7 @@ function pagodaHall(m: Mesh) {
       box([0, (PLINTH + FLOOR) / 2, 0], [IN, (FLOOR - PLINTH) / 2, IN]),
       box([0, (PLINTH + FLOOR) / 2, (OUT + IN) / 2], [DOOR, (FLOOR - PLINTH) / 2, (OUT - IN) / 2]),
     ],
-    rooms: [box([0, (FLOOR + TOP) / 2, 0], [IN, (TOP - FLOOR) / 2, IN])],
+    rooms: [box([0, (FLOOR + floorOf(1) - 0.02) / 2, 0], [IN, (floorOf(1) - 0.02 - FLOOR) / 2, IN])],
     lights: [
       ...[-2.6, 2.6].flatMap(x => [x, CEIL - 1.0, 2.4, 6.5, 1.0 * 4, 0.7 * 4, 0.38 * 4]),
       ...[-1.55, 1.55].flatMap(x => [x, FLOOR + 1.35, 1.9, 5, 1.0 * 2.5, 0.6 * 2.5, 0.25 * 2.5]),
@@ -1151,7 +1151,9 @@ function pagodaStoreys(m: Mesh) {
     solids.push(...furnish(m, f, a, hi, FL, below.zH + 0.3, hi - 0.1));
     chochin(m, a * (hi - 1.0), lz, y + 3.0, FL + 2.1, 0.16);
     lights.push(a * (hi - 1.0), FL + 2.25, lz, 7.5, 1.0 * 3, 0.7 * 3, 0.38 * 3);
-    rooms.push(box([0, FL + 1.45, 0], [hi, 1.45, hi]));
+    // indoors all the way up to the next floor: on the stair, too, there is no rain or wind
+    const roomTop = f < 4 ? floorOf(f + 1) - 0.02 : top;
+    rooms.push(box([0, (FL + roomTop) / 2, 0], [hi, (roomTop - FL) / 2, hi]));
     // the balcony: boards from the wall out to the railing; the railing stops a walk but not a jump
     const bw = hw + 0.95;
     // (from under the wall, so there is no gap between the boards and the floor inside)
