@@ -72,6 +72,11 @@ export class Character {
   get stepScale() {
     return (1 + 0.07 * vnoise(this.time * 0.45, 5.3, 1.9)) / (1 + 1.6 * Math.abs(this.climb));
   }
+  /** and the way is taken more slowly, nearly as much slower as the steps are shorter, so the steps come only a little quicker on a stair
+   *  than on the level, as real ones do (at a level speed the shorter steps went by at two and a half times the pace) */
+  get slopeSlow() {
+    return 1 / (1 + 1.5 * Math.abs(this.climb));
+  }
   dt = 0;
   /** Put it in the world with teleport() once the ground exists. capeRate: cape simulation steps per second, or 0 for no cape */
   constructor(
@@ -128,7 +133,7 @@ export class Character {
     const rolling = this.rollT >= 0 && this.rollT < ROLL * 0.8;
     const grip = this.flying ? (this.gliding ? 0.5 : 0.12) : rolling ? 0.15 : 1; // a jump steers only a little, a glide banks into turns
     if (want > 0.05) this.heading += wrapAngle(Math.atan2(move[0], move[1]) - this.heading) * damp(lerp(8, 5.5, this.run) * grip, dt);
-    const goal = this.gliding ? GLIDE * (want > 0.05 ? 1 : 0.85) : rolling ? ROLL_SPEED : want; // a glide keeps going forward
+    const goal = this.gliding ? GLIDE * (want > 0.05 ? 1 : 0.85) : rolling ? ROLL_SPEED : want * (this.flying ? 1 : this.slopeSlow); // a glide keeps going forward
     this.speed += (goal - this.speed) * damp(rolling ? 10 : (goal > this.speed ? 3.6 : 5.5) * grip, dt);
     const old = this.pos,
       np = mad(old, [Math.sin(this.heading), 0, Math.cos(this.heading)], this.speed * dt);
@@ -168,7 +173,9 @@ export class Character {
     // turning on the spot makes the feet step too
     const v = Math.max(Math.min(real, this.speed + 0.5), Math.min(0.75, Math.abs(this.turn) * 0.22));
     this.fade += (sstep(0.08, 0.85, v) - this.fade) * damp(8, dt);
-    this.run = sstep(2.6, 4.6, v);
+    // the gait is chosen by the pace meant, not the slowed one: a run up a stair is still a run, with a runner's steps, only shorter
+    const pace = v / this.slopeSlow;
+    this.run = sstep(2.6, 4.6, pace);
     // how steep the way ahead is, up or down (a stair, a hillside): steps get shorter and land further forward going up, so the foot left
     // behind is never far below the hips (on a stair as steep as a ladder, a level stride would leave it three treads down)
     if (!this.flying) {
@@ -178,7 +185,7 @@ export class Character {
       this.climb += (clamp(g, -1.5, 1.5) - this.climb) * damp(6, dt);
     }
     if (!this.flying) {
-      this.phase += (v / (stride(v, this.run) * this.stepScale)) * dt;
+      this.phase += (v / (stride(pace, this.run) * this.stepScale)) * dt;
       this.phase -= Math.floor(this.phase);
     }
     // slow layers: gaze, reaction to the weather
@@ -207,7 +214,7 @@ export class Character {
 
     this.dt = dt;
     this.skin.copyWithin(BONES * 16, 0, BONES * 16);
-    pose(this, v, brace);
+    pose(this, pace, brace);
     if (this.fresh) {
       this.skin.copyWithin(BONES * 16, 0, BONES * 16);
       this.fresh = false;

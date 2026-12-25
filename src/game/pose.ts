@@ -98,7 +98,7 @@ function foot(c: Character, ph0: number, s: number, v: number): Foot {
   return { p: [s * w, y * fade, z * fade + (1 - fade) * (s > 0 ? 0.055 : -0.045)], pitch: pitch * fade, planted: Math.max(pl, 1 - fade) };
 }
 
-/** Poses the skeleton for this frame into c.skin. v: the walking speed the legs show, brace: leaning into a headwind */
+/** Poses the skeleton for this frame into c.skin. v: the pace the legs show (on a slope more than the speed over the ground; the steps are shorter), brace: leaning into a headwind */
 export function pose(c: Character, v: number, brace: number) {
   const { run, phase, time, turn, gaze, world: w, pos } = c,
     { sin, cos, max, min } = Math,
