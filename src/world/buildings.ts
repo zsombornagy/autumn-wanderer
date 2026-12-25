@@ -787,7 +787,8 @@ function wallsRound(hi: number, y0: number, y1: number, doorTop: number | null, 
         ]),
   ];
 }
-/** A stair: wooden treads between two open stringers, and a balustrade round the opening it comes up through.
+/** A stair: wooden treads between two open stringers. No balustrade round the opening it comes up through: it stood in the air in the
+ *  way of the walk up, and the opening is left open as in a farmhouse loft.
  *  To walk on: a ramp for the body and the treads for the feet (collision.ts) */
 function stairs(m: Mesh, s: Stair) {
   const wood = { color: mul(darkWood, 1.5), mat: WOOD },
@@ -827,21 +828,6 @@ function stairs(m: Mesh, s: Stair) {
     const e = x === s.x0 ? 1 : -1;
     m.box([x + e * 0.045, (s.A + s.B) / 2 - 0.1, (s.zS + s.zE) / 2], [0.04, 0.14, L / 2], quat(tilt, X), dark);
   }
-  // round the opening above: along its open side and across its front
-  const inner = s.side > 0 ? s.x0 : s.x1,
-    bal = [
-      box([inner, s.B + 0.45, (s.zE + s.zH) / 2], [0.03, 0.45, (s.zH - s.zE) / 2]),
-      box([xc, s.B + 0.45, s.zH + 0.03], [s.W / 2, 0.45, 0.03]),
-    ];
-  solids.push(...bal);
-  m.box([inner, s.B + 0.88, (s.zE + s.zH) / 2], [0.03, 0.03, (s.zH - s.zE) / 2], undefined, wood);
-  m.box([xc, s.B + 0.88, s.zH + 0.03], [s.W / 2 + 0.03, 0.03, 0.03], undefined, wood);
-  for (const [x, z] of [
-    [inner, s.zH + 0.03],
-    [inner, (s.zE + s.zH) / 2],
-    [s.side > 0 ? s.x1 : s.x0, s.zH + 0.03],
-  ])
-    m.box([x, s.B + 0.43, z], [0.03, 0.43, 0.03], undefined, dark);
   return { floors, solids };
 }
 /** The hall has no ceiling: it is open up to the first storey's floor, crossed by tie beams at the height of its walls' top, the lanterns
