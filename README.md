@@ -200,7 +200,7 @@ runs the unit tests in `tests/` on Node, without a browser: maths, the path, col
 npx esbuild tools/camsim.ts --bundle --platform=node --format=esm --outfile=/tmp/camsim.mjs && node /tmp/camsim.mjs
 ```
 
-`node tools/listen.ts out.wav [distance m]` renders a thunder offline through the game's master chain, writes it as a WAV and prints its peak, clipped samples and largest sample-to-sample jump (a crackle shows as a big jump).
+`node tools/listen.ts out.wav [distance m | grass | path | wood | stone | water]` renders a thunder, or eight walking steps on a footing, offline through the game's master chain, writes it as a WAV and prints its peak, loudness, clipped samples and largest sample-to-sample jump (a click or crackle shows as a big jump).
 
 `tools/zfight.ts` looks for z-fighting in the buildings: faces of different parts that share a plane and overlap. It lists them by line in `buildings.ts` and fails if it finds any:
 
@@ -232,7 +232,7 @@ src/render/           assets.ts (the world on the GPU: shapes the land, uploads 
                       grass, characters (the wanderer and the people), effects (lightning, rain), post (anti-aliasing, depth of field, bloom,
                       exposure); gl.ts wraps WebGL, shaders.ts assembles the programs
 tests/                unit tests, run on Node with npm test
-tools/                serve.py (local server), shots.ts (every picture in these docs), scenes.sh, zfight.ts, camsim.ts, stairtrace.ts, listen.ts (a thunder to a WAV), and render.ts, sheet.ts and image-diff.ts for comparing pictures
+tools/                serve.py (local server), shots.ts (every picture in these docs), scenes.sh, zfight.ts, camsim.ts, stairtrace.ts, listen.ts (a thunder or footsteps to a WAV), and render.ts, sheet.ts and image-diff.ts for comparing pictures
 docs/                 how it works, with pictures of every pass, and how the code fits together
 ```
 

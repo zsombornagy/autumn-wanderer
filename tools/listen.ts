@@ -1,18 +1,20 @@
-// Renders one of the synthesised sounds offline (a thunder at a distance, by default) through the same master chain as the game, writes
-// it as a WAV to listen to, and prints its peak level, how many samples clip, and how jagged it is (the largest jump from one sample to
-// the next, which is what a crackle is). Use: node tools/listen.ts out.wav [distance m = 300] [seconds = 14]
+// Renders one of the synthesised sounds offline through the same master chain as the game, writes it as a WAV to listen to, and prints
+// its peak level, loudness (RMS while it sounds), how many samples clip, and how jagged it is (the largest jump from one sample to the
+// next, which is what a crackle is). Either a thunder at a distance, or eight walking steps on a footing:
+//   node tools/listen.ts out.wav [distance m = 300 | grass | path | wood | stone | water] [seconds = 14]
 import { chromium } from 'playwright';
 import { build } from 'esbuild';
 import { writeFileSync } from 'node:fs';
 
-const [out = 'thunder.wav', distance = '300', seconds = '14'] = process.argv.slice(2);
+const [out = 'thunder.wav', what = '300', seconds = isNaN(+what) ? '4' : '14'] = process.argv.slice(2);
 const code = (
   await build({
     stdin: {
-      contents: `import { makeNoise, thunder } from './src/audio/synth.ts'; import { master } from './src/audio/soundscape.ts';
-        window.listen = async (distance, seconds) => {
-          const sr = 48000, c = new OfflineAudioContext(1, sr * seconds, sr), m = master(c, 0.9);
-          thunder(c, m, makeNoise(c), 0.2, distance, 0.75);
+      contents: `import { makeNoise, step, thunder } from './src/audio/synth.ts'; import { MIX } from './src/audio/soundscape.ts'; import { master } from './src/audio/soundscape.ts';
+        window.listen = async (what, seconds) => {
+          const sr = 48000, c = new OfflineAudioContext(1, sr * seconds, sr), m = master(c, 0.9), n = makeNoise(c);
+          if (isNaN(+what)) for (let i = 0; i < 8; i++) step(c, m, n, 0.2 + i * 0.43, what, MIX.steps, 0, 0); // the keyboard walk's pace
+          else thunder(c, m, n, 0.2, +what, MIX.thunder);
           return Array.from((await c.startRendering()).getChannelData(0));
         };`,
       resolveDir: process.cwd(),
@@ -26,17 +28,22 @@ const code = (
 const browser = await chromium.launch(),
   page = await browser.newPage();
 await page.setContent(`<script>${code}</script>`);
-const d = Float32Array.from(await page.evaluate(([a, b]) => (window as any).listen(a, b), [+distance, +seconds]));
+const d = Float32Array.from(await page.evaluate(([a, b]) => (window as any).listen(a, b), [what, +seconds] as const));
 await browser.close();
 let peak = 0,
   clip = 0,
-  jump = 0;
+  jump = 0,
+  sum = 0,
+  heard = 0;
 for (let i = 0; i < d.length; i++) {
   peak = Math.max(peak, Math.abs(d[i]));
+  if (Math.abs(d[i]) > 0.002) ((sum += d[i] * d[i]), heard++);
   if (Math.abs(d[i]) >= 0.999) clip++;
   if (i) jump = Math.max(jump, Math.abs(d[i] - d[i - 1]));
 }
-console.log(`peak ${peak.toFixed(3)}, clipped samples ${clip}, largest sample-to-sample jump ${jump.toFixed(3)}`);
+console.log(
+  `peak ${peak.toFixed(3)}, loudness ${Math.sqrt(sum / Math.max(heard, 1)).toFixed(3)}, clipped samples ${clip}, largest sample-to-sample jump ${jump.toFixed(3)}`,
+);
 const n = d.length,
   b = Buffer.alloc(44 + n * 2);
 b.write('RIFF', 0);

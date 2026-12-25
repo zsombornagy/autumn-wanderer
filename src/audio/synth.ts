@@ -155,10 +155,26 @@ export function step(ctx: Ctx, out: AudioNode, noise: Noise, t: number, on: Foot
         chain(burst(ctx, noise.pink, u, 0.2, 0.5), filter(ctx, 'bandpass', 500 + r() * 400, 6), g, out);
       }
       break;
-    case 'stone':
-      hit(noise.white, 'highpass', 2500, 0.7, 0.45, 0.001, 0.02);
-      hit(noise.brown, 'lowpass', 300, 0.7, 0.4, 0.002, 0.03);
+    case 'stone': {
+      // a soft sole on hard flagstones: a short dull tap (nothing gives, so there is no crunch and the weight lands as a low knock, not a
+      // thump), often a heel then the ball of the foot, and the faint grit of the sole sliding a little on the stone. No bright click
+      const heel = r() < 0.5 ? 0.02 + r() * 0.025 : 0,
+        tap = (u: number, k: number) => {
+          const g = gain(ctx);
+          envelope(g, u, 0.24 * v * k, 0.003, 0.011 + r() * 0.006);
+          chain(burst(ctx, noise.pink, u, 0.12), filter(ctx, 'bandpass', (950 + r() * 500) * tone, 1.3), g, out);
+          const b = gain(ctx);
+          envelope(b, u, 0.3 * v * k, 0.003, 0.016);
+          chain(burst(ctx, noise.brown, u, 0.12), filter(ctx, 'lowpass', 220, 0.8), b, out);
+        };
+      if (heel) tap(t, 0.7);
+      tap(t + heel, 1);
+      const g = gain(ctx),
+        u = t + heel + 0.006;
+      envelope(g, u, (0.03 + 0.03 * r()) * v, 0.006, 0.025 + r() * 0.03);
+      chain(burst(ctx, noise.white, u, 0.15), filter(ctx, 'bandpass', (2600 + r() * 1200) * tone, 0.9), g, out);
       break;
+    }
     case 'water':
       hit(noise.white, 'bandpass', 1200, 0.6, 0.6, 0.02, 0.12, 0.5);
       hit(noise.pink, 'highpass', 3000, 0.5, 0.25, 0.03, 0.15, 0.5);
