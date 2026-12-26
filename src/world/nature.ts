@@ -87,6 +87,61 @@ function emitCards(cards: Card[], kind: Kind, crown: Vec3, crownR: Vec3, every: 
 }
 const lods = () => [new Mesh(), new Mesh(), new Mesh()];
 
+/** Roots that show round the foot of a trunk of radius rad, running out and down into the ground. A random sequence of their own, so that
+ *  the tree above stays as it was */
+function roots(wood: Mesh[], seed: number, rad: number, color: Vec3) {
+  const r = new RNG(seed + 500),
+    n = 5 + pick(r.f(), 3),
+    turn = r.r(0, 6.28);
+  for (let k = 0; k < n; k++) {
+    let a = turn + ((k + r.r(-0.3, 0.3)) / n) * 6.283;
+    const L = rad * r.r(3.2, 5.5),
+      thick = rad * r.r(0.2, 0.34),
+      bend = r.r(-0.35, 0.35),
+      pts: Vec3[] = [],
+      rr: number[] = [];
+    let x = Math.cos(a) * rad * 0.3,
+      z = Math.sin(a) * rad * 0.3;
+    for (let i = 0; i <= 6; i++) {
+      const t = i / 6;
+      // off the trunk in a steep curve, then along the ground, in and out of it
+      pts.push([x, rad * 1.7 * Math.exp(-t * 6.5) + thick * 0.35 * Math.sin(t * 7 + k) - t * t * thick * 1.7 + 0.03, z]);
+      rr.push(thick * (1 - 0.72 * t) * (i ? 1 : 0.4)); // its end hidden in the trunk
+      a += bend * 0.3 + r.r(-0.16, 0.16);
+      x += (Math.cos(a) * L) / 6;
+      z += (Math.sin(a) * L) / 6;
+    }
+    wood[0].tube(pts, rr, 7, { color, mat: MAT.BARK, uv: [1, 0.5] });
+    wood[1].tube([pts[0], pts[2], pts[4]], [rr[0], rr[2], rr[4]], 4, { color, mat: MAT.BARK, uv: [1, 0.5] });
+  }
+}
+/** A branch brought down by the wind, lying along x: bare, forked, broken off at the thick end, mossy above */
+export function makeBranch(seed: number): Mesh {
+  const m = new Mesh(),
+    r = new RNG(seed),
+    color: Vec3 = [0.72, 0.64, 0.56],
+    mat = MAT.BARK | MOSSY;
+  const limb = (p0: Vec3, a0: number, L: number, rad: number, depth: number) => {
+    const pts: Vec3[] = [],
+      rr: number[] = [];
+    let p = p0,
+      a = a0;
+    for (let i = 0; i <= 5; i++) {
+      const t = i / 5;
+      pts.push(p);
+      rr.push(rad * (1 - 0.78 * t));
+      if (i > 0 && i < 5 && depth < 2 && r.f() < (depth ? 0.5 : 0.85))
+        limb(p, a + (i % 2 ? 1 : -1) * r.r(0.45, 0.95), L * r.r(0.3, 0.5) * (1 - 0.4 * t), rad * (1 - 0.7 * t) * 0.62, depth + 1);
+      a += r.r(-0.22, 0.22);
+      p = add(p, [(Math.cos(a) * L) / 5, r.r(-0.02, 0.035) * L * (depth ? 1.4 : 0.5), (Math.sin(a) * L) / 5]);
+      p[1] = Math.max(p[1], rad * 0.3);
+    }
+    m.tube(pts, rr, depth ? 4 : 7, { color, mat, uv: [1, 0.7] });
+  };
+  limb([-0.9, 0.05, 0], 0, 1.9, 0.055, 0);
+  return m;
+}
+
 /** Maple (kind 0) or ginkgo (kind 1): branches grown recursively, leaves at the twig ends */
 export function makeBroadleaf(seed: number, kind: 0 | 1, H: number, spread: number): TreeModel {
   const r = new RNG(seed),
@@ -135,6 +190,7 @@ export function makeBroadleaf(seed: number, kind: 0 | 1, H: number, spread: numb
     }
   }
   grow([0, -0.3, 0], norm([r.r(-0.12, 0.12), 1, r.r(-0.12, 0.12)]), H * 0.026, H * 0.58, 0);
+  roots(wood, seed, H * 0.026 * 1.55, color);
   const lo: Vec3 = [1e9, 1e9, 1e9],
     hi: Vec3 = [-1e9, -1e9, -1e9];
   for (const [e] of ends)
@@ -188,6 +244,7 @@ export function makeCedar(seed: number, H: number): TreeModel {
   wood[0].tube(pts, rr, 12, { color, mat, uv: [2, 0.28] });
   wood[1].tube(pts, rr, 6, { color, mat, uv: [1, 0.28] });
   wood[2].tube([pts[0], pts[6], pts[12]], [rr[0], rr[6], rr[12]], 3, { color, mat });
+  roots(wood, seed, H * 0.0275, color);
   const at = (t: number) => {
     const x = t * 12,
       k = Math.min(Math.floor(x), 11);

@@ -8,7 +8,7 @@ import type { Assets } from './assets.js';
 const MARGIN = 7,
   BATCH = 90000;
 
-/** A ring of plants around the camera: spacing, inner and outer radius, fade widths, segments, kind (0 grass, 1 pampas, 2 spider lily), tile size */
+/** A ring of plants around the camera: spacing, inner and outer radius, fade widths, segments, kind (0 grass, 1 pampas, 2 spider lily, 3 fern, 4 broad-leaved weeds), tile size */
 export interface RingSpec {
   s: number;
   r0: number;
@@ -46,12 +46,14 @@ const RINGS: RingSpec[] = [
   { s: 0.14, r0: 11, r1: 38, f0: 4, f1: 8, seg: 4, kind: 0, tile: 10 },
   { s: 0.3, r0: 30, r1: 95, f0: 8, f1: 18, seg: 3, kind: 0, tile: 21 },
   { s: 0.72, r0: 77, r1: 235, f0: 18, f1: 55, seg: 2, kind: 0, tile: 48 },
-  { s: 0.42, r0: 0, r1: 120, f0: 0, f1: 30, seg: 8, kind: 1, tile: 24 },
+  { s: 0.3, r0: 0, r1: 120, f0: 0, f1: 30, seg: 10, kind: 1, tile: 24 }, // 4 x 4 cells to a tussock: tiles of a multiple of 4
   { s: 0.3, r0: 0, r1: 55, f0: 0, f1: 15, seg: 8, kind: 2, tile: 14 },
+  { s: 0.38, r0: 0, r1: 50, f0: 0, f1: 14, seg: 8, kind: 3, tile: 13.68 }, // 3 x 3 cells to a fern or a weed: tiles of a multiple of 3
+  { s: 0.24, r0: 0, r1: 32, f0: 0, f1: 10, seg: 5, kind: 4, tile: 8.64 },
 ];
 /** Light mode: grass blades half as dense or less, wider and with fewer segments; pampas and lilies with fewer segments */
 const lighter = (x: RingSpec): RingSpec =>
-  x.kind ? { ...x, seg: 6 } : { ...x, s: x.s * 1.5, seg: Math.max(2, x.seg - (x.seg > 5 ? 2 : 1)) };
+  x.kind ? { ...x, seg: Math.min(x.seg, 6) } : { ...x, s: x.s * 1.5, seg: Math.max(2, x.seg - (x.seg > 5 ? 2 : 1)) };
 
 /** Shuffles the plants of a tile, so that the first part of the buffer is a thinner version of the whole tile */
 function mixed(f: Float32Array) {

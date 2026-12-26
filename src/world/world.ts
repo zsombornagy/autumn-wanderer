@@ -4,7 +4,7 @@
 import type { Vec3 } from '../math.js';
 import { breathe } from '../breathe.js';
 import { heightAt } from './terrain.js';
-import { makeBroadleaf, makeCedar, makeRock, makeShrub, type TreeModel } from './nature.js';
+import { makeBranch, makeBroadleaf, makeCedar, makeRock, makeShrub, type TreeModel } from './nature.js';
 import { PAGODA_YAW, makeLantern, makePagoda, makePier, makeStep, makeTorii } from './buildings.js';
 import { place, ROCK_FLATNESS } from './placement.js';
 import type { Path } from './path.js';
@@ -75,7 +75,16 @@ export class World {
     const village = (w.plans = plans()),
       pagoda = makePagoda(),
       pier = makePier();
-    const props = [pagoda.mesh, makeTorii(true), makeTorii(false), makeStep(), makeLantern(), pier.mesh, ...village.map(p => p.mesh)];
+    const props = [
+      pagoda.mesh,
+      makeTorii(true),
+      makeTorii(false),
+      makeStep(),
+      makeLantern(),
+      pier.mesh,
+      ...village.map(p => p.mesh),
+      ...[7, 19, 31].map(makeBranch),
+    ];
     await tick('Planting them', 0.5);
     const at = place(w.h, w.path, kinds, PAGODA, w.sites, village);
     w.pier = at.pier;

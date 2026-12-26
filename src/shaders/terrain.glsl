@@ -14,6 +14,12 @@ vec3 normalAt(sampler2D nt, vec2 xz) { vec2 n = textureLod(nt, worldToUV(xz), 0.
 
 // Colour of the meadow. Shared by blades and by the terrain far away so both always agree
 struct GrassLook { vec3 root, tip; float height; float lush; };
+// The meadow is no lawn: x lain flat (deer, wind, rain), y dead and straw-coloured, z worn down to the soil, each in patches of its own
+vec3 meadowPatches(vec2 xz, sampler2D noise) {
+    vec4 a = textureLod(noise, xz / 33.0 + vec2(.13, .57), 0.0), b = textureLod(noise, xz / 11.0 + vec2(.71, .29), 0.0);
+    float flat_ = smoothstep(.60, .68, a.x * .55 + b.w * .45), dead = smoothstep(.57, .70, a.w * .6 + b.x * .4), bare = smoothstep(.62, .70, b.y * .6 + a.y * .4);
+    return vec3(flat_, dead, bare);
+}
 GrassLook grassLook(vec2 xz, sampler2D noise) {
     GrassLook g;
     float a = textureLod(noise, xz / 230.0, 0.0).x, b = textureLod(noise, xz / 47.0 + .3, 0.0).w, c = textureLod(noise, xz / 13.0, 0.0).x;
@@ -23,6 +29,8 @@ GrassLook grassLook(vec2 xz, sampler2D noise) {
     g.tip = mix(tipG, tipA, gold);
     g.tip = mix(g.tip, tipR, smoothstep(.56, .74, b) * 0.55 * gold);
     g.root = mix(vec3(.042, .058, .013), vec3(.10, .078, .026), gold);
+    float dead = meadowPatches(xz, noise).y;
+    g.tip = mix(g.tip, vec3(.40, .315, .165), dead * .75); g.root = mix(g.root, vec3(.12, .092, .045), dead * .7);
     g.height = 0.42 + 0.44 * smoothstep(.3, .7, b) + 0.22 * (c - .3) + 0.12 * gold;
     return g;
 }
@@ -32,8 +40,9 @@ float grassMask(vec2 xz, float h, vec3 n, vec4 ctrl, vec2 trees, sampler2D noise
     m *= smoothstep(0.75, 1.35, h + e * 1.1);
     m *= 1.0 - smoothstep(0.08, 0.6, ctrl.x + e * 0.35 * step(0.02, ctrl.x));
     m *= 1.0 - ctrl.w;
-    m *= 1.0 - 0.55 * trees.x;
+    m *= 1.0 - 0.72 * trees.x;
     m *= 1.0 - smoothstep(150.0, 230.0, h + e * 50.0);
+    m *= 1.0 - 0.93 * meadowPatches(xz, noise).z;
     return m;
 }
 

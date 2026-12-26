@@ -1,7 +1,9 @@
 # Art review, 2026-12-26
 
 An outside review by another AI agent, asked for by the owner and kept here as it was given. It looked at 16 screenshots, the rendering
-documentation and parts of the shader code, not at the game in motion. These are its opinions, not decisions: nothing here is agreed work yet.
+documentation and parts of the shader code, not at the game in motion. These are its opinions, not decisions: not all of it is agreed work.
+
+**Done so far:** section 1, all but the distant forests (pampas in tussocks, ferns, weeds, fallen branches, roots, patches in the meadow).
 
 ---
 

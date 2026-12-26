@@ -17,7 +17,7 @@ export interface Layout {
   trees: number[][];
   /** per rock shape: 11 floats + radius */
   rocks: number[][];
-  /** pagoda, gate in the lake, small gates, steps, lanterns, pier, then one list per building plan: 11 floats each */
+  /** pagoda, gate in the lake, small gates, steps, lanterns, pier, then one list per building plan, then fallen branches: 11 floats each */
   props: number[][];
   /** position, radius, colour per lantern */
   lights: number[];
@@ -29,6 +29,8 @@ export interface Layout {
   treeMap: Uint8Array;
   pier: Vec3;
 }
+/** Shapes of fallen branches (nature.ts makeBranch) */
+export const BRANCHES = 3;
 export const TORII: Vec3 = [13, 0, 44];
 
 export function place(h: Float32Array, way: Path, models: TreeModel[], pagoda: Vec3, sites: Site[] = [], village: Plan[] = []): Layout {
@@ -243,7 +245,7 @@ export function place(h: Float32Array, way: Path, models: TreeModel[], pagoda: V
     }
 
   // buildings: the pagoda, the gate in the lake; small gates and stone steps where the path is steep, lanterns along it
-  const props: number[][] = [[], [], [], [], [], [], ...village.map(() => [])],
+  const props: number[][] = [[], [], [], [], [], [], ...village.map(() => []), ...Array.from({ length: BRANCHES }, () => [])],
     [pagodaAt, gateAt, small, steps, lanterns, pierAt] = props;
   for (const s of sites) {
     placed(props[6 + s.plan], [s.x, s.y, s.z], 1, yaw(s.yaw), white);
@@ -324,6 +326,27 @@ export function place(h: Float32Array, way: Path, models: TreeModel[], pagoda: V
   while (ground(-6, pz) > 0.5 && pz > 40) pz -= 0.5;
   const pier: Vec3 = [-6, 0, pz + 1.2];
   placed(pierAt, pier, 1, yaw(0), white);
+
+  // branches brought down by the wind, under and around the trees near the path. Random numbers of their own: nothing else moves
+  const wind = new RNG(77);
+  trees.forEach((t, m) => {
+    if (m >= 8) return; // shrubs drop none
+    for (let i = 0; i < t.length; i += 13) {
+      const chance = wind.f(),
+        a = wind.r(0, 6.283),
+        d = wind.r(0.25, 1.1) * t[i + 11],
+        s = wind.r(0.55, 1.25),
+        turn = wind.r(0, 6.283),
+        k = pick(wind.f(), BRANCHES),
+        v = wind.r(0.75, 1.1),
+        x = t[i] + Math.cos(a) * d,
+        z = t[i + 2] + Math.sin(a) * d;
+      if (chance > 0.4 || Math.hypot(x, z + 60) > 420 || way.distance(x, z) < 2.1 + s * 0.5 || ground(x, z) < 1.3 || built(x, z, 1))
+        continue;
+      const q = qmul(fromTo(UP, normalAt(h, x, z)), yaw(turn));
+      placed(props[6 + village.length + k], [x, ground(x, z) - 0.01, z], s, q, [v, v * 0.97, v * 0.93]);
+    }
+  });
 
   const treeMap = new Uint8Array(1024 * 1024 * 2);
   for (let i = 0; i < 1024 * 1024; i++) {

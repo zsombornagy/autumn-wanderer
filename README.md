@@ -224,7 +224,7 @@ src/game/             game.ts (the game loop, loading), input.ts (player actions
                       people.ts (the people walking the path)
 src/world/            the valley as data, no GPU: world.ts (World.build: everything in order; footing, indoors), terrain.ts (heights, the path's
                       course), path.ts (the path), collision.ts (ground, walls, floors, obstacles), grid.ts (spatial grid), placement.ts (where
-                      everything goes), parts.ts (what a building is made of: boxes, walls, floors, rooms, lamps), nature.ts (trees, shrubs, rocks),
+                      everything goes), parts.ts (what a building is made of: boxes, walls, floors, rooms, lamps), nature.ts (trees, shrubs, rocks, fallen branches),
                       buildings.ts (pagoda and its hall, gates, lanterns, steps, pier), village.ts (houses, hall, shrines, ruins, gardens, and
                       where they stand), mesh.ts (boxes, lathes, tubes), simplify.ts (cheaper meshes)
 src/shaders/          the GLSL: common, worldgen, atmosphere, weather, terrain, grass, meshes, trees, lighting, water, post

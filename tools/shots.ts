@@ -50,6 +50,7 @@ function shots(sites: Site[]): Record<string, Shot> {
     pass = (v: string) => ({ file: `docs/img/pass-${v}.jpg`, q: `time=16&${OPEN}&view=${v}` }),
     place = (k: string, q: string, size?: [number, number]) => ({ file: `docs/img/places/${k}.jpg`, q, size });
   return {
+    undergrowth: { file: 'docs/img/undergrowth.jpg', q: 'time=11&cam=-9,1.5,142,-60,-12,50' },
     // README, top
     hero: { file: 'media/hero.jpg', q: `time=16.5&${OPEN}`, size: big },
     torii: { file: 'media/torii.jpg', q: `time=10&${SHORE}`, size: big },
