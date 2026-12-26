@@ -8,6 +8,24 @@ import { EMISSIVE, MAT, METAL, MOSSY, Mesh, TRIPLANAR } from './mesh.js';
 import { heightAt } from './terrain.js';
 import type { Path } from './path.js';
 import { chochin, curtain, roof, shide } from './buildings.js';
+import {
+  basket,
+  choppingBlock,
+  firewood,
+  footing,
+  hungHat,
+  jar,
+  ladder,
+  persimmons,
+  pole,
+  sandals,
+  sheaves,
+  stoneAt,
+  thatchRoof,
+  tools,
+  tub,
+  washing,
+} from './homestead.js';
 import { box, parts, stone, type Box, type Parts, type Placement } from './parts.js';
 
 /** The kinds of building */
@@ -28,8 +46,7 @@ const vermilion: Vec3 = [0.62, 0.085, 0.028],
   wood: Vec3 = [0.34, 0.24, 0.15],
   plaster: Vec3 = [0.8, 0.76, 0.67];
 const charred: Vec3 = [0.055, 0.045, 0.04],
-  paper: Vec3 = [0.92, 0.88, 0.78],
-  straw: Vec3 = [0.5, 0.42, 0.29];
+  paper: Vec3 = [0.92, 0.88, 0.78];
 const WOOD = MAT.WOOD,
   STONE = MAT.MASONRY | TRIPLANAR,
   STONEM = STONE | MOSSY,
@@ -65,20 +82,19 @@ function gable(m: Mesh, hx: number, hz: number, y0: number, y1: number, t: numbe
 function shoji(m: Mesh, c: Vec3, hw: number, hh: number, rot = 0) {
   const q = quat(rot, UP),
     T = (p: Vec3) => add(c, [p[0] * Math.cos(rot) + p[2] * Math.sin(rot), p[1], -p[0] * Math.sin(rot) + p[2] * Math.cos(rot)]);
-  m.box(c, [hw, hh, 0.02], q, { color: paper, mat: MAT.CLOTH, bevel: 0.004, uvScale: 0.25 });
+  m.box(c, [hw, hh, 0.02], q, { color: paper, mat: MAT.CLOTH, bevel: 0.004, uvScale: 2.5 });
   const nx = Math.max(2, Math.round(hw / 0.22)),
     ny = Math.max(2, Math.round(hh / 0.2));
-  for (let k = 0; k <= nx; k++)
-    m.box(T([-hw + (k * 2 * hw) / nx, 0, 0.03]), [0.016, hh, 0.016], q, { color: wood, mat: WOOD, bevel: 0.004 });
-  for (let k = 0; k <= ny; k++)
-    m.box(T([0, -hh + (k * 2 * hh) / ny, 0.03]), [hw, 0.014, 0.016], q, { color: wood, mat: WOOD, bevel: 0.004 });
+  for (let k = 0; k <= nx; k++) m.box(T([-hw + (k * 2 * hw) / nx, 0, 0]), [0.016, hh, 0.04], q, { color: wood, mat: WOOD, bevel: 0.004 });
+  for (let k = 0; k <= ny; k++) m.box(T([0, -hh + (k * 2 * hh) / ny, 0]), [hw, 0.014, 0.038], q, { color: wood, mat: WOOD, bevel: 0.004 });
 }
 /** A paper lantern hanging on a cord from y0, its bottom at y1 */
 const post = (m: Mesh, x: number, z: number, y0: number, y1: number, r: number, color: Vec3) =>
   m.box([x, (y0 + y1) / 2, z], [r, (y1 - y0) / 2, r], undefined, { color, mat: WOOD, bevel: r * 0.25 });
 
 // ---------------------------------------------------------------- the farmhouse: one room with a hearth, raised floor, thatched gable roof
-export function makeHouse(seed: number): Parts {
+/** old: the roof has sunk and grown moss and been mended, and the yard has the rice harvest in it; otherwise a tidy one with the washing out */
+export function makeHouse(seed: number, old: boolean): Parts {
   const m = new Mesh(),
     r = new RNG(seed),
     W = 3.5,
@@ -91,7 +107,20 @@ export function makeHouse(seed: number): Parts {
   m.box([0, -0.3, 0], [W + 0.12, 0.55, D + 0.12], undefined, { color: [0.85, 0.83, 0.8], mat: STONEM, bevel: 0.06 });
   m.box([0, F - 0.1, 0], [W, 0.1, D], undefined, { color: darkWood, mat: WOOD, bevel: 0.01 });
   m.box([0, F - 0.1, D + 0.47], [W + 0.1, 0.05, 0.45], undefined, { color: mul(wood, 0.75), mat: WOOD, bevel: 0.01 });
-  for (const x of [-W, -1.2, 1.2, W]) post(m, x, D + 0.85, -0.3, TOP, 0.075, mul(wood, 0.7));
+  for (const x of [-W, -1.2, 1.2, W]) {
+    // round posts, no two quite upright, each on its own stone
+    pole(
+      m,
+      [x, 0.05, D + 0.85],
+      [x + r.r(-0.03, 0.03), TOP + 0.02, D + 0.85 + r.r(-0.03, 0.03)],
+      r.r(0.07, 0.085),
+      mul(wood, r.r(0.6, 0.8)),
+      10,
+    );
+    stoneAt(m, [x, 0.0, D + 0.85], 0.19, x + seed);
+  }
+  m.box([0, TOP + 0.05, D + 0.85], [W + 0.35, 0.075, 0.06], undefined, { color: mul(wood, 0.6), mat: WOOD, bevel: 0.012 }); // the beam on them
+  footing(m, W + 0.16, D + 0.16, seed + 1);
   m.box([0, 0.12, D + 1.25], [0.75, 0.13, 0.3], undefined, { color: [0.9, 0.88, 0.84], mat: CARVED, bevel: 0.05 });
   // frame
   for (const x of [-W, -W / 2, 0, W / 2, W])
@@ -99,10 +128,22 @@ export function makeHouse(seed: number): Parts {
   for (const s of [-1, 1]) for (const z of [-D / 3, D / 3]) post(m, s * W, z, F, TOP, 0.09, darkWood);
   for (const z of [-D, D]) m.box([0, TOP, z], [W + 0.1, 0.11, 0.1], undefined, { color: darkWood, mat: WOOD });
   for (const s of [-1, 1]) m.box([s * W, TOP, 0], [0.1, 0.11, D + 0.1], undefined, { color: darkWood, mat: WOOD });
-  for (const x of [-W / 2, 0, W / 2]) m.box([x, TOP + 0.05, 0], [0.08, 0.1, D], undefined, { color: darkWood, mat: WOOD }); // tie beams
+  for (const x of [-W / 2, 0, W / 2]) m.box([x, TOP + 0.05, 0], [0.08, 0.1, D + 0.24], undefined, { color: darkWood, mat: WOOD }); // tie beams, their ends through the wall plate
   m.box([0, RIDGE - 0.2, 0], [W + 0.4, 0.1, 0.1], undefined, { color: darkWood, mat: WOOD });
   for (const x of [-W / 2, W / 2])
     m.box([x, (TOP + RIDGE) / 2, 0], [0.06, (RIDGE - TOP) / 2 - 0.05, 0.06], undefined, { color: darkWood, mat: WOOD });
+  for (const z of [-D, D])
+    m.box([0, TOP + 0.24, z], [W, 0.15, 0.04], undefined, { color: mul(plaster, 0.8), mat: MAT.PLASTER, bevel: 0.005 }); // up to the thatch
+  // the gables: a collar beam, struts and a slatted opening that lets the smoke out
+  for (const s of [-1, 1]) {
+    const gx = s * (W + 0.03);
+    m.box([gx, TOP + 1.05, 0], [0.05, 0.07, 1.35], undefined, { color: darkWood, mat: WOOD });
+    for (const z of [-0.95, 0.95]) m.box([gx, TOP + 0.55, z], [0.045, 0.5, 0.055], undefined, { color: darkWood, mat: WOOD });
+    m.box([gx, TOP + 1.45, 0], [0.03, 0.32, 0.36], undefined, { color: [0.03, 0.025, 0.02], mat: WOOD });
+    for (let k = -3; k <= 3; k++)
+      m.box([gx + s * 0.03, TOP + 1.45, k * 0.11], [0.02, 0.33, 0.018], undefined, { color: mul(wood, 0.7), mat: WOOD, bevel: 0.004 });
+    for (const y of [1.12, 1.78]) m.box([gx + s * 0.02, TOP + y, 0], [0.04, 0.025, 0.42], undefined, { color: darkWood, mat: WOOD });
+  }
   // walls: boards below, plaster above; a window in each side, the back closed, the front open between sliding paper doors
   const wall = (c: Vec3, hw: number, rot: number, window: boolean) => {
     const q = quat(rot, UP),
@@ -163,7 +204,18 @@ export function makeHouse(seed: number): Parts {
     curtain(m, (k - 1) * door * 0.66 - door * 0.31, (k - 1) * door * 0.66 + door * 0.31, 2.49, D + 0.22, 0.46, [0.07, 0.11, 0.22]);
   for (const s of [-1, 1])
     tri2(m, [s * W, TOP + 0.1, -D - 0.05], [s * W, TOP + 0.1, D + 0.05], [s * W, RIDGE - 0.1, 0], plaster, MAT.PLASTER);
-  gable(m, W + 0.75, D + 1.1, TOP - 0.25, RIDGE, 0.48, mul(straw, r.r(0.7, 0.95)), MAT.STRAW, darkWood);
+  thatchRoof(m, {
+    hx: W + 0.75,
+    hz: D + 1.1,
+    y0: TOP - 0.25,
+    y1: RIDGE,
+    t: 0.46,
+    color: old ? [0.5, 0.42, 0.28] : [0.62, 0.52, 0.34],
+    sag: old ? 0.2 : 0.05,
+    moss: old ? 0.8 : 0.22,
+    mend: old ? [1.5, 0.52, 0.75, 0.2] : null,
+    seed,
+  });
   // inside: tatami, a sunken hearth with a kettle, a paper lamp, a chest, a low table with cushions
   const mat = (x: number, z: number, along: boolean) => {
     const h: Vec3 = along ? [0.45, 0.02, 0.9] : [0.9, 0.02, 0.45];
@@ -186,7 +238,10 @@ export function makeHouse(seed: number): Parts {
   ] as const)
     mat(x, z, a);
   const hz = -0.35;
-  m.box([0, F + 0.03, hz], [0.55, 0.04, 0.55], undefined, { color: darkWood, mat: WOOD, bevel: 0.01 });
+  for (const s of [-1, 1]) {
+    m.box([0, F + 0.035, hz + s * 0.51], [0.57, 0.045, 0.06], undefined, { color: darkWood, mat: WOOD, bevel: 0.01 });
+    m.box([s * 0.51, F + 0.035, hz], [0.06, 0.043, 0.45], undefined, { color: darkWood, mat: WOOD, bevel: 0.01 });
+  }
   m.box([0, F + 0.01, hz], [0.46, 0.04, 0.46], undefined, { color: [0.3, 0.29, 0.28], mat: MAT.SOIL, bevel: 0.02 });
   for (let k = 0; k < 14; k++)
     m.box([r.r(-0.18, 0.18), F + 0.045, hz + r.r(-0.18, 0.18)], [r.r(0.012, 0.025), 0.012, r.r(0.012, 0.025)], quat(r.r(0, 3), UP), {
@@ -263,8 +318,71 @@ export function makeHouse(seed: number): Parts {
     post(m, 1.9 + sx * 0.4, 0.9 + sz * 0.25, F, F + 0.28, 0.025, darkWood);
   for (const z of [0.25, 1.55])
     m.box([1.9, F + 0.04, z], [0.28, 0.04, 0.28], undefined, { color: [0.36, 0.06, 0.05], mat: MAT.CLOTH, bevel: 0.02 });
+  // a shelf along the back wall with jars and bowls, bedding folded under it, a basket, a hat on the wall
+  m.box([-0.6, F + 1.32, -D + 0.2], [1.0, 0.018, 0.14], undefined, { color: mul(wood, 0.7), mat: WOOD, bevel: 0.005 });
+  for (const x of [-1.45, 0.25])
+    m.box([x, F + 1.24, -D + 0.17], [0.02, 0.07, 0.1], undefined, { color: darkWood, mat: WOOD, bevel: 0.005 });
+  for (const [x, q, h, c] of [
+    [-1.4, 0.09, 0.22, [0.33, 0.2, 0.12]],
+    [-1.15, 0.075, 0.17, [0.42, 0.36, 0.28]],
+    [-0.25, 0.1, 0.25, [0.26, 0.17, 0.11]],
+    [0.2, 0.08, 0.16, [0.3, 0.33, 0.27]],
+  ] as [number, number, number, Vec3][])
+    jar(m, [x, F + 1.34, -D + 0.2], q, h, c, x < -1.3 || x > 0);
+  for (let k = 0; k < 4; k++)
+    m.lathe(
+      [-0.72, F + 1.34 + k * 0.022, -D + 0.2],
+      [
+        [0.03, 0],
+        [0.065, 0.045],
+        [0.06, 0.045],
+        [0, 0.012],
+      ] as Vec2[],
+      12,
+      { color: [0.36, 0.05, 0.035], mat: WOOD | METAL },
+    );
+  for (let k = 0; k < 3; k++)
+    m.box([-0.75 + r.r(-0.02, 0.02), F + 0.09 + k * 0.1, -D + 0.42], [0.48, 0.05, 0.3], undefined, {
+      color: (
+        [
+          [0.12, 0.16, 0.27],
+          [0.66, 0.61, 0.52],
+          [0.3, 0.13, 0.1],
+        ] as Vec3[]
+      )[k],
+      mat: MAT.CLOTH,
+      bevel: 0.04,
+      uvScale: 2,
+    });
+  basket(m, [0.75, F, -D + 0.5], 0.2, 0.2, 0, seed);
+  jar(m, [1.35, F, -D + 0.4], 0.19, 0.42, [0.3, 0.18, 0.11], false);
+  // outside. e: the side of the door the lantern hangs on; the persimmons dry on the other, with a hat and tools below, clear of the way in
+  const e = Math.sign(ex),
+    front = D + 0.06,
+    veranda = F - 0.05;
+  persimmons(m, -e * 2.55 - 0.6, -e * 2.55 + 0.6, 2.76, D + 0.5, seed + 2);
+  hungHat(m, e * 2.75, F + 1.75, front);
+  tools(m, -e * 3.0 - 0.3, veranda, front, seed + 3);
+  basket(m, [e * 2.55, veranda, D + 0.42], 0.21, 0.19, 15, seed + 4);
+  basket(m, [e * 3.05, veranda, D + 0.36], 0.16, 0.26, 0, seed + 5);
+  sandals(m, 0.3, 0.25, D + 1.2, Math.PI, [0.4, 0.05, 0.04]);
+  sandals(m, -0.25, 0.25, D + 1.28, Math.PI + 0.25, [0.06, 0.07, 0.12]);
+  const yard = [firewood(m, -e, W + 0.2, -2.35, -0.95, old ? 0.9 : 1.25, seed + 6), tub(m, -e * (W + 0.55), -0.02, D + 0.1, 0.31, 0.6)];
+  for (const [z, q, h, tied] of [
+    [-1.9, 0.24, 0.52, true],
+    [-1.35, 0.2, 0.4, false],
+    [-0.95, 0.15, 0.3, true],
+  ] as [number, number, number, boolean][])
+    jar(m, [e * (W + 0.55), 0, z], q, h, z < -1.5 ? [0.36, 0.22, 0.14] : [0.3, 0.25, 0.2], tied);
+  yard.push(B([e * (W + 0.55), 0.25, -1.45], [0.25, 0.25, 0.7]));
+  if (old) {
+    yard.push(...sheaves(m, e > 0 ? 2.1 : -4.3, e > 0 ? 4.3 : -2.1, D + 2.15, seed + 7));
+    ladder(m, [-e * (W + 1.05), -0.05, 1.35], [-e * (W + 0.13), 3.0, 1.35]); // left from mending the roof
+  } else yard.push(...washing(m, e > 0 ? 2.0 : -4.4, e > 0 ? 4.4 : -2.0, D + 2.1));
+  yard.push(choppingBlock(m, -e * 3.6, D + 1.75, seed + 8));
   return parts(m, {
     solids: [
+      ...yard,
       B([0, 1.8, -D], [W + 0.1, 1.3, 0.12]),
       B([-W, 1.8, 0], [0.12, 1.3, D + 0.1]),
       B([W, 1.8, 0], [0.12, 1.3, D + 0.1]),
@@ -813,8 +931,8 @@ export function makeGarden(seed: number): Parts {
 /** Every building plan, in the order sites refer to them: its kind, footprint radius and the radius cleared of grass, known before it is built
  *  (sites are chosen before the meshes are made), and how to build it */
 const PLANS: { kind: Kind; radius: number; clear: number; build: () => Parts }[] = [
-  { kind: 'house', radius: 5.6, clear: 6.2, build: () => makeHouse(3) },
-  { kind: 'house', radius: 5.6, clear: 6.2, build: () => makeHouse(17) },
+  { kind: 'house', radius: 5.6, clear: 6.2, build: () => makeHouse(3, false) },
+  { kind: 'house', radius: 5.6, clear: 6.2, build: () => makeHouse(17, true) },
   { kind: 'hall', radius: 6.6, clear: 6.8, build: makeHall },
   { kind: 'hokora', radius: 0.9, clear: 1.1, build: makeHokora },
   { kind: 'jizo', radius: 1.6, clear: 1.8, build: () => makeJizo(5) },
@@ -862,7 +980,7 @@ const WANTED: [plan: number, at: number, side: number, far: number][] = [
 ];
 
 /** Picks flat ground for every wanted building, before the terrain is finished: h are the heights so far, path as laid. Returns the sites, their pads
- *  (x, z, flat radius, height, then the radius cleared of grass) */
+ *  (x, z, flat radius (0: not levelled), height, then the radius cleared of grass) */
 export function chooseSites(h: Float32Array, path: Path, pagoda: Vec3, seed = 7): { sites: Site[]; pads: number[] } {
   const rng = new RNG(seed),
     sites: Site[] = [];
@@ -931,5 +1049,16 @@ export function chooseSites(h: Float32Array, path: Path, pagoda: Vec3, seed = 7)
   }
   const pads: number[] = [];
   for (const s of sites) pads.push(s.x, s.z, RADIUS[s.plan] * 1.05, s.y, CLEAR[s.plan]);
+  // the way trodden from each house's door to the path: a radius of 0 levels nothing, it only wears off the grass
+  for (const s of sites)
+    if (kindOf(s) === 'house')
+      for (let d = 6; d < 24; d += 1.1) {
+        const wander = 0.5 * Math.sin(d * 0.9 + s.x),
+          x = s.x + Math.sin(s.yaw) * d + Math.cos(s.yaw) * wander,
+          z = s.z + Math.cos(s.yaw) * d - Math.sin(s.yaw) * wander,
+          c = path.closest(x, z);
+        if (c.d < c.width * 0.8) break;
+        pads.push(x, z, 0, 0, 1.05);
+      }
   return { sites, pads };
 }

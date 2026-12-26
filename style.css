@@ -30,6 +30,20 @@ dd { margin: 0; }
 #pass b { font-weight: 600; }
 #pass span:last-child { color: #c9bca8; }
 #pass kbd { font: inherit; padding: 0 .3em; border: 1px solid rgb(244 236 224 / .35); border-radius: 3px; }
+#parts { position: fixed; top: max(1rem, env(safe-area-inset-top)); left: max(1rem, env(safe-area-inset-left)); width: min(21rem, calc(100vw - 2rem)); max-height: calc(100vh - 4.5rem); overflow-y: auto; padding: .7rem .8rem; display: grid; gap: .1rem; font-size: .85rem; line-height: 1.35; background: rgb(13 11 10 / .8); border: 1px solid rgb(244 236 224 / .18); border-radius: 6px; }
+#parts b { font-weight: 600; margin-bottom: .2rem; }
+#parts .part { display: flex; align-items: center; gap: .55rem; padding: .1rem .35rem; border-radius: 3px; }
+#parts .part.at { background: rgb(244 236 224 / .14); }
+#parts .lamp { flex: none; width: .55rem; height: .55rem; border-radius: 50%; background: #ffb04a; opacity: .12; }
+#parts button { padding: .1rem 0; border: 0; background: none; text-align: left; }
+#parts .name { flex: 1; }
+#parts .off .name { opacity: .5; text-decoration: line-through; }
+#parts .level { font-variant-numeric: tabular-nums; color: #c9bca8; }
+#parts .solo { padding: 0 .45rem; border: 1px solid rgb(244 236 224 / .3); font-size: .75rem; }
+#parts .note { margin-top: .4rem; }
+#parts .help { color: #c9bca8; font-size: .78rem; }
+body.touch #parts .help { display: none; }
+body.touch #parts .name { padding: .35rem 0; }
 #hud { white-space: pre; position: fixed; left: 1rem; bottom: .8rem; font-size: .8rem; font-variant-numeric: tabular-nums; text-shadow: 0 1px 4px #000; opacity: .85; pointer-events: none; }
 body.touch #hud { top: max(.8rem, env(safe-area-inset-top)); bottom: auto; left: max(1rem, env(safe-area-inset-left)); white-space: pre-wrap; max-width: 34vw; }
 body.touch #toast { top: 20vh; }

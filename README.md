@@ -35,6 +35,7 @@ Video: [media/tour.mp4](media/tour.mp4), the cinematic tour.
 | C | cinematic tour |
 | F, H | fullscreen, hide the text |
 | M | sound on or off |
+| B | sound check: a list of every sound, lit while it is heard, to turn each down or off or listen to it alone |
 
 On a phone or tablet, the left side of the screen is a thumb stick, the right side turns the camera, two fingers there zoom, the round button jumps (hold it to glide), and the small one beside it rolls.
 
@@ -57,7 +58,7 @@ Four thatched farmhouses and a wayside shrine sit together on the slope above th
 | ![A farmhouse](docs/img/places/house.jpg) | ![A farmhouse in the rain](docs/img/places/house-rain.jpg) |
 | ![Inside, by day](docs/img/places/house-inside.jpg) | ![Inside, at night](docs/img/places/house-night.jpg) |
 
-Each house has a layered thatched roof, timber posts, paper walls (*shoji*) and a raised wooden floor with a step up at the door. The paper doors are slid open, and a blue curtain (*noren*) hangs across the doorway. **You can walk in:** the walls stop you, and the floor carries you. Inside are tatami mats, a sunken hearth with glowing coals and logs, a kettle on a hook above it, a low table, a chest, a floor lamp and two paper lanterns on the beams. Outside, a paper lantern hangs under the eave beside the door. They come in two variants with different proportions and furnishings.
+Each house has a thatched roof laid in courses of straw, ragged along the eaves, on round rafters you can see from below and inside, timber posts on field stones, paper walls (*shoji*) and a raised wooden floor with a step up at the door. The paper doors are slid open, and a blue curtain (*noren*) hangs across the doorway. **You can walk in:** the walls stop you, and the floor carries you. Inside are tatami mats, a sunken hearth with glowing coals and logs, a kettle on a hook above it, a low table, a chest, a floor lamp and two paper lanterns on the beams. Outside, a paper lantern hangs under the eave beside the door. Persimmons dry on strings under the eave, firewood is stacked against the wall, and a rainwater tub, storage jars, baskets, tools and a chopping block stand about; a trodden way leads from the door towards the path. They come in two variants: a tidy one with the washing out, and an older one whose roof has sunk, grown moss and been mended, with a ladder still leaning there and the rice harvest hung up to dry.
 
 Indoors, the renderer knows it is under a roof. Rain does not fall and nothing gets wet, sky light dims towards the back of the room, and at night the hearth and lamps are five real light sources.
 
@@ -131,7 +132,7 @@ TypeScript drives WebGL 2 directly. There are no libraries at run time: TypeScri
 
 **Sound**
 - Everything you hear is synthesised from noise and oscillators with Web Audio: wind that rises with the weather and whistles in storms, leaves, rain (on the roof when you are inside), the lake near its shore, thunder that tears and booms when close and only rolls when far, for five to ten seconds, birds by day (most at dawn), crickets at night, drips after rain
-- Footsteps for the wanderer and the people near, on grass, path (a low, soft crunch), wood (a soft thump on old boards), stone or water, splashier when wet; landings after a jump; air rushing past while gliding
+- Footsteps for the wanderer and the people near, on grass, path (a low, soft crunch), wood (a dry knock on hollow old boards, with a faint echo from the room), stone or water, splashier when wet; landings after a jump; air rushing past while gliding
 - People murmur now and then as they pass each other, in voices made from vowel formants, too quiet and blurred for words; come up to someone and they turn their head and say hello; at a shrine they chant
 
 **Time and weather**
@@ -217,7 +218,7 @@ src/quality.ts        everything that differs on phones
 src/kit.ts            what the test pages use
 src/math.ts           vectors, matrices, quaternions, noise, random numbers
 src/breathe.ts        pauses long work so the page can draw its progress
-src/audio/            synth.ts (the sounds: noise, filters, envelopes), soundscape.ts (what plays, from the state of the game)
+src/audio/            synth.ts (the sounds: noise, filters, envelopes), soundscape.ts (what plays, from the state of the game), panel.ts (the sound check)
 src/game/             game.ts (the game loop, loading), input.ts (player actions, steering), camera.ts (follow camera), tour.ts (cinematic tour),
                       character.ts (movement: walk, run, jump, glide, roll), pose.ts (procedural animation), motion.ts (speeds and timings),
                       cape.ts (cloth), body.ts body-worker.ts (the body's mesh, from distance fields), environment.ts (clock, weather, lightning),
@@ -225,7 +226,7 @@ src/game/             game.ts (the game loop, loading), input.ts (player actions
 src/world/            the valley as data, no GPU: world.ts (World.build: everything in order; footing, indoors), terrain.ts (heights, the path's
                       course), path.ts (the path), collision.ts (ground, walls, floors, obstacles), grid.ts (spatial grid), placement.ts (where
                       everything goes), parts.ts (what a building is made of: boxes, walls, floors, rooms, lamps), nature.ts (trees, shrubs, rocks, fallen branches),
-                      buildings.ts (pagoda and its hall, gates, lanterns, steps, pier), village.ts (houses, hall, shrines, ruins, gardens, and
+                      buildings.ts (pagoda and its hall, gates, lanterns, steps, pier), homestead.ts (thatch, and what stands about a farmhouse), village.ts (houses, hall, shrines, ruins, gardens, and
                       where they stand), mesh.ts (boxes, lathes, tubes), simplify.ts (cheaper meshes)
 src/shaders/          the GLSL: common, worldgen, atmosphere, weather, terrain, grass, meshes, trees, lighting, water, post
 src/render/           assets.ts (the world on the GPU: shapes the land, uploads meshes, paints textures), renderer.ts (the frame, in order) and its parts: frame, sky, fog, shadows, terrain, scenery (trees, rocks, props, impostors),

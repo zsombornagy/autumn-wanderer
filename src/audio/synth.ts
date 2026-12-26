@@ -143,18 +143,43 @@ export function step(ctx: Ctx, out: AudioNode, noise: Noise, t: number, on: Foot
       }
       break;
     }
-    case 'wood':
-      // a soft-soled foot on old boards: a dull thump and the scuff of the sole, no ringing note; now and then a board gives a little
-      hit(noise.brown, 'lowpass', 320, 0.5, 0.5, 0.006, 0.035);
-      hit(noise.pink, 'bandpass', 700, 0.5, 0.12, 0.004, 0.025);
-      hit(noise.white, 'highpass', 3500, 0.5, 0.025, 0.01, 0.04);
-      if (r() < 0.12) {
+    case 'wood': {
+      // a soft sole on a floor of old boards over a hollow: a dry knock. Each board has a few low notes of its own, a little different at
+      // every step and dead within a twentieth of a second, so it never rings; the heel, then the ball of the foot more softly
+      const board = 0.85 + 0.35 * r(),
+        knock = (u: number, k: number) => {
+          for (const [f, a, d] of [
+            [105, 0.095, 0.026],
+            [188, 0.085, 0.018],
+            [330, 0.055, 0.012],
+            [560, 0.022, 0.008],
+          ]) {
+            const o = ctx.createOscillator(),
+              g = gain(ctx),
+              hz = f * board * (0.94 + 0.12 * r());
+            o.frequency.setValueAtTime(hz * 1.25, u);
+            o.frequency.exponentialRampToValueAtTime(hz, u + 0.018);
+            envelope(g, u, a * v * k * (0.75 + 0.5 * r()), 0.003, d);
+            chain(o, g, out);
+            o.start(u);
+            o.stop(u + 0.25);
+          }
+          const g = gain(ctx); // the sole itself, on the board
+          envelope(g, u, 0.11 * v * k, 0.003, 0.012);
+          chain(burst(ctx, noise.pink, u, 0.12), filter(ctx, 'bandpass', (520 + 300 * r()) * tone, 0.8), g, out);
+        };
+      knock(t, 1);
+      if (speed < 0.6) knock(t + 0.055 + 0.03 * r(), 0.4);
+      hit(noise.pink, 'bandpass', 1500, 0.6, 0.022, 0.02, 0.04); // a slight scuff
+      if (r() < 0.08) {
+        // now and then a board gives a little
         const g = gain(ctx),
-          u = t + 0.04 + r() * 0.06;
-        envelope(g, u, 0.04 * v, 0.03, 0.06);
-        chain(burst(ctx, noise.pink, u, 0.2, 0.5), filter(ctx, 'bandpass', 500 + r() * 400, 6), g, out);
+          u = t + 0.05 + r() * 0.06;
+        envelope(g, u, 0.03 * v, 0.03, 0.05);
+        chain(burst(ctx, noise.pink, u, 0.2, 0.5), filter(ctx, 'bandpass', 420 + r() * 300, 5), g, out);
       }
       break;
+    }
     case 'stone': {
       // a soft sole on hard flagstones: a short dull tap (nothing gives, so there is no crunch and the weight lands as a low knock, not a
       // thump), often a heel then the ball of the foot, and the faint grit of the sole sliding a little on the stone. No bright click

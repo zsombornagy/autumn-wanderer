@@ -113,7 +113,7 @@ GBuf terrain_fs(TerrOut in_) {
 
     Surf s = detile(U_C, U_Nn, MAT_SOIL, xz / 2.6, n2);
     Surf moss = detile(U_C, U_Nn, MAT_MOSS, xz / 2.1, n1);
-    float mossW = smoothstep(0.46, 0.62, n1 + tr.x * 0.22 - ctrl.x * .4);
+    float mossW = smoothstep(0.46, 0.62, n1 + tr.x * 0.22 - ctrl.x * .4) * (1.0 - .9 * ctrl.w); // none where people tread
     s = mixS(s, moss, hblend(s.h, moss.h, mossW * 0.85));
     // fallen leaves below the canopies
     if (tr.x > 0.02) {

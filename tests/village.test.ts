@@ -22,7 +22,8 @@ test('sites keep clear of each other and of the path, and each gets a pad', () =
     { sites, pads } = chooseSites(h, path, [-130, 46, -262]),
     P = plans();
   assert.ok(sites.length > 20, `${sites.length} sites`);
-  assert.equal(pads.length, sites.length * 5);
+  assert.equal(pads.filter((r, i) => i % 5 === 2 && r > 0).length, sites.length);
+  assert.ok(pads.length > sites.length * 5, 'ways trodden to the houses');
   for (const [i, a] of sites.entries()) {
     assert.ok(path.distance(a.x, a.z) > P[a.plan].radius, `${P[a.plan].kind} on the path`);
     for (const b of sites.slice(i + 1))

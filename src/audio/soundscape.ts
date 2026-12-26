@@ -24,6 +24,26 @@ export const MIX = {
   thunder: 0.75,
   drips: 0.05,
 };
+/** What the sound check can turn down by itself: the parts of the mix, with the steps told apart */
+export const PARTS = [
+  'steps',
+  'landing',
+  'room',
+  'others',
+  'voices',
+  'wind',
+  'whistle',
+  'leaves',
+  'rush',
+  'rain',
+  'roof',
+  'drips',
+  'thunder',
+  'water',
+  'birds',
+  'crickets',
+] as const;
+export type Part = (typeof PARTS)[number];
 /** Speed of sound, m/s */
 const SOUND_SPEED = 343;
 /** People further than this from the camera are not heard */
@@ -47,6 +67,10 @@ export class Soundscape {
   readonly mix = { ...MIX };
   ctx: Ctx | null = null;
   private master!: GainNode;
+  /** every part goes to the master through a volume of its own, 1 unless the sound check changes it, with a meter on it */
+  private buses = new Map<Part, { out: GainNode; meter: AnalyserNode }>();
+  private trim = new Map<Part, number>();
+  private samples = new Float32Array(2048);
   private noise!: Noise;
   private wind!: Bed;
   private whistle!: Bed;
@@ -57,7 +81,7 @@ export class Soundscape {
   private air!: Bed;
   private cricket!: GainNode;
   /** whether each foot was down last frame, per character; and whether it was in the air */
-  private feet = new Map<Character, { planted: boolean[]; flying: boolean }>();
+  private feet = new Map<Character, { planted: boolean[]; flying: boolean; at: number }>();
   private voices = new Map<Character, number>();
   /** no one starts speaking before this time (s, as update's now) */
   private hush = 0;
@@ -90,14 +114,39 @@ export class Soundscape {
     const c = (this.ctx = ctx ?? new AudioContext({ latencyHint: 'playback' })),
       n = (this.noise = makeNoise(c));
     const m = (this.master = master(c, this.level()));
-    this.wind = new Bed(c, n.brown, m, 'bandpass', 380, 0.5);
-    this.whistle = new Bed(c, n.pink, m, 'bandpass', 1100, 7);
-    this.leaves = new Bed(c, n.pink, m, 'highpass', 2800, 0.5, 0.9);
-    this.rain = new Bed(c, n.white, m, 'bandpass', 2600, 0.35);
-    this.roof = new Bed(c, n.brown, m, 'lowpass', 420, 0.7, 1.3);
-    this.water = new Bed(c, n.brown, m, 'lowpass', 520, 0.6, 0.8);
-    this.air = rush(c, n, m);
-    this.cricket = crickets(c, m);
+    for (const p of PARTS) {
+      const out = gain(c, this.part(p)),
+        meter = c.createAnalyser();
+      out.connect(m);
+      out.connect(meter);
+      this.buses.set(p, { out, meter });
+    }
+    const to = (p: Part) => this.buses.get(p)!.out;
+    this.wind = new Bed(c, n.brown, to('wind'), 'bandpass', 380, 0.5);
+    this.whistle = new Bed(c, n.pink, to('whistle'), 'bandpass', 1100, 7);
+    this.leaves = new Bed(c, n.pink, to('leaves'), 'highpass', 2800, 0.5, 0.9);
+    this.rain = new Bed(c, n.white, to('rain'), 'bandpass', 2600, 0.35);
+    this.roof = new Bed(c, n.brown, to('roof'), 'lowpass', 420, 0.7, 1.3);
+    this.water = new Bed(c, n.brown, to('water'), 'lowpass', 520, 0.6, 0.8);
+    this.air = rush(c, n, to('rush'));
+    this.cricket = crickets(c, to('crickets'));
+  }
+  /** The volume of one part, 1 as mixed */
+  part(p: Part) {
+    return this.trim.get(p) ?? 1;
+  }
+  setPart(p: Part, v: number) {
+    this.trim.set(p, v);
+    if (this.ctx) this.buses.get(p)!.out.gain.setTargetAtTime(v, this.ctx.currentTime, 0.02);
+  }
+  /** How much of a part is heard at the moment, 0..1 (from -66 to -26 dB) */
+  heard(p: Part) {
+    const b = this.buses.get(p);
+    if (!b || this.level() === 0) return 0;
+    b.meter.getFloatTimeDomainData(this.samples);
+    let sum = 0;
+    for (const x of this.samples) sum += x * x;
+    return clamp((10 * Math.log10(sum / this.samples.length + 1e-12) + 66) / 40, 0, 1);
   }
   private level() {
     return this.muted ? 0 : this.ducked ? 0.35 : 0.9;
@@ -133,13 +182,13 @@ export class Soundscape {
       wx = env.now,
       t = now + 0.02;
     // a sound at p: quieter with distance, panned by direction; muffled by walls when only one of the two is indoors
-    const spot = (p: Vec3, ref = 4): AudioNode => {
+    const spot = (part: Part, p: Vec3, ref = 4): AudioNode => {
       const d = sub(p, cam),
         dist = len(d),
         out = gain(c, ref / (ref + dist)),
         pan = c.createStereoPanner();
       pan.pan.value = dist > 0.5 ? clamp((d[0] * right[0] + d[2] * right[2]) / dist, -0.9, 0.9) : 0;
-      out.connect(pan).connect(this.master);
+      out.connect(pan).connect(this.buses.get(part)!.out);
       return out;
     };
 
@@ -148,8 +197,9 @@ export class Soundscape {
       this.slow = 0.15;
       this.shore = this.#shore(g);
     }
-    // indoors or out by where the wanderer stands, not the camera (but on the tour, where there is only the camera): turning the view round inside the pagoda swings the camera out through
-    // the wall, and the storm came and went with it. Eased over about a second, as stepping through a doorway sounds
+    // indoors or out by where the wanderer stands, not the camera (but on the tour, where there is only the camera): turning the view round
+    // inside the pagoda swings the camera out through the wall, and the storm came and went with it. Eased over about a second, as stepping
+    // through a doorway sounds
     this.inside += (+(g.touring ? world.indoors(cam) : hero.indoors) - this.inside) * Math.min(1, dt * 1.5);
     const inside = this.inside,
       out = 1 - 0.8 * inside,
@@ -182,7 +232,7 @@ export class Soundscape {
           r = 12 + Math.random() * 30;
         bird(
           c,
-          spot([cam[0] + Math.cos(a) * r, cam[1] + 6, cam[2] + Math.sin(a) * r], 20),
+          spot('birds', [cam[0] + Math.cos(a) * r, cam[1] + 6, cam[2] + Math.sin(a) * r], 20),
           t,
           Math.floor(Math.random() * 1e6),
           this.mix.birds,
@@ -195,7 +245,7 @@ export class Soundscape {
       if (rate > 0.05) {
         const a = Math.random() * Math.PI * 2,
           r = 1 + Math.random() * 6;
-        drip(c, spot([cam[0] + Math.cos(a) * r, cam[1], cam[2] + Math.sin(a) * r]), t, this.mix.drips * (0.5 + Math.random()));
+        drip(c, spot('drips', [cam[0] + Math.cos(a) * r, cam[1], cam[2] + Math.sin(a) * r]), t, this.mix.drips * (0.5 + Math.random()));
       }
     }
 
@@ -204,7 +254,7 @@ export class Soundscape {
       const d = Math.hypot(env.strike.pos[0] - cam[0], env.strike.pos[2] - cam[2]);
       thunder(
         c,
-        spot([env.strike.pos[0], cam[1], env.strike.pos[2]], 1e6),
+        spot('thunder', [env.strike.pos[0], cam[1], env.strike.pos[2]], 1e6),
         this.noise,
         t + Math.min(d / SOUND_SPEED, 2.5) * 0.4, // the real delay would be seconds; kept short so that sound and flash belong together
         d,
@@ -215,14 +265,14 @@ export class Soundscape {
 
     // ---- footsteps and landings: the wanderer, and the people near the camera. Murmurs as people pass each other or the wanderer
     const wet = Math.max(env.wet, rain);
-    this.#feet(hero, c, t, p => spot(p, 9), world.footing.bind(world), wet, 1); // the wanderer is heard as if close by
+    this.#feet(hero, c, t, part => spot(part, hero.pos, 9), world.footing.bind(world), wet, 1); // the wanderer is heard as if close by
     for (const p of g.people.walkers) {
       const d = Math.hypot(p.body.pos[0] - cam[0], p.body.pos[2] - cam[2]);
       if (d > HEARD || !p.near) {
         this.feet.delete(p.body);
         continue;
       }
-      this.#feet(p.body, c, t, spot, world.footing.bind(world), wet, 0.6);
+      this.#feet(p.body, c, t, () => spot('others', p.body.pos, 3), world.footing.bind(world), wet, 0.6);
       // someone within a few steps: a word soon (a greeting), otherwise now and then
       const company = [hero, ...g.people.walkers.map(q => q.body)].some(
         o => o !== p.body && Math.hypot(o.pos[0] - p.body.pos[0], o.pos[2] - p.body.pos[2]) < 4,
@@ -234,7 +284,7 @@ export class Soundscape {
       if (hd < 3.5 && now > this.speaking && now - (this.greeted.get(p.body) ?? -1e9) > 120 && p.body.pray < 0.5) {
         const len = murmur(
           c,
-          spot(mouth(), 3),
+          spot('voices', mouth(), 3),
           t + 0.3,
           [105, 120, 140, 190, 215, 235][i % 6],
           this.mix.voices,
@@ -254,7 +304,7 @@ export class Soundscape {
         const praying = p.body.pray > 0.5,
           pitch = praying ? 95 : [105, 120, 140, 190, 215, 235][i % 6];
         if (company || praying || Math.random() < 0.1) {
-          const len = murmur(c, spot(mouth(), 3), t, pitch, this.mix.voices * (praying ? 0.6 : 1), i * 977 + Math.floor(now));
+          const len = murmur(c, spot('voices', mouth(), 3), t, pitch, this.mix.voices * (praying ? 0.6 : 1), i * 977 + Math.floor(now));
           wait = len + (company ? 12 + Math.random() * 20 : 20 + Math.random() * 30);
           this.speaking = now + len;
           this.hush = now + 5 + Math.random() * 10;
@@ -269,21 +319,46 @@ export class Soundscape {
     ch: Character,
     c: Ctx,
     t: number,
-    spot: (p: Vec3, ref?: number) => AudioNode,
+    spot: (part: Part) => AudioNode,
     footing: (x: number, z: number, y: number) => ReturnType<Game['world']['footing']>,
     wet: number,
     loud: number,
   ) {
     const last = this.feet.get(ch),
       on = footing(ch.pos[0], ch.pos[2], ch.pos[1]);
+    let at = last?.at ?? 0;
+    // under a roof the soles are dry, and the room answers, faintly
+    const from = (part: Part) => {
+      const out = spot(part);
+      if (!ch.indoors) return out;
+      const dry = gain(c, 1),
+        walls = spot('room');
+      dry.connect(out);
+      for (const [s, k] of [
+        [0.019, 0.2],
+        [0.034, 0.13],
+        [0.057, 0.08],
+      ]) {
+        const d = c.createDelay(0.1),
+          f = c.createBiquadFilter(),
+          g = gain(c, k);
+        d.delayTime.value = s;
+        f.type = 'lowpass';
+        f.frequency.value = 900;
+        dry.connect(d).connect(f).connect(g).connect(walls);
+      }
+      return dry;
+    };
     if (last) {
       if (!last.flying)
         ch.planted.forEach((down, i) => {
-          if (down && !last.planted[i]) step(c, spot(ch.pos, 3), this.noise, t, on, this.mix.steps * loud, ch.run, wet);
+          if (!down || last.planted[i] || t - at < 0.17) return; // turning on the spot, both feet can come down at once: one sound
+          at = t;
+          step(c, from('steps'), this.noise, t, on, this.mix.steps * loud, ch.run, ch.indoors ? 0 : wet);
         });
-      if (last.flying && !ch.flying) thud(c, spot(ch.pos, 3), this.noise, t, on, this.mix.steps * loud * ch.impact);
+      if (last.flying && !ch.flying) thud(c, from('landing'), this.noise, t, on, this.mix.steps * loud * ch.impact);
     }
-    this.feet.set(ch, { planted: [...ch.planted], flying: ch.flying });
+    this.feet.set(ch, { planted: [...ch.planted], flying: ch.flying, at });
   }
   /** 0..1: how near the lake's shore the camera is, from the land's height around it */
   #shore(g: Game) {
