@@ -4,7 +4,7 @@
 // the rain and most of the sky, lamps, and rocks to place. chooseSites() finds flat ground for them along the path before the terrain is finished,
 // so that their pads can be levelled and cleared of grass
 import { RNG, UP, add, clamp, lerp, mul, norm, quat, sstep, type Vec2, type Vec3 } from '../math.js';
-import { EMISSIVE, MAT, METAL, MOSSY, Mesh, TRIPLANAR } from './mesh.js';
+import { EMISSIVE, MAT, METAL, MOSSY, Mesh, PAINTED, TRIPLANAR, TRODDEN } from './mesh.js';
 import { heightAt } from './terrain.js';
 import type { Path } from './path.js';
 import { chochin, curtain, roof, shide } from './buildings.js';
@@ -121,7 +121,7 @@ export function makeHouse(seed: number, old: boolean): Parts {
   }
   m.box([0, TOP + 0.05, D + 0.85], [W + 0.35, 0.075, 0.06], undefined, { color: mul(wood, 0.6), mat: WOOD, bevel: 0.012 }); // the beam on them
   footing(m, W + 0.16, D + 0.16, seed + 1);
-  m.box([0, 0.12, D + 1.25], [0.75, 0.13, 0.3], undefined, { color: [0.9, 0.88, 0.84], mat: CARVED, bevel: 0.05 });
+  m.box([0, 0.12, D + 1.25], [0.75, 0.13, 0.3], undefined, { color: [0.9, 0.88, 0.84], mat: CARVED | TRODDEN, bevel: 0.05 });
   // frame
   for (const x of [-W, -W / 2, 0, W / 2, W])
     for (const z of [-D, D]) if (!(z === D && Math.abs(x) < door)) post(m, x, z, F, TOP, 0.09, darkWood);
@@ -461,13 +461,13 @@ export function makeHall(): Parts {
             [0.16, TOP - F],
           ],
           14,
-          { color: vermilion, mat: WOOD, uv: [0.8, 0.4] },
+          { color: vermilion, mat: MAT.WOOD | PAINTED, uv: [0.8, 0.4] },
         );
   for (const s of [-1, 1]) {
-    m.box([0, TOP, s * W], [W + 0.2, 0.14, 0.12], undefined, { color: vermilion, mat: WOOD });
-    m.box([s * W, TOP - 0.005, 0], [0.12, 0.135, W + 0.2], undefined, { color: vermilion, mat: WOOD });
-    m.box([0, F + 0.3, s * W], [W, 0.06, 0.08], undefined, { color: vermilion, mat: WOOD });
-    m.box([s * W, F + 0.3 - 0.002, 0], [0.08, 0.058, W], undefined, { color: vermilion, mat: WOOD });
+    m.box([0, TOP, s * W], [W + 0.2, 0.14, 0.12], undefined, { color: vermilion, mat: MAT.WOOD | PAINTED });
+    m.box([s * W, TOP - 0.005, 0], [0.12, 0.135, W + 0.2], undefined, { color: vermilion, mat: MAT.WOOD | PAINTED });
+    m.box([0, F + 0.3, s * W], [W, 0.06, 0.08], undefined, { color: vermilion, mat: MAT.WOOD | PAINTED });
+    m.box([s * W, F + 0.3 - 0.002, 0], [0.08, 0.058, W], undefined, { color: vermilion, mat: MAT.WOOD | PAINTED });
   }
   // plaster and board walls on three sides, a railing round the veranda
   const wallH = (TOP - F) / 2,
@@ -477,8 +477,9 @@ export function makeHall(): Parts {
   side([0, F + wallH, -W], [W, wallH, 0.05]);
   side([-W, F + wallH, 0], [0.05, wallH, W]);
   side([W, F + wallH, 0], [0.05, wallH, W]);
-  for (const s of [-1, 1]) m.box([s * 4.15, F + 0.4, 0], [0.04, 0.04, 4.15], undefined, { color: vermilion, mat: WOOD, bevel: 0.01 });
-  m.box([0, F + 0.4, -4.15], [4.15, 0.04, 0.04], undefined, { color: vermilion, mat: WOOD, bevel: 0.01 });
+  for (const s of [-1, 1])
+    m.box([s * 4.15, F + 0.4, 0], [0.04, 0.04, 4.15], undefined, { color: vermilion, mat: MAT.WOOD | PAINTED, bevel: 0.01 });
+  m.box([0, F + 0.4, -4.15], [4.15, 0.04, 0.04], undefined, { color: vermilion, mat: MAT.WOOD | PAINTED, bevel: 0.01 });
   // ceiling, roof, the sacred rope across the front with its bell
   m.box([0, TOP + 0.16, 0], [W + 0.1, 0.03, W + 0.1], undefined, { color: mul(darkWood, 1.3), mat: WOOD, bevel: 0.005 });
   roof(m, TOP + 0.45, 5.6, 0.7, 3.1, 0.85);

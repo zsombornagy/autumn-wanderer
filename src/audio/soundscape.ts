@@ -2,7 +2,7 @@
 // indoors, on the roof instead), water near the lake, birds by day and crickets by night, thunder after each flash (late by the distance),
 // the footsteps of the wanderer and of the people near, on whatever they walk on, and the people murmuring as they pass. All of it is
 // synthesised (synth.ts)
-import { clamp, cross, len, norm, sstep, sub, type Vec3 } from '../math.js';
+import { clamp, cross, len, norm, sstep, sub, vnoise, type Vec3 } from '../math.js';
 import { Bed, bird, crickets, drip, gain, makeNoise, murmur, rush, step, thud, thunder, type Ctx, type Noise } from './synth.js';
 import type { Character } from '../game/character.js';
 import type { Game } from '../game/game.js';
@@ -12,7 +12,7 @@ import type { Strike } from '../game/environment.js';
 export const MIX = {
   wind: 0.25,
   whistle: 0.08,
-  leaves: 0.12,
+  leaves: 0.05,
   rain: 0.075,
   roof: 0.08,
   water: 0.3,
@@ -124,7 +124,7 @@ export class Soundscape {
     const to = (p: Part) => this.buses.get(p)!.out;
     this.wind = new Bed(c, n.brown, to('wind'), 'bandpass', 380, 0.5);
     this.whistle = new Bed(c, n.pink, to('whistle'), 'bandpass', 1100, 7);
-    this.leaves = new Bed(c, n.pink, to('leaves'), 'highpass', 2800, 0.5, 0.9);
+    this.leaves = new Bed(c, n.pink, to('leaves'), 'bandpass', 1900, 0.6, 0.9);
     this.rain = new Bed(c, n.white, to('rain'), 'bandpass', 2600, 0.35);
     this.roof = new Bed(c, n.brown, to('roof'), 'lowpass', 420, 0.7, 1.3);
     this.water = new Bed(c, n.brown, to('water'), 'lowpass', 520, 0.6, 0.8);
@@ -210,7 +210,11 @@ export class Soundscape {
       dawn = sstep(5.2, 6.2, env.hour) * (1 - sstep(8, 9.5, env.hour));
     this.wind.set(t, this.mix.wind * (0.04 + 0.96 * w * w) * out, (180 + 420 * w) * (1 - 0.6 * inside));
     this.whistle.set(t, this.mix.whistle * sstep(0.6, 1.0, w) * out, 900 + 500 * w + 150 * Math.sin(now * 0.3));
-    this.leaves.set(t, this.mix.leaves * (0.1 + 0.9 * w * w) * out * (1 - 0.6 * rain), undefined, 0.6);
+    // leaves stir now and then, a breath of wind passing through, with silence between; closer together as the wind rises. A steady hiss
+    // sounds like rain: so it swells and flutters, and in real rain it is left out
+    const breath = sstep(0.25 - 0.45 * w, 0.75, vnoise(now * 0.22, 3, 7)),
+      flutter = 0.6 + 0.4 * vnoise(now * 5, 11, 2) + 0.25 * vnoise(now * 11, 5, 8);
+    this.leaves.set(t, this.mix.leaves * (0.2 + 0.8 * w * w) * breath * flutter * out * (1 - 0.9 * rain), 1500 + 900 * breath, 0.06);
     this.rain.set(t, this.mix.rain * rain * (1 - 0.85 * inside), 2600 - 1400 * inside);
     this.roof.set(t, this.mix.roof * rain * inside);
     this.water.set(t, this.mix.water * this.shore * (0.6 + 0.4 * w) * (0.75 + 0.25 * Math.sin(now * 0.9)) * out, 400 + 300 * w);

@@ -241,11 +241,12 @@ MatOut evalMaterial(uint layer, vec2 uv) {
     case MAT_WOOD: {                                        // neutral, tinted by vertex colour; grain along v
         float b = floor(uv.x * 6.0); float fx = fract(uv.x * 6.0);
         vec2 q = vec2(uv.x * 6.0, uv.y);
-        float g = gnoise(vec2(q.x * 8.0 + 2.0 * gnoise(uv * vec2(6, 4), vec2(6, 4), 51.0), uv.y * 3.0 + b), vec2(48, 3), 52.0);
-        float f = tfbm(uv * vec2(90, 4), vec2(90, 4), 4, 53.0);
+        float g = gnoise(vec2(q.x * 10.0 + 1.1 * gnoise(uv * vec2(6, 3), vec2(6, 3), 51.0), uv.y * 2.0 + b), vec2(60, 2), 52.0);
+        float check = smoothstep(0.42, 0.62, gnoise(vec2(q.x * 7.0 + 0.4 * g, uv.y * 5.0 + b * 1.7), vec2(42, 5), 56.0)) * smoothstep(0.1, 0.5, hash11(b * 5.1 + 2.0)); // cracks along the grain
+        float f = tfbm(uv * vec2(110, 5), vec2(110, 5), 4, 53.0);
         float gapd = smoothstep(0.0, 0.035, min(fx, 1.0 - fx));
-        m.h = (0.6 + 0.18 * g + 0.22 * f) * gapd + 0.06 * hash11(b + 3.0);
-        float v = 0.62 + 0.22 * g + 0.3 * f + 0.18 * (hash11(b * 3.7) - .5);
+        m.h = (0.6 + 0.10 * g + 0.20 * f - 0.22 * check) * gapd + 0.06 * hash11(b + 3.0);
+        float v = 0.62 + 0.11 * g + 0.24 * f - 0.16 * check + 0.18 * (hash11(b * 3.7) - .5);
         m.alb = vec3(v) * mix(0.35, 1.0, gapd);
         float worn = smoothstep(0.12, 0.4, tfbm(uv * vec2(8, 3), vec2(8, 3), 5, 55.0));
         m.alb *= mix(1.0, 0.72, worn); m.rough = 0.55 + 0.2 * worn + 0.12 * f; break; }
@@ -277,7 +278,7 @@ MatOut evalMaterial(uint layer, vec2 uv) {
         float id = hash12(c + 83.0), id2 = hash12(c + 89.0);
         vec2 e2 = min(f, 1.0 - f) * vec2(1.5, 1);
         float chip = tfbm(uv * 30.0, vec2(30), 3, 84.0) + 0.6 * max(tfbm(uv * 70.0, vec2(70), 2, 94.0), 0.0);
-        float e = smoothstep(0.015, 0.11 + 0.05 * id2, min(e2.x, e2.y) + 0.06 * chip);
+        float e = smoothstep(0.01, 0.075 + 0.045 * id2, min(e2.x, e2.y) + 0.06 * chip);
         // a stone's face: some stand proud, some are sunk or tilted, a few are cracked across
         float tilt = (f.x - 0.5) * (id2 - 0.5) * 0.25 + (f.y - 0.5) * (id - 0.5) * 0.2;
         // one crack across about one stone in five: a wandering line at its own angle, petering out towards one end
@@ -285,12 +286,12 @@ MatOut evalMaterial(uint layer, vec2 uv) {
         float along = dot(rel, dir), off = dot(rel, vec2(-dir.y, dir.x)) + 0.05 * tfbm(uv * 40.0, vec2(40), 3, 98.0);
         float crack = step(0.8, id2) * (1.0 - smoothstep(0.004, 0.018, abs(off))) * smoothstep(0.45, 0.1, abs(along + 0.15));
         float n = tfbm(uv * 12.0, vec2(12), 6, 85.0) + .5, pit = worley(uv * 50.0, vec2(50), 86.0, 1.0).x;
-        m.h = e * (0.5 + 0.3 * id + tilt) + 0.2 * n + 0.05 * pit - 0.25 * crack * e;
+        m.h = 0.2 + e * (0.3 + 0.3 * id + tilt) + 0.2 * n + 0.05 * pit - 0.25 * crack * e;
         vec3 warm = vec3(.33, .30, .26), cool = vec3(.27, .28, .28);
         vec3 col = mix(vec3(.17, .163, .15), mix(cool, warm, id2), saturate(n * .7 + id * .4 - .1));
         col *= 0.8 + 0.4 * hash12(c + 96.0);                               // no two stones quite the same
         col = mix(col, vec3(.09, .085, .075), step(0.9, id) * 0.6);         // the odd dark, weathered one
-        m.alb = mix(vec3(.05, .052, .035), col, e) * (1.0 - 0.5 * crack);
+        m.alb = mix(vec3(.095, .088, .066), col, e) * (1.0 - 0.5 * crack);
         m.alb = mix(m.alb, vec3(.10, .12, .045), smoothstep(.1, .45, tfbm(uv * 5.0, vec2(5), 5, 87.0) + .25 * (1.0 - e)) * .65); m.rough = .88; break; }
     case MAT_MOSS: {
         vec3 w = worley(uv * 46.0, vec2(46), 91.0, 1.0), w2 = worley(uv * 17.0, vec2(17), 92.0, 1.0);

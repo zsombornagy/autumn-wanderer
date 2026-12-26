@@ -11,21 +11,19 @@ export interface Noise {
   pink: AudioBuffer;
   brown: AudioBuffer;
 }
-export function makeNoise(ctx: Ctx, seconds = 4): Noise {
+export function makeNoise(ctx: Ctx, seconds = 8): Noise {
   const n = Math.floor(ctx.sampleRate * seconds),
+    over = Math.floor(ctx.sampleRate * 0.1),
     rng = new RNG(9),
-    buf = () => ctx.createBuffer(1, n, ctx.sampleRate);
-  const white = buf(),
-    pink = buf(),
-    brown = buf(),
-    w = white.getChannelData(0),
-    p = pink.getChannelData(0),
-    b = brown.getChannelData(0);
+    raw = () => new Float32Array(n + over),
+    w = raw(),
+    p = raw(),
+    b = raw();
   let b0 = 0,
     b1 = 0,
     b2 = 0,
     last = 0;
-  for (let i = 0; i < n; i++) {
+  for (let i = 0; i < n + over; i++) {
     const x = rng.f() * 2 - 1;
     w[i] = x;
     b0 = 0.99765 * b0 + x * 0.099046;
@@ -35,13 +33,21 @@ export function makeNoise(ctx: Ctx, seconds = 4): Noise {
     last = (last + 0.02 * x) / 1.02;
     b[i] = last * 3.5;
   }
-  // a loop must not click where it wraps: fade the last 50 ms into the first
-  const k = Math.floor(ctx.sampleRate * 0.05);
-  for (const d of [w, p, b])
-    for (let i = 0; i < k; i++) {
-      const a = i / k;
-      d[n - k + i] = d[n - k + i] * (1 - a) + d[i] * a;
+  // the loop must not be heard where it wraps: what comes after its end goes on over its beginning and fades out there, at equal power, so
+  // there is neither a jump nor a dip
+  const loop = (d: Float32Array) => {
+    const out = ctx.createBuffer(1, n, ctx.sampleRate),
+      o = out.getChannelData(0);
+    o.set(d.subarray(0, n));
+    for (let i = 0; i < over; i++) {
+      const a = ((i / over) * Math.PI) / 2;
+      o[i] = d[n + i] * Math.cos(a) + d[i] * Math.sin(a);
     }
+    return out;
+  };
+  const white = loop(w),
+    pink = loop(p),
+    brown = loop(b);
   return { white, pink, brown };
 }
 

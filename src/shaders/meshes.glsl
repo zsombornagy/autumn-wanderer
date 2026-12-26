@@ -45,6 +45,19 @@ vec3 perturb(vec3 N, vec3 p, vec2 uv, vec3 nts) {
     vec3 a = cross(dp2, N), b = cross(N, dp1); vec3 T = a * d1.x + b * d2.x, B = a * d1.y + b * d2.y;
     float m = max(dot(T, T), dot(B, B)); if (m < 1e-14) return N; float inv = inversesqrt(m); return normalize(T * inv * nts.x + B * inv * nts.y + N * nts.z);
 }
+float vn3(vec3 p) { vec3 i = floor(p), f = p - i, w = f * f * (3.0 - 2.0 * f); float r = 0.0; for (int k = 0; k < 8; k++) { vec3 o = vec3(k & 1, (k >> 1) & 1, k >> 2), m = mix(1.0 - w, w, o); r += m.x * m.y * m.z * hash33(i + o + 37.0).x; } return r * 2.0 - 1.0; }
+// Paint outdoors: it chalks and pales, rain runs down it, dirt splashes up its foot, and it flakes along the grain (s.h) down to grey wood, most
+// where water lies on it. p: position in the building's frame, m; up: how far the surface faces up; out_: 1 outdoors, 0 under a roof
+void paintWear(inout Surf s, inout vec3 N, vec3 G, vec3 col, vec3 p, float up, float out_) {
+    float n1 = vn3(p * .55 + 3.0), n2 = vn3(p * 3.1), n3 = vn3(p * 12.0 + 7.0), foot = smoothstep(1.7, .3, p.y + .35 * n2), grain = dot(s.alb, vec3(.333));
+    float w = .36 * n1 + .30 * n2 + .20 * n3 - (s.h - .6) * 1.3 + .22 * max(up, 0.0) + .30 * foot - .45 * (1.0 - out_), aa = .035 + fwidth(w) * .5;
+    float bare = smoothstep(.36 - aa, .36 + aa, w), edge = smoothstep(.24, .36, w) * (1.0 - bare);
+    float chalk = saturate(.45 + .95 * n1 + .35 * n2 + .3 * up) * out_, run = smoothstep(.0, .6, vn3(vec3(p.xz * 6.0, p.y * .3))) * (1.0 - abs(up)) * out_;
+    vec3 paint = mix(col, col * vec3(.80, 1.35, 1.6) + vec3(.06, .05, .045), .85 * chalk) * mix(.66, grain, .4);
+    paint *= (1.0 - .42 * run) * (1.0 - .3 * edge); paint = mix(paint, vec3(.075, .062, .042), .5 * foot * foot * out_);
+    vec3 wood = vec3(.36, .315, .26) * grain * (.85 + .3 * n2) * (1.0 - .35 * foot);
+    s.alb = mix(paint, wood, bare); s.rough = mix(.56 + .22 * chalk, .88, bare); N = normalize(mix(G, N, mix(.45, 1.0, bare)));
+}
 GBuf shadeMesh(MeshOut in_, sampler2DArray C, sampler2DArray Nn, sampler2D noise) {
     uint l = in_.mat & 0xffu; vec3 N = normalize(in_.n); Surf s; float metal = 0.0, transl = 0.0;
     if ((in_.mat & MATF_TRIPLANAR) != 0u) {
@@ -53,10 +66,33 @@ GBuf shadeMesh(MeshOut in_, sampler2DArray C, sampler2DArray Nn, sampler2D noise
             s.alb += t.alb * w[k]; s.h += t.h * w[k]; s.ao += t.ao * w[k]; s.rough += t.rough * w[k]; rn += w[k] * (k == 0 ? vec3(0, t.nts.y, t.nts.x) : k == 1 ? vec3(t.nts.x, 0, t.nts.y) : vec3(t.nts.x, t.nts.y, 0)); }
         N = normalize(N + qrot(in_.q, rn) * 0.9);
     } else { s = sampleMat(C, Nn, l, in_.uv); N = perturb(N, in_.wp, in_.uv, s.nts); }
-    s.alb *= in_.col.rgb;
+    bool building = l == MAT_WOOD || l == MAT_PLASTER || l == MAT_TILE; vec3 G = normalize(in_.n);
+    float out_ = building && u.counts.w > 0u ? 1.0 - shelter(in_.wp).x : 1.0;
+    if ((in_.mat & MATF_PAINTED) != 0u) paintWear(s, N, G, in_.col.rgb, in_.op, G.y, out_);
+    else s.alb *= in_.col.rgb;
+    if (l == MAT_PLASTER) {                                          // rain running down from the eaves, earth splashed up from the ground
+        float run = smoothstep(.1, .75, vn3(vec3(in_.op.xz * 5.0, in_.op.y * .3))) * (1.0 - abs(G.y)), n = vn3(in_.op * 4.0);
+        s.alb *= 1.0 - .24 * run * out_; s.alb = mix(s.alb, s.alb * vec3(.55, .47, .36), .75 * smoothstep(1.5, .5, in_.op.y + .3 * n) * out_);
+    } else if (l == MAT_TILE && (in_.mat & MATF_METAL) == 0u) {      // tiles fired and replaced at different times, and years of grime and lichen
+        vec2 t = in_.uv * 8.0; float one = hash12(floor(t) + 17.0), near = 1.0 - smoothstep(.25, .8, max(fwidth(t.x), fwidth(t.y)));
+        vec4 big = texture(noise, in_.op.xz / 7.0 + in_.op.y * .05); s.alb *= mix(1.0, .62 + .8 * one + .5 * step(.94, one), near) * (.72 + .56 * big.x);
+        s.alb = mix(s.alb, vec3(.105, .115, .062) * (.7 + .6 * s.h), .6 * smoothstep(.56, .74, big.w + .12 * (big.z - .5)));
+    }
+    if (l == MAT_WOOD) {                                             // a wet green band where a post stands in the lake
+        float wl = smoothstep(.5, .12, in_.wp.y - WATER_LEVEL + .16 * vn3(in_.wp * 5.0)); if (wl > 0.0) { s.alb = mix(s.alb, vec3(.030, .038, .016) * (.6 + s.h), .85 * wl); s.rough = mix(s.rough, .35, wl); }
+    }
     if ((in_.mat & MATF_MOSSY) != 0u) {
-        float n = texture(noise, in_.wp.xz / 5.0 + in_.wp.y * .13).x; float up = normalize(in_.n).y * 0.75 + N.y * 0.25;
-        float k = smoothstep(0.50, 0.80, up + (n - 0.5) * 1.1 - s.h * .22); Surf m = sampleMat(C, Nn, MAT_MOSS, in_.wp.xz / 1.4);
+        float n = texture(noise, in_.wp.xz / 5.0 + in_.wp.y * .13).x; float up = G.y * 0.75 + N.y * 0.25, k;
+        if (l == MAT_MASONRY || (in_.mat & MATF_TRODDEN) != 0u) {    // cut stone: moss starts in the joints and cracks, and creeps out where it is damp
+            float fine = texture(noise, in_.wp.xz / 1.1 + in_.wp.y * .3).x, damp = .66 * up + (n - .5) * 1.2 + (fine - .5) * .9 + (.52 - s.h) * .75;
+            if ((in_.mat & MATF_TRODDEN) != 0u) {
+                float mid = smoothstep(1.75, .7, abs(in_.op.x) + (fine - .5) * 1.2); damp -= .55 * mid;
+                float worn = mid * smoothstep(.6, .95, G.y); s.alb *= 1.0 + .22 * worn; s.rough = mix(s.rough, .62, .6 * worn);
+            }
+            if (l == MAT_MASONRY) s.ao = mix(1.0, s.ao, .5);
+            k = smoothstep(.60, .92, damp); s.alb = mix(s.alb, s.alb * vec3(.72, .78, .55), .7 * smoothstep(.36, .66, damp));   // a green film round it
+        } else k = smoothstep(0.50, 0.80, up + (n - 0.5) * 1.1 - s.h * .22);
+        Surf m = sampleMat(C, Nn, MAT_MOSS, in_.wp.xz / .9);
         s.alb = mix(s.alb, m.alb * 1.1, k); s.rough = mix(s.rough, 0.96, k); N = normalize(mix(N, normalize(in_.n + vec3(m.nts.x, 0, m.nts.y) * .7), k));
         s.alb *= mix(0.5, 1.0, smoothstep(WATER_LEVEL - 0.05, WATER_LEVEL + 0.3, in_.wp.y)); s.rough *= mix(0.35, 1.0, smoothstep(WATER_LEVEL, WATER_LEVEL + 0.35, in_.wp.y));
     }
@@ -86,7 +122,6 @@ uniform sampler2D U_noise;  // sLinRep
 GBuf mesh_fade_fs(MeshOut in_) { lodFade(in_.fade, in_.pos.xy); return shadeMesh(in_, U_C, U_Nn, U_noise); }
 void main() { writeGBuf(mesh_fade_fs(receiveMeshOut())); }
 #pragma end
-float vn3(vec3 p) { vec3 i = floor(p), f = p - i, w = f * f * (3.0 - 2.0 * f); float r = 0.0; for (int k = 0; k < 8; k++) { vec3 o = vec3(k & 1, (k >> 1) & 1, k >> 2), m = mix(1.0 - w, w, o); r += m.x * m.y * m.z * hash33(i + o + 37.0).x; } return r * 2.0 - 1.0; }
 float wrinkle(vec3 p, vec3 stretch, float warp) { p += warp * vec3(vn3(p * 6.0), vn3(p * 6.0 + 9.0), vn3(p * 6.0 + 21.0)); float a = 1.0 - abs(vn3(p * stretch)), b = 1.0 - abs(vn3(p * stretch * 2.1 + 5.0)); return a * a * .65 + b * b * .35; }
 vec3 bump(vec3 N, vec3 wp, float h) { vec3 dx = dFdx(wp), dy = dFdy(wp), r1 = cross(dy, N), r2 = cross(N, dx); float det = dot(dx, r1); vec3 g = sign(det) * (dFdx(h) * r1 + dFdy(h) * r2); return normalize(abs(det) * N - g + 1e-12); }
 // two-sided cloth

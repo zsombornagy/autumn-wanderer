@@ -3,6 +3,8 @@ import {
   RNG,
   UP,
   add,
+  mad,
+  vnoise,
   cross,
   dot,
   fromTo,
@@ -19,7 +21,7 @@ import {
   type Vec2,
   type Vec3,
 } from '../math.js';
-import { EMISSIVE, FLUTTER, LATTICE, MAT, METAL, MOSSY, Mesh, TRIPLANAR, rgba } from './mesh.js';
+import { EMISSIVE, FLUTTER, LATTICE, MAT, METAL, MOSSY, Mesh, PAINTED, TRIPLANAR, TRODDEN, rgba } from './mesh.js';
 import { allSides, box, parts, stone, turnedSides, type Box, type Parts } from './parts.js';
 
 const vermilion: Vec3 = [0.5, 0.1, 0.045],
@@ -27,6 +29,7 @@ const vermilion: Vec3 = [0.5, 0.1, 0.045],
   plaster: Vec3 = [0.7, 0.66, 0.57],
   ink: Vec3 = [0.045, 0.045, 0.05];
 const WOOD = MAT.WOOD,
+  PAINT = MAT.WOOD | PAINTED,
   STONE = MAT.MASONRY | TRIPLANAR,
   STONEM = STONE | MOSSY,
   TILE = MAT.TILE,
@@ -114,7 +117,7 @@ export function makeTorii(fourLegged: boolean) {
   const m = new Mesh(),
     W = 4.3,
     H = 9.2,
-    wood = { mat: WOOD };
+    wood = { mat: PAINT };
   for (const sx of [-1, 1]) {
     const lean = quat(sx * 0.025, Z);
     m.lathe(
@@ -126,7 +129,7 @@ export function makeTorii(fourLegged: boolean) {
         [0.5, H + 3.0],
       ],
       28,
-      { color: vermilion, mat: WOOD, q: lean, uv: [1, 0.4] },
+      { color: vermilion, mat: PAINT, q: lean, uv: [1, 0.4] },
     );
     m.lathe(
       [sx * W, -3.4, 0],
@@ -136,7 +139,7 @@ export function makeTorii(fourLegged: boolean) {
         [0.6, 4.6],
       ],
       28,
-      { color: ink, mat: WOOD, q: lean, uv: [1, 0.4] },
+      { color: ink, mat: PAINT, q: lean, uv: [1, 0.4] },
     );
     m.lathe(
       [sx * (W - 0.2), H - 0.72, 0],
@@ -147,7 +150,7 @@ export function makeTorii(fourLegged: boolean) {
         [0.5, 0.34],
       ],
       28,
-      { color: ink, mat: WOOD },
+      { color: ink, mat: PAINT },
     );
     if (fourLegged) {
       for (const sz of [-1, 1]) {
@@ -158,7 +161,7 @@ export function makeTorii(fourLegged: boolean) {
             [0.37, 7.9],
           ],
           20,
-          { color: vermilion, mat: WOOD, q: quat(-sz * 0.03, [1, 0, 0]), uv: [1, 0.4] },
+          { color: vermilion, mat: PAINT, q: quat(-sz * 0.03, [1, 0, 0]), uv: [1, 0.4] },
         );
         m.lathe(
           [sx * W, -3.4, sz * 2.5],
@@ -168,7 +171,7 @@ export function makeTorii(fourLegged: boolean) {
             [0.38, 4.45],
           ],
           20,
-          { color: ink, mat: WOOD, uv: [1, 0.4] },
+          { color: ink, mat: PAINT, uv: [1, 0.4] },
         );
         m.box([sx * W, 4.62, sz * 2.28], [0.52, 0.1, 0.52], undefined, { color: ink, ...wood });
       }
@@ -182,8 +185,8 @@ export function makeTorii(fourLegged: boolean) {
   }
   m.box([0, H - 1.2, 0], [0.48, 0.72, 0.14], undefined, { color: ink, ...wood }); // name plaque
   m.box([0, H - 1.2, 0.15], [0.36, 0.58, 0.02], undefined, { color: [0.62, 0.42, 0.14], mat: WOOD | METAL });
-  curvedBeam(m, H + 0.02, W + 2.0, 0.34, 0.46, 0.55, vermilion, WOOD, 0.2);
-  curvedBeam(m, H + 0.56, W + 2.45, 0.21, 0.66, 0.66, ink, WOOD, 0.25);
+  curvedBeam(m, H + 0.02, W + 2.0, 0.34, 0.46, 0.55, vermilion, PAINT, 0.2);
+  curvedBeam(m, H + 0.56, W + 2.45, 0.21, 0.66, 0.66, ink, PAINT, 0.25);
   // sacred rope with paper streamers
   const pts: Vec3[] = [],
     rad: number[] = [];
@@ -255,7 +258,7 @@ export function roof(m: Mesh, y: number, eave: number, top: number, rise: number
         b = P(s, u, 0.62, -0.33),
         d = sub(b, a),
         q = fromTo(Z, norm(d));
-      m.box(mul(add(a, b), 0.5), [0.045, 0.06, len(d) / 2], q, { color: mul(vermilion, 0.8), mat: WOOD, bevel: 0.008, ao: 0.6 });
+      m.box(mul(add(a, b), 0.5), [0.045, 0.06, len(d) / 2], q, { color: mul(vermilion, 0.8), mat: PAINT, bevel: 0.008, ao: 0.6 });
       m.box(a, [0.052, 0.066, 0.02], q, { color: [0.8, 0.66, 0.34], mat: WOOD, bevel: 0.005 });
     }
     const pts: Vec3[] = [],
@@ -332,7 +335,7 @@ export function makePagoda(): Parts {
             [0.23, h],
           ],
           16,
-          { color: vermilion, mat: WOOD, uv: [0.8, 0.4] },
+          { color: vermilion, mat: PAINT, uv: [0.8, 0.4] },
         );
       // parts that meet at a corner: on odd sides they stop short, or are 5 mm thinner so their faces stay inside the even side's, never on them
       const odd = s % 2,
@@ -341,8 +344,8 @@ export function makePagoda(): Parts {
         if (f > 0 && s === 0 && yy < 2.4) {
           // the beams below the lintel stop either side of the door out to the balcony
           for (const d of [-1, 1])
-            box([d * (DOOR_W + (hw - DOOR_W) / 2), yy, hw], [(hw - DOOR_W) / 2, 0.14 - thin, 0.13], { color: vermilion, mat: WOOD });
-        } else box([0, yy, hw], [hw, 0.14 - thin, 0.13], { color: vermilion, mat: WOOD });
+            box([d * (DOOR_W + (hw - DOOR_W) / 2), yy, hw], [(hw - DOOR_W) / 2, 0.14 - thin, 0.13], { color: vermilion, mat: PAINT });
+        } else box([0, yy, hw], [hw, 0.14 - thin, 0.13], { color: vermilion, mat: PAINT });
       // doors and latticed windows
       const dh = h * 0.28;
       const entrance = f === 0 && s === 0;
@@ -399,12 +402,12 @@ export function makePagoda(): Parts {
         for (let t = 0; t < 3; t++) {
           box([x, h + 0.1 + t * 0.27, hw + 0.12 + t * 0.42], [0.52 + t * 0.1, 0.085 - thin, 0.11], {
             color: vermilion,
-            mat: WOOD,
+            mat: PAINT,
             ao: 0.75,
           });
           box([x, h - 0.02 + t * 0.27, hw + 0.25 + t * 0.36], [0.1 - thin, 0.08 - thin, 0.4], {
             color: mul(vermilion, 0.9),
-            mat: WOOD,
+            mat: PAINT,
             ao: 0.7,
           });
           for (const e of [-1, 0, 1])
@@ -423,13 +426,13 @@ export function makePagoda(): Parts {
         for (const r of [0.38, 0.8])
           box([0, r + odd * 0.002, bw - 0.06], [bw + 0.18, 0.045 - odd * 0.004, 0.045 - thin], {
             color: vermilion,
-            mat: WOOD,
+            mat: PAINT,
             bevel: 0.012,
           });
       for (let p = 0; p < 9; p++) {
         if (f === 0 && s === 0 && Math.abs(p - 4) < 2) continue;
         const x = ((p / 8) * 2 - 1) * (bw - 0.06);
-        if (!odd || p % 8) box([x, 0.41, bw - 0.06], [0.05, 0.41, 0.05], { color: vermilion, mat: WOOD, bevel: 0.01 });
+        if (!odd || p % 8) box([x, 0.41, bw - 0.06], [0.05, 0.41, 0.05], { color: vermilion, mat: PAINT, bevel: 0.01 });
         if (p === 0)
           m.lathe(
             T([x, 0.84, bw - 0.06]),
@@ -538,7 +541,7 @@ function pagodaHall(m: Mesh) {
         [0.3, TOP - FLOOR],
       ],
       16,
-      { color: vermilion, mat: WOOD, uv: [0.8, 0.4] },
+      { color: vermilion, mat: PAINT, uv: [0.8, 0.4] },
     ); // heart pillar
     // the altar: a lacquered dais round the heart pillar, gilt at its edges; the Buddha sits on a lotus facing the door, a halo behind
     m.box(altar.c, altar.h, undefined, { color: [0.05, 0.03, 0.025], mat: WOOD, bevel: 0.02 });
@@ -833,7 +836,7 @@ function stairs(m: Mesh, s: Stair) {
 /** The hall has no ceiling: it is open up to the first storey's floor, crossed by tie beams at the height of its walls' top, the lanterns
  *  hanging from the outer two */
 function hallBeams(m: Mesh): Box[] {
-  for (const x of [-2.6, -1.3, 1.3, 2.6]) m.box([x, CEIL - 0.16, 0], [0.08, 0.1, IN], undefined, { color: vermilion, mat: WOOD });
+  for (const x of [-2.6, -1.3, 1.3, 2.6]) m.box([x, CEIL - 0.16, 0], [0.08, 0.1, IN], undefined, { color: vermilion, mat: PAINT });
   return [];
 }
 /** What each upper storey is for, set out along its side wall (side a), between z0 and z1, in the 1.45 m beside the stairwell:
@@ -1142,7 +1145,7 @@ function pagodaStoreys(m: Mesh) {
         [0.28, top - FL],
       ],
       16,
-      { color: vermilion, mat: WOOD, uv: [0.8, 0.4] },
+      { color: vermilion, mat: PAINT, uv: [0.8, 0.4] },
     );
     solids.push(box([0, (FL + top) / 2, 0], [0.28, (top - FL) / 2, 0.28]));
     // what the room is for, beside the stair coming up; a paper lantern over it
@@ -1336,14 +1339,69 @@ export function makeStep() {
       y = r.r(-0.03, 0.015),
       d = 0.34 + r.r(-0.04, 0.03),
       q = qmul(quat(r.r(-0.04, 0.04), UP), quat(r.r(-0.015, 0.015), [0, 0, 1]));
-    m.box([x + w / 2, -0.24 + y, r.r(-0.03, 0.03)], [w / 2 - 0.012, 0.26, d], q, {
-      color: mul([0.95, 0.95, 0.92], r.r(0.82, 1.08)),
-      mat: CARVED,
-      bevel: r.r(0.03, 0.06),
-    });
+    wornStone(
+      m,
+      [x + w / 2, -0.24 + y, r.r(-0.03, 0.03)],
+      [w / 2 - 0.012, 0.26, d],
+      q,
+      mul([0.95, 0.95, 0.92], r.r(0.82, 1.08)),
+      r.r(0.03, 0.05),
+    );
     x += w;
   }
   return m;
+}
+/** A cut stone people have walked on for centuries: its edges rounded unevenly and chipped, most in the middle of the way (x = 0), where the
+ *  tread is hollowed too. No underside */
+function wornStone(m: Mesh, c: Vec3, h: Vec3, q: Quat, color: Vec3, round: number) {
+  const col = rgba(color);
+  /** points along an axis: close together where the edge rounds off */
+  const along = (half: number, n: number) => {
+    const e = Math.min(0.1, half * 0.5),
+      out = [-half, -half + e * 0.25, -half + e * 0.6];
+    for (let k = 0; k <= n; k++) out.push(lerp(-half + e, half - e, k / n));
+    return [...out, half - e * 0.6, half - e * 0.25, half];
+  };
+  const axes = [along(h[0], Math.max(2, Math.round(h[0] * 6))), along(h[1], 1), along(h[2], 3)];
+  const at = (p: Vec3): [Vec3, Vec3] => {
+    const X = p[0] + c[0],
+      way = Math.exp(-((X / 1.0) ** 2)),
+      R = Math.min(0.1, Math.max(0.012, round + 0.035 * way + 0.03 * vnoise(X * 5, p[1] * 4 + c[1] * 90, Math.sign(p[2]) * 3 + p[2] * 2))),
+      inner = p.map((v, k) => Math.min(Math.max(v, -h[k] + R), h[k] - R)) as Vec3,
+      n = norm(sub(p, inner)),
+      s = mad(inner, n, R);
+    // hollowed where feet land, a little rough everywhere
+    if (p[1] > 0) s[1] -= (0.026 * way * (0.7 + 0.3 * Math.cos((p[2] / h[2]) * 1.5)) + 0.006 * vnoise(X * 4, 3, p[2] * 6)) * (p[1] / h[1]);
+    return [s, n];
+  };
+  for (const [a, s] of [
+    [1, 1],
+    [0, 1],
+    [0, -1],
+    [2, 1],
+    [2, -1],
+  ]) {
+    const b = (a + 1) % 3,
+      d = (a + 2) % 3,
+      base = m.count,
+      nb = axes[b].length,
+      nd = axes[d].length;
+    for (const v of axes[d])
+      for (const w of axes[b]) {
+        const p: Vec3 = [0, 0, 0];
+        p[a] = s * h[a];
+        p[b] = w;
+        p[d] = v;
+        const [o, n] = at(p);
+        m.add(add(c, qrot(q, o)), qrot(q, n), [o[0], o[2]], col, CARVED | TRODDEN);
+      }
+    for (let j = 0; j + 1 < nd; j++)
+      for (let i = 0; i + 1 < nb; i++) {
+        const k = base + j * nb + i;
+        if (s > 0) m.quad(k, k + 1, k + nb + 1, k + nb);
+        else m.quad(k, k + nb, k + nb + 1, k + 1);
+      }
+  }
 }
 
 /** Wooden pier reaching towards the torii in the lake */

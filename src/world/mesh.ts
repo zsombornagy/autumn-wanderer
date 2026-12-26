@@ -24,7 +24,12 @@ export const TRIPLANAR = 0x100,
   SKIN = 0x1000,
   LATTICE = 0x2000,
   /** sways in the wind, more the lower it hangs: uv.y is how far below where it hangs from, m (meshes.glsl) */
-  FLUTTER = 0x4000;
+  FLUTTER = 0x4000,
+  /** painted wood: the paint fades, runs and flakes off to grey wood where the weather reaches it (meshes.glsl) */
+  PAINTED = 0x8000,
+  /** with MOSSY: stone walked on along the middle (x = 0), so moss keeps to the ends and the cracks. Not for skinned meshes, whose bits from
+   *  16 up name the part of the body */
+  TRODDEN = 0x10000;
 
 /** 40-byte vertices (48 when skinned), as the shaders read them */
 export interface MeshData {
