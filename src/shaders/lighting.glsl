@@ -134,7 +134,17 @@ float fogDensity(vec3 p, sampler3D N3) {
     return u.post.z * (0.00042 * hi + 0.0034 * low * m + 0.0018 * mist * mix(0.35, 1.0, m) + 0.0004 * gold * dusk + 0.007 * u.skySun.w * low * m);
 }
 vec3 fogAmbient(sampler2D sh) { return texelFetch(sh, ivec2(0, 0), 0).rgb * 0.282095 * 1.15; }
-vec3 precipHaze(sampler2D sh) { return fogAmbient(sh) * 0.92 + u.flashCol.rgb * 0.05; }
+/** How closed the cloud deck is: 0 open sky, 1 overcast */
+float deckClosed() { return smoothstep(0.3, 0.9, u.weather2.x); }
+/** The light of the cloud deck over the horizon towards d, broadly (sky_sh). Under a closed deck this, not the clear sky above it or the mean of
+ *  the whole dome, is what the distance fades into: otherwise far mountains shine brighter than the clouds behind them */
+vec3 deckLight(vec3 d, sampler2D sh) {
+    vec3 m = texelFetch(sh, ivec2(9, 0), 0).rgb; vec2 h = d.xz / max(length(d.xz), 1e-3);
+    return max(m + 2.0 * (texelFetch(sh, ivec2(10, 0), 0).rgb * h.x + texelFetch(sh, ivec2(11, 0), 0).rgb * h.y), m * 0.3) * (1.0 - 0.45 * u.skySun.w);
+}
+vec3 precipHaze(vec3 deck, sampler2D sh) { return mix(fogAmbient(sh) * 0.92, deck, deckClosed()) + u.flashCol.rgb * 0.05; }
+/** Rain between here and there, per metre */
+float rainVeil() { return u.weather.x * 0.0009; }
 #pragma kernel froxel_inject
 layout(location = 0) out vec4 o[FOG_GROUP];      // slices U_slice and on
 uniform int U_slice;
@@ -195,11 +205,12 @@ void main() {
 vec3 applyFar(vec3 c, vec3 P, sampler2D Sky, sampler2D sh) {
     vec3 v = P - u.camPos.xyz; float dist = length(v); vec3 d = v / max(dist, 1e-3); float x = max(dist - FROXEL_FAR * 0.0, 0.0);
     float y0 = max(u.camPos.y, 0.0), y1 = max(P.y, 0.0); float H = 130.0; float dy = y1 - y0; float avg = abs(dy) > 1.0 ? H * (exp(-y0 / H) - exp(-y1 / H)) / dy : exp(-y0 / H); vec3 ext = (vec3(.00016, .00022, .00033) + 0.0004 * avg * u.post.z * (0.75 + 0.25 * u.weather.y)) * x; vec3 T = exp(-ext);
-    vec3 in_ = skyLUT(Sky, normalize(vec3(d.x, max(d.y, 0.0) * 0.5 + 0.035, d.z)), u.skySun.xyz); in_ = mix(in_, fogAmbient(sh), 0.35); c = c * T + in_ * (1.0 - T);
-    float pr = u.weather.x * 0.0012; if (pr > 0.0) { float k = exp(-pr * max(dist - 6.0, 0.0)); c = c * k + precipHaze(sh) * (1.0 - k); } return c;
+    vec3 in_ = skyLUT(Sky, normalize(vec3(d.x, max(d.y, 0.0) * 0.5 + 0.035, d.z)), u.skySun.xyz); in_ = mix(in_, fogAmbient(sh), 0.35);
+    float shut = deckClosed(); vec3 deck = shut > 0.0 ? deckLight(d, sh) : vec3(0); in_ = mix(in_, deck, shut); c = c * T + in_ * (1.0 - T);
+    float pr = rainVeil(); if (pr > 0.0) { float k = exp(-pr * max(dist - 6.0, 0.0)); c = c * k + precipHaze(deck, sh) * (1.0 - k); } return c;
 }
 // clouds and sky seen through falling rain
-vec3 skyHaze(vec3 c, vec3 d, sampler2D sh) { float pr = u.weather.x * 0.0012; float k = exp(-pr * min(420.0 / max(d.y, 0.03), 6000.0)); return c * k + precipHaze(sh) * (1.0 - k); }
+vec3 skyHaze(vec3 c, vec3 d, sampler2D sh) { float pr = rainVeil(); if (pr <= 0.0) return c; float k = exp(-pr * min(420.0 / max(d.y, 0.03), 6000.0)); return c * k + precipHaze(deckLight(d, sh), sh) * (1.0 - k); }
 #pragma kernel composite
 layout(location = 0) out vec4 o;
 uniform ivec3 U_outSize;

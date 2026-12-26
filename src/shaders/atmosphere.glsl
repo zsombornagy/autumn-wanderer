@@ -230,22 +230,25 @@ vec3 skyWithClouds(vec3 d, sampler2D S, sampler2D C, bool disk) {
     return c;
 }
 
-// L2 spherical harmonics of the sky dome, temporally smoothed
+// L2 spherical harmonics of the sky dome (0..8), and the light of the band of sky a little over the horizon, where far mountains stand: its mean
+// and how it changes towards +x and +z (9..11, see deckLight). Temporally smoothed
 #pragma kernel sky_sh
 layout(location = 0) out vec4 o;      // coefficient number x
 uniform sampler2D U_sh;      // the last ones
 uniform sampler2D U_S;  // sLin
 uniform sampler2D U_C;  // sLinRepU
 void main() {
-    vec3 c[9]; for (int i = 0; i < 9; i++) c[i] = vec3(0); const int N = 320;
+    vec3 c[12]; for (int i = 0; i < 12; i++) c[i] = vec3(0); float band = 0.0; const int N = 320;
     vec3 ground = u.sunColor.rgb * max(u.sunDir.y, 0.0) * vec3(.17, .145, .075) / PI;
     for (int i = 0; i < N; i++) {
         float y = 1.0 - 2.0 * (float(i) + 0.5) / float(N), a = float(i) * 2.39996, s = sqrt(1.0 - y * y); vec3 d = vec3(cos(a) * s, y, sin(a) * s);
         vec3 L = y > 0.0 ? min(skyWithClouds(d, U_S, U_C, false), 12.0) : ground * 1.15 + skyLUT(U_S, vec3(0, 1, 0), u.skySun.xyz) * 0.08;
+        if (y > 0.2 && y < 0.5) { band += 1.0; c[9] += L; c[10] += L * cos(a); c[11] += L * sin(a); }
         L *= 4.0 * PI / float(N);
         c[0] += L * 0.282095; c[1] += L * 0.488603 * d.y; c[2] += L * 0.488603 * d.z; c[3] += L * 0.488603 * d.x;
         c[4] += L * 1.092548 * d.x * d.y; c[5] += L * 1.092548 * d.y * d.z; c[6] += L * 0.315392 * (3.0 * d.z * d.z - 1.0); c[7] += L * 1.092548 * d.x * d.z; c[8] += L * 0.546274 * (d.x * d.x - d.y * d.y);
     }
+    for (int i = 9; i < 12; i++) c[i] /= band;
     float b = u.params.x < 24.0 ? 1.0 : 0.06;
     int k = int(gl_FragCoord.x); o = vec4(mix(texelFetch(U_sh, ivec2(k, 0), 0).rgb, c[k], b), 0);
 }

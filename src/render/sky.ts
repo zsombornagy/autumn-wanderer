@@ -34,11 +34,11 @@ export class Sky {
     this.view = G.tex('RGBA16F', 256, 192);
     this.clouds = G.tex('RGBA16F', w, w / 4);
     this.tile = G.tex('RGBA16F', w / 4, w / 16);
-    this.sh = [0, 1].map(() => G.tex('RGBA32F', 9, 1));
+    this.sh = [0, 1].map(() => G.tex('RGBA32F', 12, 1));
     G.pass('atm_transmittance', this.trans);
     G.pass('atm_multiscatter', this.multi, { T: this.trans });
   }
-  /** Ambient light from the latest renewal: 9 spherical harmonics coefficients */
+  /** Ambient light from the latest renewal: 9 spherical harmonics coefficients, then 3 for the band of sky over the horizon */
   get ambient() {
     return this.sh[~this.n & 1];
   }

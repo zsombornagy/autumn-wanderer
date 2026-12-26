@@ -59,7 +59,7 @@ WatFrag water_fs(WatOut in_) {
     float ca = 1.0; if (depthV < 2.5) { vec2 cq = bed.xz; float c1 = texture(U_W, (cq + wd * t * .6) / 5.0).z, c2 = texture(U_W, (cq.yx - wd * t * .5) / 4.1 + .4).z; ca = 1.0 + 1.6 * pow(saturate(1.0 - abs(c1 + c2) * 14.0), 3.0) * exp(-depthV * .8) * sun; }
     vec3 scat = (shIrradiance(U_sh, vec3(0, 1, 0)) * 0.30 + u.sunColor.rgb * sun * u.sunDir.y * 0.4) * vec3(.018, .050, .046); vec3 refr = textureLod(U_Scene, ruv, 0.0).rgb * ab * ca + scat * (1.0 - ab);
     // reflection: screen-space march, sky as fallback
-    vec3 R = reflect(-V, Nr); R.y = max(R.y, 0.004); R = normalize(R); vec3 refl = skyWithClouds(R, U_Sky, U_Cl, false); float rnd = ign(in_.pos.xy, u.params.x); float hit_ = 0.0; vec2 huv = vec2(0); float prevT = 0.0, tt = 0.25 + dist * .004; const int NS = 40;
+    vec3 R = reflect(-V, Nr); R.y = max(R.y, 0.004); R = normalize(R); vec3 refl = skyHaze(skyWithClouds(R, U_Sky, U_Cl, false), R, U_sh); float rnd = ign(in_.pos.xy, u.params.x); float hit_ = 0.0; vec2 huv = vec2(0); float prevT = 0.0, tt = 0.25 + dist * .004; const int NS = 40;
     for (int i = 0; i < NS; i++) {
         float s = tt * (1.0 + 0.16 * rnd); vec4 c = u.viewProj * vec4(P + R * s, 1); if (c.w < 0.1) break; vec2 q = c.xy / c.w * vec2(.5, -.5) + .5; if (any(lessThan(q, vec2(0))) || any(greaterThan(q, vec2(1)))) break; float sd = linDepth(textureLod(U_D, q, 0.0).x); float dz = c.w - sd;
         if (dz > 0.0) { float a = prevT, b = s; for (int k = 0; k < 6; k++) { float m = (a + b) * .5; vec4 e = u.viewProj * vec4(P + R * m, 1); vec2 w = e.xy / e.w * vec2(.5, -.5) + .5; if (e.w > linDepth(textureLod(U_D, w, 0.0).x)) b = m; else a = m; }
