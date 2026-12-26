@@ -116,8 +116,10 @@ void main() {
         for (int i = 0; i < LS; i++) { float t = (float(i) + rnd) / float(LS); vec4 q = u.viewProj * vec4(ro + bestL * len * t * (.3 + .7 * t), 1); if (q.w <= 0.0) break; vec2 s = q.xy / q.w * vec2(.5, -.5) + .5; if (any(lessThan(s, vec2(0))) || any(greaterThan(s, vec2(1)))) break;
             float dz = q.w - linDepth(textureLod(U_D, s, 0.0).x); if (dz > 0.012 + z * 0.001 && dz < thick) { st = 0.25 + 0.5 * t; break; } }
         c -= best * (1.0 - mix(st, 1.0, smoothstep(30.0, 45.0, z))); }
-    // the eye never sees nothing: at night, a faint cool light everywhere, even under storm clouds and in the forest
-    c += dif / PI * vec3(.50, .60, .85) * 0.15 * u.skySun.w * mix(vec3(0.6), vec3(1.0), aoC) * mix(0.12, 1.0, sky);
+    // the eye never sees nothing: a faint cool light everywhere, even under storm clouds, and more in the forest. It is there as soon as the sun is
+    // down: at dusk and dawn neither sun nor moon gives any light, and under the trees all would be black
+    float dim = max(u.skySun.w, smoothstep(0.05, -0.04, u.skySun.y));
+    c += dif / PI * vec3(.50, .60, .85) * 0.15 * dim * mix(1.0, 2.2, canopy) * mix(vec3(0.6), vec3(1.0), aoC) * mix(0.12, 1.0, sky);
     c += alb * emi * u.moon.w;
     o = vec4(min(c, 600.0), 1);
 }

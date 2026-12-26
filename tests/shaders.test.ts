@@ -23,3 +23,9 @@ test('the frame and skin uniform blocks are laid out without gaps', () => {
     );
   }
 });
+test('what only static meshes may be flagged with is not read by the shaders of people: there the same bits name parts of the body', () => {
+  for (const n of ['hero_fs', 'cloth_fs']) {
+    const { src } = shader(n);
+    assert.equal(src.split('MATF_DAYLIT').length - 1, src.includes('#define MATF_DAYLIT') ? 1 : 0, n);
+  }
+});

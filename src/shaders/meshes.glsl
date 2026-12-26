@@ -98,14 +98,18 @@ GBuf shadeMesh(MeshOut in_, sampler2DArray C, sampler2DArray Nn, sampler2D noise
         else { float w = max(fwidth(in_.uv.x), 1e-4), hb = in_.uv.y, d = abs(fract(in_.uv.x + .5) - .5), c = saturate((hb - d) / w + .5); c = mix(c, 2.0 * hb, smoothstep(0.3, 0.9, w)); in_.col.rgb *= 1.0 - 0.95 * c; }
     }
     if ((in_.mat & MATF_EMISSIVE) != 0u) { metal = 1.0; s.alb = in_.col.rgb; } else weatherSurface(s.alb, s.rough, in_.wp, normalize(in_.n), l == MAT_TILE || ((in_.mat & MATF_METAL) != 0u) ? 0.4 : 0.9);
-    if ((in_.mat & MATF_DAYLIT) != 0u) metal = .5 + .5 * .22 * (1.0 - u.skySun.w);   // stored as in a glowing surface: the glow, over .5
     GBuf o; o.albedo = vec4(sqrt(saturate(s.alb)), s.ao * in_.col.a); o.normal = octEnc(N); o.mat = vec4(saturate(s.rough), transl, metal, (in_.mat & MATF_SKIN) != 0u ? SKIN_SPEC : 0.5); o.motion = motionVec(in_.cur, in_.prev); return o;
 }
 #pragma fragment mesh_fs
 uniform sampler2DArray U_C;  // sLinRep
 uniform sampler2DArray U_Nn;  // sLinRep
 uniform sampler2D U_noise;  // sLinRep
-GBuf mesh_fs(MeshOut in_) { return shadeMesh(in_, U_C, U_Nn, U_noise); }
+// flags from bit 17 up are read here, not in shadeMesh: skinned meshes share that, and their bits from 16 up name the part of the body
+GBuf mesh_fs(MeshOut in_) {
+    GBuf o = shadeMesh(in_, U_C, U_Nn, U_noise);
+    if ((in_.mat & MATF_DAYLIT) != 0u) o.mat.b = .5 + .5 * .22 * (1.0 - u.skySun.w);   // stored as in a glowing surface: the glow, over .5
+    return o;
+}
 void main() { writeGBuf(mesh_fs(receiveMeshOut())); }
 #pragma end
 #pragma fragment mesh_fade_fs
