@@ -399,7 +399,7 @@ export class Renderer {
       planes.push([b[0] / l, b[1] / l, b[2] / l, b[3] / l]);
     }
     planes.push([...fwd, -dot(fwd, cam.pos) - NEAR]);
-    // the lamps that matter most to this view, flickering, brighter at night, fading in and out instead of popping
+    // the lamps that matter most to this view, flickering, brighter at night (those in rooms, with a radius under 9 m, are dim by day), fading in and out instead of popping
     const L = world.lights,
       reach = lerp(1.5, 2.8, env.night),
       frustum = { planes } as FrameView;
@@ -410,7 +410,7 @@ export class Renderer {
       return ((L[k + 4] + L[k + 5] + L[k + 6]) * r * r) / (d2 + r * r);
     });
     lit.forEach(([k, fade], n) => {
-      const f = (0.9 + 0.1 * vnoise(this.time * 5, L[k], L[k + 2])) * lerp(1.6, 0.75, env.night) * fade;
+      const f = (0.9 + 0.1 * vnoise(this.time * 5, L[k], L[k + 2])) * lerp(L[k + 3] < 9 ? 0.95 : 1.6, 2.1, env.night) * fade;
       U.set('lightPos', [L[k], L[k + 1], L[k + 2], L[k + 3] * reach], n);
       U.set('lightCol', [L[k + 4] * f, L[k + 5] * f, L[k + 6] * f, 0], n);
     });

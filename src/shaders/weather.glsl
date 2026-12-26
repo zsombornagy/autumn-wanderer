@@ -13,7 +13,7 @@ vec2 rainRipple(vec2 xz, float t, float amount) {
 // Wets any g-buffer surface in the rain, except under a roof. G: geometric normal, porous: how much water darkens it
 void weatherSurface(inout vec3 alb, inout float rough, vec3 wp, vec3 G, float porous) {
     float wet = u.weather.w; if (wet < 0.004) return;
-    if (u.counts.w > 0u) { float in_ = shelter(wp).x; wet *= 1.0 - in_; }               // dry under a roof
+    if (u.counts.w > 0u) { float in_ = shelter(wp + G * .22).x; wet *= 1.0 - in_; }               // dry under a roof
     float w = wet; alb *= mix(1.0, 0.58, w * porous); rough = mix(rough, max(rough * 0.42, 0.12 + 0.10 * porous), w * saturate(0.55 + 0.55 * G.y) * 0.9);
 }
 

@@ -112,7 +112,7 @@ vec3 sunGlare(vec2 uv, sampler2D S, float ex) {
     float vis = 0.0; for (int i = 0; i < 5; i++) { vec2 o = i == 0 ? vec2(0) : vec2(i == 1 ? -1 : i == 2 ? 1 : 0, i == 3 ? -1 : i == 4 ? 1 : 0) * 0.008; vis += smoothstep(0.35, 1.1, luma(textureLod(S, clamp(su + o, 0.0, 1.0), 0.0).rgb) * ex); }
     vis *= 0.2 * (1.0 - smoothstep(0.0, 0.3, max(abs(su.x - .5), abs(su.y - .5)) - .5));
     float cs = dot(rayDir(uv), sd), low = smoothstep(0.35, 0.03, sd.y); vec3 tint = u.sunColor.rgb / max(luma(u.sunColor.rgb), 1e-4);
-    return vis * min(tint, vec3(3)) * (0.8 * exp((cs - 1.0) * 900.0) + 0.4 * exp((cs - 1.0) * 70.0) + 0.25 * exp((cs - 1.0) * 9.0)) * mix(0.6, 1.8, low) * (1.0 - 0.8 * u.weather2.x);
+    return vis * min(tint, vec3(3)) * (0.8 * exp((cs - 1.0) * 900.0) + 0.4 * exp((cs - 1.0) * 70.0) + 0.17 * exp((cs - 1.0) * 9.0)) * mix(0.6, 1.8, low) * (1.0 - 0.8 * u.weather2.x);
 }
 #pragma fragment final_fs
 layout(location = 0) out vec4 color;
@@ -131,7 +131,7 @@ vec4 final_fs(FsOut in_) {
     c = agx(c); c = pow(max(c, 0.0), vec3(1.18, 1.17, 1.13)); float yl = luma(c);
     // a filmic grade: deeper darks and brighter lights around the middle, colour kept for the lights while the shadows go grey
     float yc = saturate(yl); float ys = mix(yc, yc * yc * (3.0 - 2.0 * yc), 0.38); c *= ys / max(yl, 1e-4); yl = ys; c = max(yl + (c - yl) * mix(0.92, 1.24, smoothstep(0.06, 0.55, yl)), 0.0);
-    if (u.skySun.w > 0.0) { float nk = u.skySun.w * smoothstep(0.85, 0.04, yl); c = mix(c, yl * vec3(.70, .9, 1.3), nk * 0.82); c *= mix(1.0, 1.05 * yl / (yl + 0.05), 0.85 * u.skySun.w); }      // and the night's shadows go deep, while what a lamp lights stays      // eyes lose colour in the dark: moonlight goes blue-grey, firelight keeps its warmth
+    if (u.skySun.w > 0.0) { float fire = smoothstep(1.05, 1.9, c.r / max(c.b, 1e-3)) * smoothstep(0.035, 0.16, yl), nk = u.skySun.w * smoothstep(0.85, 0.04, yl) * (1.0 - .85 * fire); c = mix(c, yl * vec3(.70, .9, 1.3), nk * 0.82); c *= mix(1.0, 1.05 * yl / (yl + 0.05), 0.85 * u.skySun.w); }      // and the night's shadows go deep, while what a lamp lights stays      // eyes lose colour in the dark: moonlight goes blue-grey, firelight keeps its warmth
     // one colour for the time of day: cool shadows always, and at a low sun warm, golden lights
     float gold = smoothstep(0.32, 0.04, u.skySun.y) * (1.0 - u.skySun.w), cool = smoothstep(.4, .9, u.weather2.x); vec3 warm = mix(vec3(1.045, 1.0, .94), vec3(1.11, 1.0, .84), gold);
     c = mix(c * mix(vec3(.94, 1.0, 1.07), vec3(.9, .97, 1.1), gold), c * mix(warm, vec3(.965, 1.0, 1.045), cool), smoothstep(0.08, 0.6, yl)); c = saturate(agxEotf(c));

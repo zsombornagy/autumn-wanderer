@@ -67,7 +67,7 @@ GBuf shadeMesh(MeshOut in_, sampler2DArray C, sampler2DArray Nn, sampler2D noise
         N = normalize(N + qrot(in_.q, rn) * 0.9);
     } else { s = sampleMat(C, Nn, l, in_.uv); N = perturb(N, in_.wp, in_.uv, s.nts); }
     bool building = l == MAT_WOOD || l == MAT_PLASTER || l == MAT_TILE; vec3 G = normalize(in_.n);
-    float out_ = building && u.counts.w > 0u ? 1.0 - shelter(in_.wp).x : 1.0;
+    float out_ = building && u.counts.w > 0u ? 1.0 - shelter(in_.wp + G * .22).x : 1.0;
     if ((in_.mat & MATF_PAINTED) != 0u) paintWear(s, N, G, in_.col.rgb, in_.op, G.y, out_);
     else s.alb *= in_.col.rgb;
     if (l == MAT_PLASTER) {                                          // rain running down from the eaves, earth splashed up from the ground

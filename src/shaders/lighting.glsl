@@ -32,13 +32,13 @@ void main() {
     uvec2 id = uvec2(gl_FragCoord.xy);
     vec2 uv = (vec2(id) + 0.5) / vec2(uint(U_outSize.x), uint(U_outSize.y)); float d = textureLod(U_D, uv, 0.0).x; if (d <= 0.0) { o = vec4(1, 0, 0, 0); return; }
     vec3 P = worldFromDepth(uv, d); vec3 N = octDec(textureLod(U_Nt, uv, 0.0).xy); float z = linDepth(d); vec3 V = normalize(u.camPos.xyz - P); P += N * z * 0.0015;
-    float rad = 0.9 + z * 0.03; vec2 rs = rad / z / vec2(length(u.camRight.xyz), length(u.camUp.xyz)) * 0.5; rs = min(rs, 0.16); float rnd = ign(vec2(id), u.params.x), rnd2 = fract(rnd * 7.13 + 0.37); float occ = 0.0;
+    float rad = 1.15 + z * 0.03; vec2 rs = rad / z / vec2(length(u.camRight.xyz), length(u.camUp.xyz)) * 0.5; rs = min(rs, 0.16); float rnd = ign(vec2(id), u.params.x), rnd2 = fract(rnd * 7.13 + 0.37); float occ = 0.0;
     const int DIRS = 3, STEPS = 4;
     for (int i = 0; i < DIRS; i++) { float a = (float(i) + rnd) * PI / float(DIRS); vec2 dir = vec2(cos(a), sin(a)) * rs;
         for (int s = -1; s <= 1; s += 2) { float best = 0.0;
             for (int k = 0; k < STEPS; k++) { float t = (float(k) + rnd2 * .9 + .1) / float(STEPS); t *= t; vec2 q = uv + dir * t * float(s); if (any(lessThan(q, vec2(0))) || any(greaterThan(q, vec2(1)))) break; float dd = textureLod(U_D, q, 0.0).x; if (dd <= 0.0) continue; vec3 v = worldFromDepth(q, dd) - P; float l = length(v); float h = dot(v / max(l, 1e-4), N); best = max(best, h * saturate(1.0 - sq(l / rad))); }
             occ += best; } }
-    occ /= float(DIRS * 2); o = vec4(saturate(1.0 - occ * 1.35), z, 0, 0);
+    occ /= float(DIRS * 2); o = vec4(saturate(1.0 - occ * 1.55), z, 0, 0);
 }
 #pragma end
 
@@ -85,8 +85,8 @@ void main() {
         sun *= mix(st, 1.0, smoothstep(110.0, 160.0, z)); }
     float nl = saturate(dot(N, L)), nv = abs(dot(N, V)) + 1e-4, nh = saturate(dot(N, H)), vh = saturate(dot(V, H)); vec3 F0 = mix(vec3(0.08 * g2.a), alb, metal); float a = rough * rough; float f90 = mix(1.0, 0.10, saturate(tr * 4.0 + (0.5 - g2.a) * 4.0)); vec3 F = F0 + (max(vec3(f90), F0) - F0) * pow(1.0 - vh, 5.0); vec3 dif = alb * (1.0 - metal);
     // at night the eye adapts and moonlight filters through the canopy: shadows and occlusion are softer (not indoors)
-    float sky = u.counts.w > 0u ? shelter(P).y : 1.0, ng = u.skySun.w * sky;
-    sun = max(sun, 0.32 * ng * terrainSun(P, U_SH)); aoC = mix(aoC, sqrt(aoC), 0.7 * ng);
+    float sky = u.counts.w > 0u ? shelter(P + N * .22).y : 1.0, ng = u.skySun.w * sky;
+    sun = max(sun, 0.32 * ng * terrainSun(P, U_SH)); aoC = mix(aoC * mix(vec3(1), aoC, .35), sqrt(aoC), 0.7 * ng);
     vec3 sunL = u.sunColor.rgb * sun; bool skinM = isSkin(g2.a);
     // skin: light scatters under it, so it wraps a little past where the surface turns from the sun, and the edge of the shade glows red
     const vec3 WRAP = vec3(.30, .12, .08); vec3 nlD = skinM ? saturate((dot(N, L) + WRAP) / (1.0 + WRAP)) : vec3(nl);
@@ -105,9 +105,17 @@ void main() {
     vec3 R = reflect(-V, N); float hor = saturate(1.0 + R.y * 1.6); vec3 spec = mix(skyWithClouds(vec3(R.x, abs(R.y) * .9 + .04, R.z), U_Sky, U_Cl, false), shIrradiance(U_sh, R) / PI, smoothstep(0.12, 0.6, rough)) * hor;
     vec3 ks = F0 + (max(vec3(1.0 - rough) * f90, F0) - F0) * pow(1.0 - nv, 5.0); vec2 ab = vec2(-1.04, 1.04) * (min(sq(1.0 - rough), exp2(-9.28 * nv)) * (1.0 - rough) + rough * 0.0 + (0.0425 - 0.0275 * rough)) + vec2(1.0 - rough * .5, 0) ; c += spec * ks * aoT * saturate(1.15 - 0.65 * rough) * sky * mix(1.0, 0.5, canopy);
     // lamps: the falloff is soft near the flame, so a lamp can light far without burning out close by
-    for (uint i = 0u; i < u.counts.x; i++) { vec3 l = u.lightPos[i].xyz - P; float d2 = dot(l, l), r = u.lightPos[i].w; if (d2 > r * r) continue; float at = sq(saturate(1.0 - sq(d2 / (r * r)))) / (d2 + 0.7); l = normalize(l); vec3 h = normalize(l + V); float k = saturate(dot(N, l)); c += u.lightCol[i].rgb * at * (k * (dif / PI + F0 * D_GGX(saturate(dot(N, h)), a) * 0.25) + dif * tr * 0.12); }
+    // the lamp that lights a point the most also casts a short shadow there, traced on the screen: grass, posts and feet stand in its light
+    vec3 best = vec3(0), bestL = vec3(0); float bestY = 0.0, bestD = 0.0;
+    for (uint i = 0u; i < u.counts.x; i++) { vec3 l = u.lightPos[i].xyz - P; float d2 = dot(l, l), r = u.lightPos[i].w; if (d2 > r * r) continue; float at = sq(saturate(1.0 - sq(d2 / (r * r)))) / (d2 + 0.7); l = normalize(l); vec3 h = normalize(l + V); float k = saturate(dot(N, l));
+        vec3 add = u.lightCol[i].rgb * at * (k * (dif / PI + F0 * D_GGX(saturate(dot(N, h)), a) * 0.25) + dif * tr * 0.12) * mix(1.0, aoT, .65); c += add; float y = luma(u.lightCol[i].rgb) * at; if (y > bestY) { bestY = y; best = add; bestL = l; bestD = sqrt(d2); } }
+    if (bestY > 0.03 && z < 45.0 && (u.skySun.w > 0.05 || sky < 0.9)) {
+        float len = min(1.3, bestD * 0.6), thick = 0.12 + z * 0.012, st = 1.0; vec3 ro = P + N * (0.01 + z * 0.0015); const int LS = 8;
+        for (int i = 0; i < LS; i++) { float t = (float(i) + rnd) / float(LS); vec4 q = u.viewProj * vec4(ro + bestL * len * t * (.3 + .7 * t), 1); if (q.w <= 0.0) break; vec2 s = q.xy / q.w * vec2(.5, -.5) + .5; if (any(lessThan(s, vec2(0))) || any(greaterThan(s, vec2(1)))) break;
+            float dz = q.w - linDepth(textureLod(U_D, s, 0.0).x); if (dz > 0.012 + z * 0.001 && dz < thick) { st = 0.25 + 0.5 * t; break; } }
+        c -= best * (1.0 - mix(st, 1.0, smoothstep(30.0, 45.0, z))); }
     // the eye never sees nothing: at night, a faint cool light everywhere, even under storm clouds and in the forest
-    c += dif / PI * vec3(.50, .60, .85) * 0.15 * u.skySun.w * mix(vec3(0.6), vec3(1.0), aoC) * mix(0.5, 1.0, sky);
+    c += dif / PI * vec3(.50, .60, .85) * 0.15 * u.skySun.w * mix(vec3(0.6), vec3(1.0), aoC) * mix(0.12, 1.0, sky);
     c += alb * emi * u.moon.w;
     o = vec4(min(c, 600.0), 1);
 }
@@ -145,6 +153,8 @@ vec4 inject(int slice) {
     vec3 dir = u.camFwd.xyz + u.camRight.xyz * (uv.x * 2.0 - 1.0) + u.camUp.xyz * (1.0 - uv.y * 2.0); vec3 p = u.camPos.xyz + dir * z; float den = fogDensity(p, U_N3);
     // a faint haze under the trees, for the sun coming through gaps in the canopy to show as shafts
     den += 0.0032 * u.post.z * underCanopy(p, U_treeT, U_H);
+    // the air close by is clear and the distance keeps its haze: near things stay crisp and deep instead of milky
+    den *= mix(0.25, 1.0, smoothstep(4.0, 55.0, z));
     float vis = terrainSun(p, U_SH); if (vis > 0.01) vis *= shadowHard(p, U_SM, U_SM_c) * mix(1.0, cloudShadow(p, U_noise), .7); float c = dot(normalize(dir), u.sunDir.xyz); float ph = mix(hg(c, 0.76), hg(c, 0.15), 0.45);
     vec3 S = (u.sunColor.rgb * vis * ph + fogAmbient(U_sh)) * den;
     for (uint i = 0u; i < u.counts.x; i++) { vec3 l = u.lightPos[i].xyz - p; float d2 = dot(l, l), r = u.lightPos[i].w; if (d2 < r * r) S += u.lightCol[i].rgb * sq(saturate(1.0 - d2 / (r * r))) / (d2 + .4) * den * mix(0.25, 0.8, u.skySun.w); }      // lamps glow in the night fog

@@ -3,7 +3,7 @@
 An outside review by another AI agent, asked for by the owner and kept here as it was given. It looked at 16 screenshots, the rendering
 documentation and parts of the shader code, not at the game in motion. These are its opinions, not decisions: not all of it is agreed work.
 
-**Done so far:** section 1, all but the distant forests (pampas in tussocks, ferns, weeds, fallen branches, roots, patches in the meadow); the farmhouses (thatch, rafters, yards, trodden ways); weathering (paint, wood grain, steps, moss, tiles, plaster).
+**Done so far:** section 1, all but the distant forests (pampas in tussocks, ferns, weeds, fallen branches, roots, patches in the meadow); the farmhouses (thatch, rafters, yards, trodden ways); weathering (paint, wood grain, steps, moss, tiles, plaster); light (clear air close by, deeper shade under plants, pools of lantern light, rooms). Cloud shadows were there already.
 
 ---
 
