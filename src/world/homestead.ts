@@ -363,6 +363,23 @@ export function stoneAt(m: Mesh, c: Vec3, s: number, seed: number) {
   if (!STONES.has(k)) STONES.set(k, makeRock(300 + k * 11, 1, 0.62));
   put(m, STONES.get(k)!, c, quat(seed * 2.7, UP), s, mul([0.82, 0.8, 0.76], 0.85 + 0.25 * vnoise(seed * 3.1, 1, 2)));
 }
+/** An axe driven into wood at c: the edge buried in it, the head standing on it, the handle rising away at a slant towards yaw */
+function axe(m: Mesh, c: Vec3, yaw: number) {
+  // its own frame: y up the handle, x from the back of the head to the edge, which points down into the wood
+  const q = qmul(quat(yaw, UP), quat(-0.95, Z)),
+    eye = add(c, qrot(quat(yaw, UP), [-0.064, 0.066, 0])),
+    P = (x: number, y: number, z: number): Vec3 => add(eye, qrot(q, [x, y, z]));
+  pole(m, P(0, -0.045, 0), P(0, 0.6, 0), 0.0155, [0.5, 0.38, 0.24], 7);
+  // a wedge: thick at the back, thin at the edge, which is a little longer than the back
+  const back = [P(-0.035, -0.027, -0.017), P(-0.035, 0.027, -0.017), P(-0.035, 0.027, 0.017), P(-0.035, -0.027, 0.017)],
+    edge = [P(0.11, -0.05, -0.0015), P(0.11, 0.036, -0.0015), P(0.11, 0.036, 0.0015), P(0.11, -0.05, 0.0015)],
+    mat = WOOD | METAL;
+  m.face([back[3], back[2], back[1], back[0]], iron, mat);
+  m.face([back[0], back[1], edge[1], edge[0]], iron, mat);
+  m.face([back[2], back[3], edge[3], edge[2]], iron, mat);
+  m.face([back[1], back[2], edge[2], edge[1]], iron, mat);
+  m.face([back[3], back[0], edge[0], edge[3]], iron, mat);
+}
 /** A stump to split wood on, an axe in it, split pieces and chips round it */
 export function choppingBlock(m: Mesh, x: number, z: number, seed: number): Box {
   const r = new RNG(seed),
@@ -378,10 +395,7 @@ export function choppingBlock(m: Mesh, x: number, z: number, seed: number): Box 
     { color: [0.75, 0.66, 0.58], mat: MAT.BARK, uv: [1, 0.6] },
   );
   disc(m, [x, H, z], UP, 0.235, 12, [0.55, 0.42, 0.27], WOOD);
-  const q = qmul(quat(0.6, UP), quat(-0.95, Z)),
-    c: Vec3 = [x + 0.02, H + 0.03, z];
-  pole(m, c, add(c, qrot(q, [0, 0.72, 0])), 0.017, [0.5, 0.38, 0.24], 6);
-  m.box(add(c, qrot(q, [-0.06, 0.02, 0])), [0.09, 0.035, 0.014], q, { color: iron, mat: WOOD | METAL, bevel: 0.006 });
+  axe(m, [x, H, z], r.r(0, 6.283));
   for (let k = 0; k < 9; k++) {
     const b = r.r(0, 6.283),
       d = r.r(0.42, 0.95),
@@ -571,8 +585,8 @@ function rack(m: Mesh, x0: number, x1: number, y: number, z: number): Box[] {
   pole(m, [x0 - 0.3, y + 0.04, z], [x1 + 0.3, y + 0.02, z], 0.02, bamboo, 6);
   return [x0, x1].map(x => box([x, y / 2, z], [0.06, y / 2, 0.2]));
 }
-/** The washing: a work jacket with its sleeves along the pole, a cloth, an undershirt */
-export function washing(m: Mesh, x0: number, x1: number, z: number): Box[] {
+/** The washing: a work jacket with its sleeves along the pole, a cloth, a child's jacket; which hangs where, and its colours, by the seed */
+export function washing(m: Mesh, x0: number, x1: number, z: number, seed: number): Box[] {
   const y = 1.72,
     solids = rack(m, x0, x1, y, z),
     w = x1 - x0;
@@ -582,9 +596,21 @@ export function washing(m: Mesh, x0: number, x1: number, z: number): Box[] {
     curtain(m, x - 0.275 * s, x + 0.275 * s, y + 0.05, z, 0.92 * s, color);
     curtain(m, x - 0.05 * s, x + 0.05 * s, y + 0.054, z + 0.008, 0.9 * s, mul(color, 0.45)); // the collar, down the front
   };
-  jacket(x0 + w * 0.28, 1, [0.075, 0.115, 0.23]);
-  curtain(m, x0 + w * 0.55, x0 + w * 0.7, y + 0.05, z, 0.7, [0.78, 0.74, 0.66]);
-  jacket(x0 + w * 0.87, 0.62, [0.5, 0.26, 0.1]); // a child's
+  const r = new RNG(seed),
+    dye: Vec3[] = [
+      [0.075, 0.115, 0.23],
+      [0.5, 0.26, 0.1],
+      [0.2, 0.23, 0.13],
+      [0.42, 0.13, 0.1],
+      [0.36, 0.33, 0.3],
+    ],
+    first = Math.floor(r.f() * dye.length),
+    other = (first + 1 + Math.floor(r.f() * (dye.length - 1))) % dye.length,
+    at = r.f() < 0.5 ? (t: number) => t : (t: number) => 1 - t;
+  jacket(x0 + w * at(0.28), 1, dye[first]);
+  const [a, b] = [at(0.55), at(0.7)].sort((p, q) => p - q);
+  curtain(m, x0 + w * a, x0 + w * b, y + 0.05, z, r.r(0.55, 0.8), [0.78, 0.74, 0.66]);
+  jacket(x0 + w * at(0.87), 0.62, dye[other]);
   return solids;
 }
 /** The rice harvest hung up to dry: sheaves astride the poles of a rack */
@@ -619,6 +645,201 @@ export function sheaves(m: Mesh, x0: number, x1: number, z: number, seed: number
     m.box([x, y + 0.06, z], [0.055, 0.02, 0.07], undefined, { color: mul(gold, 0.6), mat: MAT.STRAW, bevel: 0.008 });
   }
   return [box([(x0 + x1) / 2, 0.75, z], [(x1 - x0) / 2, 0.7, 0.2])];
+}
+/** Radishes hung over the pole of a rack to dry, tied in pairs by their leaves */
+export function radishes(m: Mesh, x0: number, x1: number, z: number, seed: number): Box[] {
+  const r = new RNG(seed),
+    y = 1.62,
+    n = Math.round((x1 - x0 - 0.1) / 0.105),
+    solids = rack(m, x0, x1, y, z);
+  for (let k = 0; k < n; k++) {
+    if (r.f() < 0.07) continue; // one taken for the pot
+    const x = lerp(x0 + 0.1, x1 - 0.1, k / (n - 1));
+    for (const s of [1, -1]) {
+      const l = r.r(0.34, 0.48),
+        top: Vec3 = [x + r.r(-0.01, 0.01), y - 0.1, z + s * 0.055],
+        P = (t: number): Vec3 => [top[0] + r.r(-0.004, 0.004), top[1] - l * t, top[2] + s * 0.03 * t],
+        fat = r.r(0.03, 0.04),
+        white: Vec3 = mul([0.86, 0.83, 0.72], r.r(0.82, 1.05));
+      m.tube([P(0), P(0.08), P(0.4), P(0.8), P(1)], [0.018, fat, fat * 1.05, fat * 0.7, 0.004], 8, {
+        color: white,
+        mat: MAT.PLASTER,
+        uv: [0.1, 0.3],
+      });
+      m.tube([[x, y + 0.065, z], [x, y + 0.01, z + s * 0.045], top], [0.012, 0.016, 0.017], 5, {
+        color: [0.3, 0.36, 0.13],
+        mat: MAT.STRAW,
+      });
+      for (let i = 0; i < 5; i++)
+        wisp(
+          m,
+          add(top, [r.r(-0.02, 0.02), 0.05, 0]),
+          norm([r.r(-0.6, 0.6), -1, s * r.r(0.2, 0.8)]),
+          r.r(0.08, 0.16),
+          0.014,
+          [0, 0.3, s],
+          mul([0.25, 0.32, 0.1], r.r(0.7, 1.2)),
+        );
+    }
+  }
+  return solids;
+}
+/** Fishing nets hung up to dry: a mesh of cord between the poles of a rack, sagging in the middle, with floats along its foot */
+export function nets(m: Mesh, x0: number, x1: number, z: number, seed: number): Box[] {
+  const r = new RNG(seed),
+    y = 1.66,
+    cols = 17,
+    rows = 9,
+    solids = rack(m, x0, x1, y, z),
+    cord = { color: [0.3, 0.27, 0.2] as Vec3, mat: MAT.STRAW },
+    P = (i: number, j: number): Vec3 => {
+      const u = i / cols,
+        v = j / rows,
+        gather = Math.sin(u * 9 + seed) * 0.05;
+      return [
+        lerp(x0 + 0.05, x1 - 0.05, u) + gather * v,
+        y + 0.03 - v * (1.05 + 0.16 * Math.sin(u * 7 + seed)),
+        z + 0.03 + Math.sin(u * 14 + seed) * 0.06 * v,
+      ];
+    };
+  // the cords run aslant both ways, as a knotted net hangs
+  for (const s of [1, -1])
+    for (let i = -rows; i <= cols + rows; i++) {
+      const line: Vec3[] = [];
+      for (let j = 0; j <= rows; j++) if (i + s * j >= 0 && i + s * j <= cols) line.push(P(i + s * j, j));
+      if (line.length > 1) m.tube(line, new Array(line.length).fill(0.0045), 3, cord);
+    }
+  m.tube(
+    Array.from({ length: cols + 1 }, (_, i) => P(i, rows)),
+    new Array(cols + 1).fill(0.008),
+    5,
+    cord,
+  );
+  for (let i = 1; i < cols; i += 2) {
+    const c = P(i, rows);
+    m.box(c, [0.045, 0.018, 0.026], quat(r.r(-0.3, 0.3), Z), { color: mul([0.55, 0.4, 0.24], r.r(0.8, 1.15)), mat: WOOD, bevel: 0.01 });
+  }
+  return solids;
+}
+/** Bales of rice, bound with rope, stacked against the side wall g (±1) between z0 and z1: `rows` high */
+export function bales(m: Mesh, g: number, wall: number, z0: number, z1: number, rows: number, seed: number): Box {
+  const r = new RNG(seed),
+    R = 0.2,
+    L = 0.33,
+    n = Math.max(1, Math.floor((z1 - z0) / (R * 2.05)));
+  for (const x of [0.12, 0.55]) pole(m, [g * (wall + x), 0.04, z0], [g * (wall + x), 0.04, z1], 0.045, mul(oldWood, 0.8));
+  for (let j = 0; j < rows; j++)
+    for (let k = 0; k < n - j; k++) {
+      const gold = mul([0.62, 0.5, 0.27], r.r(0.8, 1.12)),
+        c: Vec3 = [g * (wall + L + 0.03 + r.r(0, 0.04)), 0.08 + R + j * R * 1.74, z0 + R + (k + j / 2) * R * 2.05],
+        E = (t: number): Vec3 => [c[0] + g * L * t, c[1], c[2]];
+      m.tube([E(-1), E(-0.93), E(-0.5), E(0), E(0.5), E(0.93), E(1)], [R * 0.8, R * 0.97, R, R * 1.02, R, R * 0.97, R * 0.8], 14, {
+        color: gold,
+        mat: MAT.STRAW,
+        uv: [1.2, 0.8],
+      });
+      for (const s of [-1, 1]) disc(m, E(s), [g * s, 0, 0], R * 0.8, 14, mul(gold, 0.75), MAT.STRAW);
+      for (const t of [-0.6, 0, 0.6])
+        m.tube(
+          Array.from({ length: 13 }, (_, i): Vec3 =>
+            add(E(t), [0, Math.cos((i / 12) * 6.2832) * R * 1.03, Math.sin((i / 12) * 6.2832) * R * 1.03]),
+          ),
+          new Array(13).fill(0.012),
+          5,
+          { color: rope, mat: MAT.STRAW },
+        );
+      for (let i = 0; i < 10; i++) {
+        const b = r.r(0, 6.283);
+        wisp(
+          m,
+          add(E(1), [0, Math.cos(b) * R * 0.7, Math.sin(b) * R * 0.7]),
+          norm([g, Math.cos(b) * 0.7 - 0.2, Math.sin(b) * 0.7]),
+          r.r(0.04, 0.1),
+          0.006,
+          [g, 0.3, 0],
+          gold,
+        );
+      }
+    }
+  const top = 0.08 + R * 2 + (rows - 1) * R * 1.74;
+  return box([g * (wall + L), top / 2, (z0 + z1) / 2], [L + 0.05, top / 2, (z1 - z0) / 2]);
+}
+/** A rain cape of straw hung on a wall that faces +z: layers of long stalks from a yoke */
+export function strawCape(m: Mesh, x: number, y: number, z: number, seed: number) {
+  const r = new RNG(seed);
+  pole(m, [x - 0.24, y + 0.02, z + 0.03], [x + 0.24, y + 0.02, z + 0.03], 0.012, oldWood, 6);
+  for (let layer = 0; layer < 4; layer++)
+    for (let k = 0; k < 46; k++) {
+      const u = (k / 45) * 2 - 1,
+        wide = 0.2 + layer * 0.045,
+        top: Vec3 = [x + u * wide, y - layer * 0.17 - u * u * 0.05, z + 0.1 - layer * 0.012 - u * u * 0.04];
+      wisp(
+        m,
+        top,
+        norm([u * 0.22 + r.r(-0.06, 0.06), -1, r.r(-0.02, 0.06)]),
+        r.r(0.3, 0.42),
+        0.011,
+        [u * 0.6, 0.15, 1],
+        mul([0.5, 0.4, 0.22], r.r(0.6, 1.15)),
+      );
+    }
+  m.tube(
+    [
+      [x - 0.2, y + 0.01, z + 0.07],
+      [x, y + 0.035, z + 0.12],
+      [x + 0.2, y + 0.01, z + 0.07],
+    ],
+    [0.02, 0.026, 0.02],
+    7,
+    { color: mul(rope, 0.8), mat: MAT.STRAW },
+  );
+}
+/** A bench: a thick plank on two blocks, with a teapot and two cups on it */
+export function bench(m: Mesh, x: number, z: number, seed: number): Box {
+  const r = new RNG(seed);
+  for (const s of [-1, 1])
+    m.box([x + s * 0.48, 0.17, z], [0.05, 0.2, 0.15], undefined, { color: mul(oldWood, 1.2), mat: WOOD, bevel: 0.01 });
+  m.box([x, 0.395, z], [0.68, 0.028, 0.19], undefined, { color: mul(oldWood, 1.7), mat: WOOD, bevel: 0.01 });
+  const t: Vec3 = [x + r.r(-0.2, 0.2), 0.423, z];
+  m.lathe(
+    t,
+    [
+      [0.045, 0],
+      [0.075, 0.03],
+      [0.07, 0.07],
+      [0.035, 0.09],
+      [0.012, 0.098],
+      [0.012, 0.112],
+      [0, 0.114],
+    ],
+    14,
+    { color: [0.1, 0.09, 0.085], mat: WOOD | METAL },
+  );
+  m.tube([add(t, [0.065, 0.04, 0]), add(t, [0.1, 0.06, 0]), add(t, [0.115, 0.085, 0])], [0.013, 0.01, 0.008], 6, {
+    color: [0.1, 0.09, 0.085],
+    mat: WOOD | METAL,
+  });
+  m.tube(
+    [add(t, [-0.06, 0.07, 0]), add(t, [-0.04, 0.14, 0]), add(t, [0.04, 0.14, 0]), add(t, [0.06, 0.07, 0])],
+    new Array(4).fill(0.005),
+    5,
+    { color: bamboo, mat: WOOD },
+  );
+  for (const s of [-1, 1])
+    m.lathe(
+      add(t, [s * 0.24, 0, 0.05]),
+      [
+        [0.02, 0],
+        [0.032, 0.02],
+        [0.034, 0.055],
+        [0.029, 0.055],
+        [0.026, 0.02],
+        [0, 0.015],
+      ],
+      12,
+      { color: [0.62, 0.6, 0.52], mat: MAT.PLASTER, uv: [0.2, 0.4] },
+    );
+  return box([x, 0.21, z], [0.68, 0.21, 0.19]);
 }
 /** A broom, a hoe and a rake leaning on a wall whose face is at z (they stand in front of it), from x on */
 export function tools(m: Mesh, x: number, y: number, z: number, seed: number) {

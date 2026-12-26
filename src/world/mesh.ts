@@ -36,7 +36,8 @@ export interface MeshData {
   vertices: Float32Array;
   indices: Uint32Array;
   radius: number;
-  /** the body: where the hat's indices begin */ hat?: number;
+  /** the body: where the indices of the hat begin, and after it those of what only the wanderer carries */ hat?: number;
+  kit?: number;
 }
 
 export const ID: Readonly<Quat> = [0, 0, 0, 1];

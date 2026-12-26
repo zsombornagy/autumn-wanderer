@@ -19,14 +19,6 @@ void sendMeshOut(MeshOut o) { place(o.pos); MeshOut_wp = o.wp; MeshOut_op = o.op
 MeshOut receiveMeshOut() { MeshOut o; o.pos = gl_FragCoord; o.wp = MeshOut_wp; o.op = MeshOut_op; o.n = MeshOut_n; o.on = MeshOut_on; o.uv = MeshOut_uv; o.col = MeshOut_col; o.cur = MeshOut_cur; o.prev = MeshOut_prev; o.mat = MeshOut_mat; o.fade = MeshOut_fade; o.q = MeshOut_q; return o; }
 #endif
 #pragma vertex mesh_vs
-// Paper and cloth hung up (FLUTTER): pushed downwind and flapping across it, more the further below its fixing (y, m), a little even in calm air
-vec3 flutter(vec3 wp, float y, float t) {
-    float w = u.wind.z, ph = dot(wp.xz, vec2(1.7, 2.3)), bend = y * (0.35 + 0.65 * min(y, 1.0));
-    vec2 d = u.wind.xy, push = d * w * (0.05 + 0.04 * w) * (0.7 + 0.3 * sin(t * 2.3 + ph)) * (0.8 + 0.2 * sin(t * 5.1 + ph * 1.3)),
-        flap = vec2(-d.y, d.x) * sin(t * (5.0 + 2.0 * w) + ph + y * 6.0) * (0.012 + 0.03 * w);
-    vec2 h = (push + flap + vec2(sin(t * 1.3 + ph), cos(t * 1.1 + ph)) * 0.008) * bend;
-    return vec3(h.x, 0.25 * dot(h, h) / max(y, 0.05), h.y);
-}
 MeshOut mesh_vs() {
     uint vid = uint(gl_VertexID);
     uint iid = uint(gl_InstanceID);
@@ -124,16 +116,21 @@ void main() { writeGBuf(mesh_fade_fs(receiveMeshOut())); }
 #pragma end
 float wrinkle(vec3 p, vec3 stretch, float warp) { p += warp * vec3(vn3(p * 6.0), vn3(p * 6.0 + 9.0), vn3(p * 6.0 + 21.0)); float a = 1.0 - abs(vn3(p * stretch)), b = 1.0 - abs(vn3(p * stretch * 2.1 + 5.0)); return a * a * .65 + b * b * .35; }
 vec3 bump(vec3 N, vec3 wp, float h) { vec3 dx = dFdx(wp), dy = dFdy(wp), r1 = cross(dy, N), r2 = cross(N, dx); float det = dot(dx, r1); vec3 g = sign(det) * (dFdx(h) * r1 + dFdy(h) * r2); return normalize(abs(det) * N - g + 1e-12); }
+float band(float x, float c, float w, float aa) { return smoothstep(w + aa, w - aa, abs(x - c)); }
 // two-sided cloth
 #pragma fragment cloth_fs
 uniform sampler2DArray U_C;  // sLinRep
 uniform sampler2DArray U_Nn;  // sLinRep
 uniform sampler2D U_noise;  // sLinRep
 GBuf cloth_fs(MeshOut in_) {
-    bool front = gl_FrontFacing;
+    if ((in_.mat >> 16) != 0u) { in_.mat &= 0xffffu; GBuf t = shadeMesh(in_, U_C, U_Nn, U_noise); t.mat.g = 0.12; return t; }   // the cord and the rope: plain
     vec3 V = u.camPos.xyz - in_.wp; float U = in_.uv.x / 4.2, W = in_.uv.y / 4.0, aa = max(fwidth(in_.uv.y) + fwidth(in_.uv.x), 1e-4);
     // fine folds that the simulation grid cannot hold: they start at the collar and open towards the hem
-    float fold = sin(U * 74.0 + 2.2 * vn3(vec3(U * 9.0, W * 1.6, 1))) * .6 + sin(U * 41.0 + 1.3 + 3.0 * vn3(vec3(U * 5.0, W * 2.2, 4))) * .4; float amp = .0105 * smoothstep(.03, .20, W) * (1.0 - .45 * smoothstep(.3, 1.0, W)); in_.n = bump(normalize(in_.n), in_.wp, fold * amp + .0035 * vn3(vec3(U * 26.0, W * 17.0, 2)));
+    float fold = sin(U * 74.0 + 2.2 * vn3(vec3(U * 9.0, W * 1.6, 1))) * .6 + sin(U * 41.0 + 1.3 + 3.0 * vn3(vec3(U * 5.0, W * 2.2, 4))) * .4; float amp = .0085 * (.65 + .7 * texture(U_noise, vec2(U * .8, .3)).x) * smoothstep(.09, .20, W) * (1.0 - .45 * smoothstep(.3, 1.0, W));
+    // gathered under the rope: many small tucks that die out down the back
+    float tuck = sin(U * 150.0 + 3.0 * vn3(vec3(U * 14.0, 0, 7))) * smoothstep(.05, .085, W) * smoothstep(.26, .09, W);
+    // three widths of cloth sewn together, the hem turned up and stitched
+    float seamAt = min(abs(U - .335), abs(U - .675)), seam = smoothstep(.0035, .0, seamAt) * smoothstep(.1, .12, W), up = smoothstep(.012, .0, abs(W - .885)); in_.n = bump(normalize(in_.n), in_.wp, fold * amp + .0028 * tuck - .003 * seam + .002 * smoothstep(.885, .892, W) + .0035 * vn3(vec3(U * 26.0, W * 17.0, 2)));
     if (dot(V, in_.n) < 0.0) { in_.n = -in_.n; in_.col.rgb *= 0.7; }
     // family crest: ring with three leaves, worn print
     vec2 q = (in_.uv - vec2(2.1, 1.95)) * vec2(1.34, 0.92); float r = length(q), an = atan(q.x, -q.y);
@@ -141,13 +138,17 @@ GBuf cloth_fs(MeshOut in_) {
     float fray = texture(U_noise, in_.uv * .9).z; in_.col.rgb = mix(in_.col.rgb, vec3(.58, .47, .30), crest * smoothstep(.22, .42, fray) * .85);
     float hem = smoothstep(3.62, 3.62 + aa, in_.uv.y) * smoothstep(3.80, 3.80 - aa, in_.uv.y); float zig = smoothstep(-aa * 3.0, aa * 3.0, (in_.uv.y - 3.62) / .18 - abs(fract(in_.uv.x * 5.5) - .5) * 2.0); in_.col.rgb = mix(in_.col.rgb, mix(vec3(.40, .29, .12), vec3(.035, .03, .035), zig), hem);
     float ed = min(U, 1.0 - U); in_.col.rgb = mix(in_.col.rgb, vec3(.40, .28, .10), smoothstep(.014 + aa * .3, .014, ed)); in_.col.rgb = mix(in_.col.rgb, vec3(.14, .11, .085), .5 * smoothstep(.86, 1.0, W + .10 * vn3(vec3(U * 14.0, W * 6.0, 8))));
-    in_.col.rgb *= .72 + .5 * texture(U_noise, in_.uv * vec2(.35, .22)).x; in_.col.rgb *= 1.0 + .22 * fold * smoothstep(.05, .3, W); GBuf o = shadeMesh(in_, U_C, U_Nn, U_noise); o.mat.g = 0.26; return o;
+    in_.col.rgb *= .72 + .5 * texture(U_noise, in_.uv * vec2(.35, .22)).x; in_.col.rgb *= (1.0 + .22 * fold * smoothstep(.05, .3, W)) * (1.0 + .16 * tuck);
+    // stitches: short pale threads either side of the seams, along the turned hem and inside the front edges
+    float fine = smoothstep(.02, .008, aa); float down = smoothstep(.30, .22, abs(fract(in_.uv.y * 18.0) - .5)), along = smoothstep(.30, .22, abs(fract(in_.uv.x * 18.0) - .5));
+    float thread = max(max(band(seamAt, .0055, .0011, aa * .25) * smoothstep(.1, .12, W), band(ed, .024, .0011, aa * .25)) * down, band(W, .880, .0012, aa * .25) * along);
+    in_.col.rgb *= 1.0 - .3 * max(seam, .5 * up * step(.885, W)); in_.col.rgb = mix(in_.col.rgb, vec3(.40, .22, .12), thread * fine * .6);
+    GBuf o = shadeMesh(in_, U_C, U_Nn, U_noise); o.mat.g = 0.26; return o;
 }
 void main() { writeGBuf(cloth_fs(receiveMeshOut())); }
 #pragma end
 
 // ---------------------------------------------------------------- the wanderer: garments are painted per pixel in rest-pose space, so no edge depends on the mesh
-float band(float x, float c, float w, float aa) { return smoothstep(w + aa, w - aa, abs(x - c)); }
 #pragma fragment hero_fs
 uniform sampler2DArray U_C;  // sLinRep
 uniform sampler2DArray U_Nn;  // sLinRep

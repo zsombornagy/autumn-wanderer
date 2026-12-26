@@ -205,7 +205,9 @@ uniform mat4 U_vp;
 ShOut sh_mesh_vs() {
     uint vid = uint(gl_VertexID);
     uint iid = uint(gl_InstanceID);
-    MeshVertex a = meshVertex(); Instance I = instance(); ShOut o; o.pos = U_vp * vec4(qrot(I.quat, a.p * I.posScale.w) + I.posScale.xyz, 1); o.uv = a.uv; o.mat = a.mat; return o; }
+    MeshVertex a = meshVertex(); Instance I = instance(); ShOut o; vec3 wp = qrot(I.quat, a.p * I.posScale.w) + I.posScale.xyz;
+    if ((a.mat & 0x4000u) != 0u) wp += flutter(wp, a.uv.y * I.posScale.w, u.camPos.w);   // as in mesh_vs: cloth that waves out of its own shadow flashes
+    o.pos = U_vp * vec4(wp, 1); o.uv = a.uv; o.mat = a.mat; return o; }
 void main() { sendShOut(sh_mesh_vs()); }
 #pragma end
 #pragma vertex sh_tree_vs

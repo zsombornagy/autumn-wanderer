@@ -239,7 +239,7 @@ export class Scenery {
       }
       emit(out.mesh, mesh, run(a, see, always));
       emit(out.mesh, low, run(a, far, always));
-      sh.forEach((s, c) => emit(out.shMesh[c], mesh.shadow ?? mesh, run(a, s, always)));
+      sh.forEach((s, c) => emit(out.shMesh[c], c === 0 ? mesh : (mesh.shadow ?? mesh), run(a, s, always)));
     }
     if (this.full) {
       this.#forget();

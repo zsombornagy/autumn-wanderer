@@ -108,6 +108,44 @@ export class Bed {
   }
 }
 
+/** A foot going into water, `deep` 0 (a wet patch) .. 1 (wading): a dull plunge, the water closing behind it, its pitch falling, a few bubbles
+ *  that each rise in pitch, and now and then some drops. All of it below about 1200 Hz: bright noise is what makes a splash tiring */
+function wade(ctx: Ctx, out: AudioNode, noise: Noise, t: number, v: number, deep: number) {
+  const r = Math.random,
+    wash = (buf: AudioBuffer, u: number, from: number, to: number, Q: number, peak: number, a: number, d: number) => {
+      const g = gain(ctx),
+        f = filter(ctx, 'bandpass', from, Q);
+      f.frequency.setValueAtTime(from, u);
+      f.frequency.exponentialRampToValueAtTime(to, u + a + d * 2);
+      envelope(g, u, peak * v, a, d);
+      chain(burst(ctx, buf, u, a + d * 5), f, g, out);
+    };
+  wash(noise.brown, t, 320 + 120 * r(), 150, 0.7, 0.75 * deep, 0.012 + 0.01 * r(), 0.05 + 0.03 * r());
+  wash(
+    noise.pink,
+    t + 0.015 + 0.02 * r(),
+    650 + 450 * r(),
+    330 + 120 * r(),
+    0.8 + 0.5 * r(),
+    0.42,
+    0.02 + 0.03 * r(),
+    0.05 + 0.07 * r() * deep,
+  );
+  if (r() < 0.6 * deep) wash(noise.pink, t + 0.12 + 0.08 * r(), 420 + 250 * r(), 300, 1, 0.16, 0.05, 0.08); // the water drawn along as it lifts
+  for (let k = Math.floor(r() * (1 + 4 * deep)); k > 0; k--) {
+    const o = ctx.createOscillator(),
+      g = gain(ctx),
+      u = t + 0.03 + r() * (0.08 + 0.16 * deep),
+      hz = 260 + 520 * r() * r();
+    o.frequency.setValueAtTime(hz, u);
+    o.frequency.exponentialRampToValueAtTime(hz * (1.3 + 0.5 * r()), u + 0.05);
+    envelope(g, u, (0.02 + 0.05 * r()) * v, 0.006, 0.014 + 0.012 * r());
+    chain(o, g, out);
+    o.start(u);
+    o.stop(u + 0.2);
+  }
+}
+
 /** A footstep. speed 0..1 (walk to run) makes it heavier; wet adds a splash */
 export function step(ctx: Ctx, out: AudioNode, noise: Noise, t: number, on: Footing, loud: number, speed: number, wet: number) {
   // no two steps alike: each one a little louder or softer, brighter or duller, and a heel a moment before the toe now and then
@@ -207,11 +245,11 @@ export function step(ctx: Ctx, out: AudioNode, noise: Noise, t: number, on: Foot
       break;
     }
     case 'water':
-      hit(noise.white, 'bandpass', 1200, 0.6, 0.6, 0.02, 0.12, 0.5);
-      hit(noise.pink, 'highpass', 3000, 0.5, 0.25, 0.03, 0.15, 0.5);
+      wade(ctx, out, noise, t, v, 1);
       break;
   }
-  if (wet > 0.3 && on !== 'water') hit(noise.white, 'bandpass', 3000, 0.9, 0.3 * wet, 0.01, 0.05);
+  // on wet ground: a soft low squelch under the sole, not at every step, and no hiss
+  if (wet > 0.3 && on !== 'water' && r() < 0.7) wade(ctx, out, noise, t + 0.01, v * (0.18 + 0.2 * r()) * wet, 0.35);
 }
 
 /** A landing after a jump or a fall, 0..1 */

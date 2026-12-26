@@ -1,4 +1,4 @@
-// Verlet cloth: 27 x 26 points, refined to 79 x 76 vertices for drawing
+// Verlet cloth: 27 x 26 points, refined to 79 x 76 vertices for drawing, with a corded edge and the rope that ties it, both laid along it
 import { lerp, sstep, transform, vnoise, type Nums } from '../math.js';
 
 /** A body capsule: [ax, ay, az, bx, by, bz, radius] */
@@ -18,9 +18,43 @@ const HELD = 18,
   RH = (H - 1) * SUB + 1,
   N = W * H,
   CLOTH = 8,
+  /** marks the cord and the rope for cloth_fs, which paints the cape's pattern on everything else */
+  TRIM = 1 << 16,
+  /** the hem is weighted: how much of the pull of the wind and of its neighbours the last rows feel, from the hem up */
+  HEAVY = [0.42, 0.5, 0.75],
   /** how close two layers of cloth may come where it folds over itself, m; and the size of the hash table that finds them */
   APART = 0.055,
-  TABLE = 4096;
+  TABLE = 4096,
+  /** the cord round the edge: sides and radius, m */
+  CORD = 5,
+  CORD_R = 0.0065,
+  /** the rope: two strands of 5 sides wound round each other, along this refined row over the shoulders, then across the chest */
+  TIE = 6,
+  OVER = RW,
+  FRONT = 31,
+  STRAND = 5,
+  STRAND_R = 0.0062,
+  /** the knot and the two ends that hang from it: points along each */
+  END = 9,
+  /** vertices of the cord (both front edges and the hem), and of the rope */
+  EDGE = 2 * (RH - 1) + RW,
+  EXTRA = EDGE * CORD + 2 * (OVER + FRONT) * STRAND + 2 * END * STRAND;
+
+/** The folds in the cloth as it was sewn, m out from the smooth shape: they start under the rope at the shoulders, no two alike in width or depth, and lean */
+function pleat(u: number, v: number) {
+  const turn = 2 * Math.PI,
+    at = 5.2 * u + 0.2 * Math.sin(turn * (1.3 * u + 0.1)) + 0.45 * v * Math.sin(turn * (0.9 * u + 0.3)),
+    deep = 0.062 * (1 + 0.5 * Math.sin(turn * 1.7 * u + 1));
+  return Math.sin(turn * at) * deep * (0.55 * sstep(0.03, 0.3, v) + 0.45 * sstep(0.2, 0.9, v));
+}
+
+const byte = (c: Nums) => ((255 << 24) | (Math.round(c[2] * 255) << 16) | (Math.round(c[1] * 255) << 8) | Math.round(c[0] * 255)) >>> 0,
+  EDGING = byte([0.3, 0.2, 0.075]),
+  ROPE = byte([0.33, 0.24, 0.13]),
+  norm3 = (v: Nums): Nums => {
+    const l = 1 / Math.max(Math.hypot(v[0], v[1], v[2]), 1e-9);
+    return [v[0] * l, v[1] * l, v[2] * l];
+  };
 
 export class Cape {
   /** rest shape, relative to the chest bone */
@@ -34,12 +68,16 @@ export class Cape {
   ready = false;
   readonly indices: Uint32Array;
   /** 40-byte drawing vertices, and the previous positions for motion vectors */
-  readonly vertices = new Float32Array(RW * RH * 10);
-  readonly previous = new Float32Array(RW * RH * 4);
+  readonly vertices = new Float32Array((RW * RH + EXTRA) * 10);
+  readonly previous = new Float32Array((RW * RH + EXTRA) * 4);
   private readonly mid = new Float32Array(RW * H * 3);
   private readonly a = new Float32Array(RW * RH * 3);
   private readonly b = new Float32Array(RW * RH * 3);
   private readonly gust = new Float32Array(N);
+  /** 1 for a point of ordinary weight, less for a heavy one, 0 for the collar, which does not move by itself */
+  private readonly light = new Float32Array(N).fill(1);
+  /** the chest's matrix in this frame and the last, for the rope across it */
+  private readonly chest = new Float32Array(32);
   private readonly across: Weights;
   private readonly down: Weights;
   private readonly colour: Uint32Array;
@@ -60,9 +98,9 @@ export class Cape {
           s = v * 1.12 * (1 - 0.16 * Math.abs(u - 0.5) ** 3 * 8),
           o = Math.min(s, 0.19),
           dn = Math.max(s - 0.19, 0);
-        const rx = 0.098 + o * 0.86 + dn * 0.3,
-          rz = 0.088 + o * 0.52 + dn * 0.32,
-          wav = Math.sin(a * 7.5) * 0.07 * sstep(0.12, 0.8, v);
+        const rx = 0.098 + o * 0.86 + dn * 0.24,
+          rz = 0.088 + o * 0.52 + dn * 0.26,
+          wav = pleat(u, v);
         rest[k] = Math.sin(a) * (rx + wav);
         rest[k + 1] = 1.512 - o * 0.42 - dn * 0.93;
         rest[k + 2] = -Math.cos(a) * (rz + wav) - 0.014;
@@ -89,6 +127,8 @@ export class Cape {
       }
     this.conI = new Uint16Array(cons.flatMap(c => [c[0], c[1]]));
     this.conF = new Float32Array(cons.flatMap(c => [c[2], c[3]]));
+    this.light.fill(0, 0, W);
+    HEAVY.forEach((k, r) => this.light.fill(k, (H - 1 - r) * W, (H - r) * W));
     this.p = rest.slice();
     this.q = rest.slice();
     this.last = rest.slice();
@@ -98,6 +138,19 @@ export class Cape {
         const a = j * RW + i;
         idx.push(a, a + RW, a + RW + 1, a, a + RW + 1, a + 1);
       }
+    const tube = (at: number, points: number, sides: number, closed = false) => {
+      for (let j = 0; j < (closed ? points : points - 1); j++)
+        for (let s = 0; s < sides; s++) {
+          const a = at + j * sides,
+            b = at + ((j + 1) % points) * sides,
+            t = (s + 1) % sides;
+          idx.push(a + s, b + s, b + t, a + s, b + t, a + t);
+        }
+      return at + points * sides;
+    };
+    let at = tube(RW * RH, EDGE, CORD);
+    for (let k = 0; k < 2; k++) at = tube(at, OVER + FRONT, STRAND, true);
+    for (let k = 0; k < 2; k++) at = tube(at, END, STRAND);
     this.indices = new Uint32Array(idx);
     // Catmull-Rom weights for each refined column and row, and the cloth colour of each refined row
     const weights = (n: number, m: number): Weights => {
@@ -173,6 +226,8 @@ export class Cape {
         }
     }
     last.set(p);
+    this.chest.set(skin.subarray(co, co + 16));
+    this.chest.set(skin.subarray(co + skin.length / 2, co + skin.length / 2 + 16), 16);
     const C = this.#pack(caps);
     const sub = Math.max(1, Math.min(this.rate / 30, Math.round(dt * this.rate))),
       h = dt / sub,
@@ -222,7 +277,8 @@ export class Cape {
             mx = x - q[k],
             my = y - q[k + 1],
             mz = z - q[k + 2];
-          const gu = gust[j * W + i];
+          const gu = gust[j * W + i],
+            wt = this.light[j * W + i];
           let rx = wind[0] * gu - mx / h,
             ry = wind[1] * gu - my / h,
             rz = wind[2] * gu - mz / h;
@@ -230,14 +286,15 @@ export class Cape {
           rx *= lim;
           ry *= lim * 0.4;
           rz *= lim;
-          const f = (rx * nx + ry * ny + rz * nz) * 1.55,
+          const f = (rx * nx + ry * ny + rz * nz) * 1.4 * wt,
+            by = 0.18 * wt,
             hh = h * h;
           q[k] = x;
           q[k + 1] = y;
           q[k + 2] = z;
-          p[k] = x + mx * drag + (nx * f + rx * 0.18) * hh;
-          p[k + 1] = y + my * drag + (ny * f + ry * 0.18 - gravity) * hh;
-          p[k + 2] = z + mz * drag + (nz * f + rz * 0.18) * hh;
+          p[k] = x + mx * drag + (nx * f + rx * by) * hh;
+          p[k + 1] = y + my * drag + (ny * f + ry * by - gravity) * hh;
+          p[k + 2] = z + mz * drag + (nz * f + rz * by) * hh;
         }
       const t = (s + 1) / sub;
       for (let k = 0; k < W * 3; k++) q[k] = p[k] = last[k] + (target[k] - last[k]) * t;
@@ -312,6 +369,7 @@ export class Cape {
       }
   }
   #constrain(p: Float32Array, I: Uint16Array, F: Float32Array) {
+    const light = this.light;
     for (let c = 0; c < I.length; c += 2) {
       const a = I[c],
         b = I[c + 1],
@@ -319,20 +377,16 @@ export class Cape {
         dy = p[b + 1] - p[a + 1],
         dz = p[b + 2] - p[a + 2],
         l = Math.sqrt(dx * dx + dy * dy + dz * dz),
-        w0 = a < W * 3 ? 0 : 1,
-        w1 = b < W * 3 ? 0 : 1;
+        w0 = light[a / 3],
+        w1 = light[b / 3];
       if (l < 1e-6 || w0 + w1 === 0) continue;
       const e = (((l - F[c]) / l) * F[c + 1]) / (w0 + w1);
-      if (w0) {
-        p[a] += dx * e;
-        p[a + 1] += dy * e;
-        p[a + 2] += dz * e;
-      }
-      if (w1) {
-        p[b] -= dx * e;
-        p[b + 1] -= dy * e;
-        p[b + 2] -= dz * e;
-      }
+      p[a] += dx * e * w0;
+      p[a + 1] += dy * e * w0;
+      p[a + 2] += dz * e * w0;
+      p[b] -= dx * e * w1;
+      p[b + 1] -= dy * e * w1;
+      p[b + 2] -= dz * e * w1;
     }
   }
   /* Capsules in a flat array with a bounding sphere each: most points are far from most capsules, and the sphere test is cheap */
@@ -466,6 +520,120 @@ export class Cape {
         previous[i * 4 + 1] = b[k + 1];
         previous[i * 4 + 2] = b[k + 2];
         previous[i * 4 + 3] = 1;
+      }
+    this.#trim(u);
+  }
+  /** The cord sewn into the edge and the rope that ties the cape: tubes along points of the cloth, so they go wherever it goes */
+  #trim(u: Uint32Array) {
+    const { a, b, chest, vertices: f, previous } = this;
+    let o = RW * RH;
+    // one ring of a tube: centre now and in the last frame, the direction out of the cloth, the direction of the tube
+    const ring = (c: Nums, was: Nums, out: Nums, along: Nums, sides: number, r: number, length: number, colour: number) => {
+      const n = norm3(out),
+        s = norm3([along[1] * n[2] - along[2] * n[1], along[2] * n[0] - along[0] * n[2], along[0] * n[1] - along[1] * n[0]]);
+      for (let k = 0; k < sides; k++, o++) {
+        const t = (k / sides) * 2 * Math.PI,
+          x = Math.cos(t),
+          y = Math.sin(t);
+        for (let i = 0; i < 3; i++) {
+          const d = n[i] * x + s[i] * y;
+          f[o * 10 + i] = c[i] + d * r;
+          f[o * 10 + 3 + i] = d;
+          previous[o * 4 + i] = was[i] + d * r;
+        }
+        previous[o * 4 + 3] = 1;
+        f[o * 10 + 6] = k / sides;
+        f[o * 10 + 7] = length;
+        u[o * 10 + 8] = colour;
+        u[o * 10 + 9] = CLOTH | TRIM;
+      }
+    };
+    const point = (v: Float32Array, i: number): Nums => [v[i * 3], v[i * 3 + 1], v[i * 3 + 2]],
+      normal = (i: number): Nums => [f[i * 10 + 3], f[i * 10 + 4], f[i * 10 + 5]],
+      less = (p: Nums, q: Nums): Nums => [p[0] - q[0], p[1] - q[1], p[2] - q[2]];
+    // down one front edge, along the hem, up the other
+    const edge = (j: number) => (j < RH - 1 ? j * RW : j < RH - 1 + RW ? (RH - 1) * RW + j - (RH - 1) : (EDGE - 1 - j) * RW + RW - 1);
+    for (let j = 0; j < EDGE; j++) {
+      const i = edge(j);
+      ring(
+        point(a, i),
+        point(b, i),
+        normal(i),
+        less(point(a, edge(Math.min(j + 1, EDGE - 1))), point(a, edge(Math.max(j - 1, 0)))),
+        CORD,
+        CORD_R,
+        j * 0.05,
+        EDGING,
+      );
+    }
+    // the rope: over the shoulders just outside the cloth, then from one front edge to the other in a shallow curve below the scarf
+    const count = OVER + FRONT,
+      row = TIE * RW,
+      path = (v: Float32Array, m: number) => {
+        const line: Nums[] = [],
+          low = transform(chest, m, [0, 1.3, 0.185]);
+        for (let j = 0; j < OVER; j++) {
+          const i = row + j,
+            p = point(v, i),
+            n = normal(i);
+          line.push([p[0] - n[0] * 0.011, p[1] - n[1] * 0.011, p[2] - n[2] * 0.011]); // the normals point in, at the wearer
+        }
+        const from = line[OVER - 1],
+          to = line[0];
+        for (let j = 1; j <= FRONT; j++) {
+          const t = j / (FRONT + 1),
+            x = (1 - t) * (1 - t),
+            y = 2 * t * (1 - t),
+            z = t * t;
+          line.push([from[0] * x + low[0] * y + to[0] * z, from[1] * x + low[1] * y + to[1] * z, from[2] * x + low[2] * y + to[2] * z]);
+        }
+        return line;
+      },
+      now = path(a, 0),
+      was = path(b, 16),
+      front: Nums = [chest[8], chest[9], chest[10]];
+    for (let k = 0; k < 2; k++)
+      for (let j = 0; j < count; j++) {
+        const along = norm3(less(now[(j + 1) % count], now[(j + count - 1) % count])),
+          n = j < OVER ? normal(row + j) : front,
+          s = [along[1] * n[2] - along[2] * n[1], along[2] * n[0] - along[0] * n[2], along[0] * n[1] - along[1] * n[0]],
+          // whole turns, so that the ends of the loop meet
+          turn = (j / count) * 2 * Math.PI * 16 + k * Math.PI,
+          x = Math.cos(turn) * STRAND_R * 0.8,
+          y = Math.sin(turn) * STRAND_R * 0.8,
+          off = [n[0] * x + s[0] * y, n[1] * x + s[1] * y, n[2] * x + s[2] * y];
+        ring(
+          [now[j][0] + off[0], now[j][1] + off[1], now[j][2] + off[2]],
+          [was[j][0] + off[0], was[j][1] + off[1], was[j][2] + off[2]],
+          n,
+          along,
+          STRAND,
+          STRAND_R,
+          j * 0.1,
+          ROPE,
+        );
+      }
+    // the knot, and its two ends hanging down the chest, each with a tuft
+    const mid = OVER + (FRONT - 1) / 2,
+      side: Nums = [chest[0], chest[1], chest[2]],
+      up: Nums = [chest[4], chest[5], chest[6]];
+    for (const k of [-1, 1])
+      for (let j = 0; j < END; j++) {
+        const t = j / (END - 1),
+          fall = 0.11 * t + (k > 0 ? 0.02 * t : 0),
+          lean = k * (0.008 + 0.022 * t),
+          r = j === 0 ? 0.002 : t < 0.3 ? 0.0125 : t < 0.68 ? 0.0062 : t < 0.99 ? 0.0085 + 0.006 * (t - 0.68) : 0.003,
+          off = [0, 1, 2].map(i => side[i] * lean - up[i] * (fall - 0.012) + front[i] * (0.006 + 0.012 * t));
+        ring(
+          [now[mid][0] + off[0], now[mid][1] + off[1], now[mid][2] + off[2]],
+          [was[mid][0] + off[0], was[mid][1] + off[1], was[mid][2] + off[2]],
+          front,
+          [-up[0], -up[1], -up[2]],
+          STRAND,
+          r,
+          j * 0.1,
+          ROPE,
+        );
       }
   }
 }

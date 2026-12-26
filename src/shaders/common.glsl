@@ -231,6 +231,14 @@ vec2 motionVec(vec4 cur, vec4 prev) {
     return (a - b) * vec2(0.5, -0.5);
 }
 float linDepth(float d) { return u.params.y / max(d, 1e-7); }
+// Paper and cloth hung up (FLUTTER): pushed downwind and flapping across it, more the further below its fixing (y, m), a little even in calm air
+vec3 flutter(vec3 wp, float y, float t) {
+    float w = u.wind.z, ph = dot(wp.xz, vec2(1.7, 2.3)), bend = y * (0.35 + 0.65 * min(y, 1.0));
+    vec2 d = u.wind.xy, push = d * w * (0.05 + 0.04 * w) * (0.7 + 0.3 * sin(t * 2.3 + ph)) * (0.8 + 0.2 * sin(t * 5.1 + ph * 1.3)),
+        flap = vec2(-d.y, d.x) * sin(t * (5.0 + 2.0 * w) + ph + y * 6.0) * (0.012 + 0.03 * w);
+    vec2 h = (push + flap + vec2(sin(t * 1.3 + ph), cos(t * 1.1 + ph)) * 0.008) * bend;
+    return vec3(h.x, 0.25 * dot(h, h) / max(y, 0.05), h.y);
+}
 // Inside a building: x how far inside a room p is (0 outside, 1 more than 15 cm in), y how much of the sky reaches it, through the open front
 // For a surface, ask a little in front of it (p + normal * .22): a wall lies on the edge of its room, and only its inner face is indoors
 vec2 shelter(vec3 p) {

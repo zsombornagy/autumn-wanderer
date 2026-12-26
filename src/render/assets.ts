@@ -223,7 +223,8 @@ export class Assets {
         ['low', this.q.lowCells, true],
         ['shadow', this.q.shadowCells, false],
       ] as const) {
-        const ix = simplify(m.vertices, 10, m.indices, m.radius / cell, strict),
+        // a house brings its whole yard, so its radius is large: cells any coarser than this would swallow poles and tools, shadows and all
+        const ix = simplify(m.vertices, 10, m.indices, Math.min(m.radius / cell, this.q.coarsest), strict),
           vao = g.createVertexArray();
         g.bindVertexArray(vao);
         this.gpu.attributes(vb, 40, MESH);

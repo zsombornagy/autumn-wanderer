@@ -57,8 +57,9 @@ Four thatched farmhouses and a wayside shrine sit together on the slope above th
 |---|---|
 | ![A farmhouse](docs/img/places/house.jpg) | ![A farmhouse in the rain](docs/img/places/house-rain.jpg) |
 | ![Inside, by day](docs/img/places/house-inside.jpg) | ![Inside, at night](docs/img/places/house-night.jpg) |
+| ![Radishes drying](docs/img/places/house-radishes.jpg) | ![The fisher's nets](docs/img/places/house-nets.jpg) |
 
-Each house has a thatched roof laid in courses of straw, ragged along the eaves, on round rafters you can see from below and inside, timber posts on field stones, paper walls (*shoji*) and a raised wooden floor with a step up at the door. The paper doors are slid open, and a blue curtain (*noren*) hangs across the doorway. **You can walk in:** the walls stop you, and the floor carries you. Inside are tatami mats, a sunken hearth with glowing coals and logs, a kettle on a hook above it, a low table, a chest, a floor lamp and two paper lanterns on the beams. Outside, a paper lantern hangs under the eave beside the door. Persimmons dry on strings under the eave, firewood is stacked against the wall, and a rainwater tub, storage jars, baskets, tools and a chopping block stand about; a trodden way leads from the door towards the path. They come in two variants: a tidy one with the washing out, and an older one whose roof has sunk, grown moss and been mended, with a ladder still leaning there and the rice harvest hung up to dry.
+Each house has a thatched roof laid in courses of straw, ragged along the eaves, on round rafters you can see from below and inside, timber posts on field stones, paper walls (*shoji*) and a raised wooden floor with a step up at the door. The paper doors are slid open, and a curtain (*noren*), dyed differently at each house, hangs across the doorway. **You can walk in:** the walls stop you, and the floor carries you. Inside are tatami mats, a sunken hearth with glowing coals and logs, a kettle on a hook above it, a low table, a chest, a floor lamp and two paper lanterns on the beams. Outside, a paper lantern hangs under the eave beside the door. There may be persimmons drying on strings under the eave, a straw rain cape or a hat on the wall, firewood or bales against the side, a rainwater tub, storage jars, baskets, tools, a bench with a teapot or a chopping block; a trodden way leads from the door towards the path. No two are alike, and what stands about each tells who lives there: one has the washing out, a fisher's by the lake has nets drying, others hang up radishes or the rice harvest, store rice bales or stack a winter's wood. Some roofs are tidy, others have sunk, grown moss and been mended.
 
 Indoors, the renderer knows it is under a roof. Rain does not fall and nothing gets wet, sky light dims towards the back of the room, and at night the hearth and lamps are five real light sources.
 
@@ -128,11 +129,11 @@ TypeScript drives WebGL 2 directly. There are no libraries at run time: TypeScri
 - Body and clothes modelled as signed distance fields, meshed with surface nets and skinned automatically
 - Procedural full-body animation with leg and arm IK: walking, running, jumping, gliding, rolling, turning, and reactions to wind and rain
 - Garment patterns, stitching and wrinkles painted per pixel
-- Verlet cloth cape that collides with the body and reacts to the wind
+- Verlet cloth cape, in uneven folds from the shoulders to a weighted, corded hem, tied with a rope; it collides with the body and reacts to the wind. On the sash hang a small bag and a coil of rope
 
 **Sound**
 - Everything you hear is synthesised from noise and oscillators with Web Audio: wind that rises with the weather and whistles in storms, leaves, rain (on the roof when you are inside), the lake near its shore, thunder that tears and booms when close and only rolls when far, for five to ten seconds, birds by day (most at dawn), crickets at night, drips after rain
-- Footsteps for the wanderer and the people near, on grass, path (a low, soft crunch), wood (a dry knock on hollow old boards, with a faint echo from the room), stone or water, splashier when wet; landings after a jump; air rushing past while gliding
+- Footsteps for the wanderer and the people near, on grass, path (a low, soft crunch), wood (a dry knock on hollow old boards, with a faint echo from the room), stone or water (a dull plunge and a few bubbles), with a soft squelch now and then when wet; landings after a jump; air rushing past while gliding
 - People murmur now and then as they pass each other, in voices made from vowel formants, too quiet and blurred for words; come up to someone and they turn their head and say hello; at a shrine they chant
 
 **Time and weather**
@@ -184,7 +185,7 @@ runs the unit tests in `tests/` on Node, without a browser: maths, the path, col
 - `test.html?cam=3,2,150,0,-3` fixed camera: x, height above ground, z, yaw, pitch
 - `test.html?walk=1.75&follow=10,-4,4&weather=rain&time=15` walking, with the camera at yaw, pitch, distance
 - `test.html?tour=33&frames=200` a moment of the tour
-- `&press=jump@60` an action at a frame (`jump@60-300` holds it down until frame 300; the actions are listed in `src/game/input.ts`), `&pos=x,z,heading` where the wanderer starts, `&heights=x,z,radius` the ground around a point, `&orbit=90,4.2[,height,aim]` the camera at an angle and distance from the wanderer (or from villager `&who=i`), raised by height and aimed at that height above the feet (default 0.95), `&face=0.6[,angle,fov]` the camera in front of a face (from the head bone; add `&still` to make the villagers stand and `&bare` to take their hats off, and it logs the face), `&look=x,y,z,x,y,z` the camera from one point to another, `&strip=16,3` a filmstrip of 16 pictures 3 frames apart, `&trace=crouch,vy,footL` values of the wanderer per picture (a bone name gives its place and height above the ground)
+- `&press=jump@60` an action at a frame (`jump@60-300` holds it down until frame 300; the actions are listed in `src/game/input.ts`), `&pos=x,z,heading` where the wanderer starts, `&heights=x,z,radius` the ground around a point, `&drift=0.1` slides a `look=` camera sideways, in m/s, `&orbit=90,4.2[,height,aim]` the camera at an angle and distance from the wanderer (or from villager `&who=i`), raised by height and aimed at that height above the feet (default 0.95), `&face=0.6[,angle,fov]` the camera in front of a face (from the head bone; add `&still` to make the villagers stand and `&bare` to take their hats off, and it logs the face), `&look=x,y,z,x,y,z` the camera from one point to another, `&strip=16,3` a filmstrip of 16 pictures 3 frames apart, `&trace=crouch,vy,footL` values of the wanderer per picture (a bone name gives its place and height above the ground)
 - `&sun=4,0.3` the camera behind the wanderer, that far back and that much higher, looking into the sun
 - `&view=normals` a rendering pass, `&profile` time per pass, `&light` the phone quality
 - `&tower=2,0,3,180` the wanderer in the pagoda: storey 2 (0 is the hall), at x, z in the pagoda's own frame (+z towards its door), facing 180° (an optional fifth value lifts them that far above the floor, onto a stair); `&along=250` the wanderer on the path, 250 m along it; `&meet=3` the wanderer stands where villager 3 will pass; `&trace=npc` follows the nearest villager (distance, speed, stride, standing)
@@ -233,7 +234,7 @@ src/render/           assets.ts (the world on the GPU: shapes the land, uploads 
                       grass, characters (the wanderer and the people), effects (lightning, rain), post (anti-aliasing, depth of field, bloom,
                       exposure); gl.ts wraps WebGL, shaders.ts assembles the programs
 tests/                unit tests, run on Node with npm test
-tools/                serve.py (local server), shots.ts (every picture in these docs), scenes.sh, zfight.ts, camsim.ts, stairtrace.ts, listen.ts (a thunder or footsteps to a WAV), and render.ts, sheet.ts and image-diff.ts for comparing pictures
+tools/                serve.py (local server), shots.ts (every picture in these docs), scenes.sh, zfight.ts, camsim.ts, stairtrace.ts, listen.ts (a thunder or footsteps to a WAV), and render.ts, sheet.ts, image-diff.ts and flicker.ts for comparing pictures
 docs/                 how it works, with pictures of every pass, and how the code fits together
 ```
 

@@ -33,6 +33,8 @@ export interface Quality {
   /** simplified meshes merge vertices within radius / this: for distance, and for shadows */
   lowCells: number;
   shadowCells: number;
+  /** and the largest such cell, m */
+  coarsest: number;
   /** the character's body is simplified to cells of this many metres (0: full mesh), its shadow to these */
   heroCell: number;
   heroShadowCell: number;
@@ -58,6 +60,7 @@ export function quality(gpu: GPU): Quality {
     capeRate: light ? 90 : 240,
     lowCells: light ? 60 : 90,
     shadowCells: light ? 50 : 100,
+    coarsest: light ? 0.05 : 0.03,
     heroCell: light ? 0.013 : 0,
     heroShadowCell: light ? 0.02 : 0.01,
   };

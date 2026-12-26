@@ -1,7 +1,7 @@
 // The wanderer's body: shapes described as signed distance fields, turned into meshes with surface nets, then skinned to the skeleton.
 // Shapes only: colours, patterns, stitching and wrinkles are painted per pixel by hero_fs, which tells the parts apart by `part`
 import { add, mad, mul, norm, qrot, quat, sat, sstep, sub, vnoise, lerp, type Nums, type Vec2, type Vec3 } from '../math.js';
-import { MAT, Mesh, TRIPLANAR, rgba, type MeshData } from '../world/mesh.js';
+import { ID, MAT, Mesh, TRIPLANAR, rgba, type MeshData } from '../world/mesh.js';
 
 /** Bones */
 export const B = {
@@ -111,11 +111,14 @@ class Skinned {
     }
     return { vertices, indices: new Uint32Array(this.i), radius };
   }
-  /** A rigid mesh that follows one bone */
-  rigid(m: Mesh, bone: number) {
+  /** A mesh that follows one bone, or partly a second one: share(p) of it, 0..1 */
+  rigid(m: Mesh, bone: number, second = 0, share: (p: Nums) => number = () => 0) {
     const b = this.count;
     this.f.push(...m.f);
-    for (let k = 0; k < m.count; k++) this.u.push(m.u[k * 2], m.u[k * 2 + 1], bone, 255);
+    for (let k = 0; k < m.count; k++) {
+      const w = Math.round(255 * share(m.f.slice(k * 8, k * 8 + 3)));
+      this.u.push(m.u[k * 2], m.u[k * 2 + 1], bone | (second << 8), (255 - w) | (w << 8));
+    }
     for (const x of m.i) this.i.push(x + b);
   }
   /** Meshes the surface sdf = 0 inside the box lo..hi with cells of size h, skinned to the given bones */
@@ -246,6 +249,92 @@ class Skinned {
 }
 
 /** Builds the whole body: about 110 000 vertices */
+/** What the wanderer carries on the sash, under the open front of the cape: a small cloth bag on the left, a coil of rope on the right */
+function carried(m: Skinned) {
+  const cloth = MAT.CLOTH,
+    bag = new Mesh(),
+    coil = new Mesh(),
+    cord = { color: [0.45, 0.05, 0.03], mat: cloth, uv: [0.2, 3] as Vec2 },
+    hemp = { color: [0.33, 0.24, 0.13], mat: cloth, uv: [0.2, 3] as Vec2 },
+    // hangs from the sash, the lower half swinging with the thigh rather than through it
+    swing = (p: Nums) => 0.55 * sstep(0.98, 0.84, p[1]);
+  // the bag: full below, drawn together at the neck, with the frill of cloth above the string
+  const at: Vec3 = [0.137, 0.8, 0.152],
+    lean = quat(0.1, [0.3, 0, -1]);
+  bag.lathe(
+    at,
+    [
+      [0.001, 0],
+      [0.03, 0.003],
+      [0.05, 0.018],
+      [0.057, 0.042],
+      [0.05, 0.07],
+      [0.032, 0.091],
+      [0.016, 0.103],
+      [0.014, 0.108],
+      [0.02, 0.118],
+      [0.03, 0.131],
+      [0.024, 0.129],
+      [0.01, 0.114],
+    ],
+    18,
+    { color: [0.2, 0.15, 0.085], mat: cloth, q: lean, uv: [0.4, 1.6] },
+  );
+  // gathers: the cloth creased towards the neck, and flatter against the body than it is wide
+  for (let k = 0; k < bag.f.length; k += 8) {
+    const x = bag.f[k] - at[0],
+      y = bag.f[k + 1] - at[1],
+      z = bag.f[k + 2] - at[2],
+      g = 1 + 0.11 * Math.sin(Math.atan2(z, x) * 7 + 1) * sstep(0.03, 0.1, y);
+    bag.f[k] = at[0] + x * g;
+    bag.f[k + 2] = at[2] + z * g * 0.78;
+  }
+  const loop = (c: Vec3, rx: number, rz: number, r: number, look: typeof cord, into: Mesh) => {
+    const pts: Vec3[] = [];
+    for (let k = 0; k <= 14; k++) pts.push(add(c, [Math.cos((k / 14) * 2 * Math.PI) * rx, 0, Math.sin((k / 14) * 2 * Math.PI) * rz]));
+    into.tube(pts, new Array(15).fill(r), 5, look);
+  };
+  const neck: Vec3 = add(at, qrot(lean, [0, 0.106, 0]));
+  loop(neck, 0.016, 0.013, 0.0042, cord, bag);
+  bag.tube([neck, [0.132, 0.96, 0.153], [0.128, 1.0, 0.152], [0.124, 1.04, 0.142]], new Array(4).fill(0.0036), 5, cord);
+  for (const s of [-1, 1])
+    bag.tube(
+      [add(neck, [0, 0, 0.012]), add(neck, [s * 0.012, -0.02, 0.028]), add(neck, [s * 0.016, -0.055, 0.045])],
+      [0.0034, 0.0034, 0.0052],
+      5,
+      cord,
+    );
+  // the toggle that keeps the cord from slipping through the sash
+  bag.box([0.125, 1.083, 0.137], [0.013, 0.009, 0.008], ID, { color: [0.62, 0.55, 0.42], mat: MAT.PLASTER, bevel: 0.004 });
+  m.rigid(bag, B.pelvis, B.thighL, swing);
+  // the coil: a few long loops, not quite on top of each other, bound round the middle and hung from the sash
+  for (let k = 0; k < 5; k++) {
+    const pts: Vec3[] = [],
+      rx = 0.05 + 0.005 * Math.sin(k * 2.3),
+      ry = 0.088 + 0.009 * Math.sin(k * 1.7 + 1);
+    for (let j = 0; j <= 22; j++) {
+      const t = (j / 22) * 2 * Math.PI,
+        x = Math.sin(t) * rx * (1 + 0.25 * Math.cos(t)),
+        out = 0.011 * (k % 2) + 0.004 * Math.sin(t * 2 + k);
+      // the plane of the coil lies against the hip: out to the side and to the front
+      pts.push([-0.183 - out * 0.8 + x * 0.6, 0.895 - Math.cos(t + Math.PI) * -ry + 0.004 * Math.sin(k * 3), 0.112 + out * 0.6 + x * 0.8]);
+    }
+    coil.tube(pts, new Array(23).fill(0.0068), 5, hemp);
+  }
+  for (let k = 0; k < 4; k++) loop([-0.187, 0.972 - k * 0.011, 0.115], 0.019, 0.021, 0.0062, hemp, coil);
+  coil.tube(
+    [
+      [-0.187, 0.97, 0.115],
+      [-0.18, 1.01, 0.118],
+      [-0.166, 1.045, 0.108],
+    ],
+    [0.0062, 0.0062, 0.0062],
+    5,
+    hemp,
+  );
+  m.rigid(coil, B.pelvis, B.thighR, swing);
+}
+
 export function buildBody(): MeshData {
   const m = new Skinned(),
     CL = MAT.CLOTH | TRIPLANAR,
@@ -458,7 +547,9 @@ export function buildBody(): MeshData {
     );
   const hatAt = m.i.length;
   m.rigid(hat, B.head);
-  return { ...m.build(), hat: hatAt };
+  const kitAt = m.i.length;
+  carried(m);
+  return { ...m.build(), hat: hatAt, kit: kitAt };
 }
 
 /** Builds the body in a worker (js/body-worker.js, next to this bundle), or here if workers are not available */

@@ -1,7 +1,8 @@
 // Renders one of the synthesised sounds offline through the same master chain as the game, writes it as a WAV to listen to, and prints
 // its peak level, loudness (RMS while it sounds), how many samples clip, and how jagged it is (the largest jump from one sample to the
-// next, which is what a crackle is). Either a thunder at a distance, or eight walking steps on a footing:
-//   node tools/listen.ts out.wav [distance m = 300 | grass | path | wood | stone | water] [seconds = 14]
+// next, which is what a crackle is), and for steps how much of the sound lies above 2 kHz (bright, tiring) and how much they differ from each
+// other in loudness. Either a thunder at a distance, or eight walking steps on a footing, `wet-` in front of it for rain-soaked ground:
+//   node tools/listen.ts out.wav [distance m = 300 | grass | path | wood | stone | water | wet-path ...] [seconds = 14]
 import { chromium } from 'playwright';
 import { build } from 'esbuild';
 import { writeFileSync } from 'node:fs';
@@ -13,7 +14,7 @@ const code = (
       contents: `import { makeNoise, step, thunder } from './src/audio/synth.ts'; import { MIX } from './src/audio/soundscape.ts'; import { master } from './src/audio/soundscape.ts';
         window.listen = async (what, seconds) => {
           const sr = 48000, c = new OfflineAudioContext(1, sr * seconds, sr), m = master(c, 0.9), n = makeNoise(c);
-          if (isNaN(+what)) for (let i = 0; i < 8; i++) step(c, m, n, 0.2 + i * 0.43, what, MIX.steps, 0, 0); // the keyboard walk's pace
+          if (isNaN(+what)) for (let i = 0; i < 8; i++) step(c, m, n, 0.2 + i * 0.43, what.replace('wet-', ''), MIX.steps, 0, what.startsWith('wet-') ? 1 : 0); // the keyboard walk's pace
           else thunder(c, m, n, 0.2, +what, MIX.thunder);
           return Array.from((await c.startRendering()).getChannelData(0));
         };`,
@@ -44,6 +45,24 @@ for (let i = 0; i < d.length; i++) {
 console.log(
   `peak ${peak.toFixed(3)}, loudness ${Math.sqrt(sum / Math.max(heard, 1)).toFixed(3)}, clipped samples ${clip}, largest sample-to-sample jump ${jump.toFixed(3)}`,
 );
+if (isNaN(+what)) {
+  const k = 1 - Math.exp((-2 * Math.PI * 2000) / 48000),
+    each = new Float32Array(8);
+  let low = 0,
+    high = 0,
+    all = 0;
+  for (let i = 0; i < d.length; i++) {
+    low += (d[i] - low) * k;
+    high += (d[i] - low) ** 2;
+    all += d[i] ** 2;
+    const s = Math.floor((i / 48000 - 0.2) / 0.43);
+    if (s >= 0 && s < 8) each[s] += d[i] ** 2;
+  }
+  const db = [...each].map(e => 10 * Math.log10(e + 1e-9));
+  console.log(
+    `above 2 kHz ${((100 * high) / all).toFixed(0)} %, the loudest step ${(Math.max(...db) - Math.min(...db)).toFixed(1)} dB over the softest`,
+  );
+}
 const n = d.length,
   b = Buffer.alloc(44 + n * 2);
 b.write('RIFF', 0);

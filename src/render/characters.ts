@@ -61,7 +61,8 @@ export class Characters {
       g = G.g,
       cape = this.wanderer.cape!,
       vb = G.buffer('ARRAY_BUFFER', mesh.vertices),
-      hat = mesh.hat ?? mesh.indices.length;
+      hat = mesh.hat ?? mesh.indices.length,
+      kit = mesh.kit ?? mesh.indices.length;
     const part = (ix: Uint32Array): Part => {
       const vao = g.createVertexArray();
       g.bindVertexArray(vao);
@@ -82,7 +83,7 @@ export class Characters {
     this.hero = { skin: new Block(G, 'Skin', 1), body, shadow, capeVAO, capeB, prevB };
     this.people = people;
     const bare = mesh.indices.subarray(0, hat),
-      hatted = mesh.indices;
+      hatted = mesh.indices.subarray(0, kit);
     this.crowd = {
       near: [simpler(bare, NEAR_CELL), simpler(hatted, NEAR_CELL)],
       far: [simpler(bare, FAR_CELL), simpler(hatted, FAR_CELL)],

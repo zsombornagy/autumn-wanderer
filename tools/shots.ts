@@ -92,6 +92,8 @@ function shots(sites: Site[]): Record<string, Shot> {
     'house-rain': place('house-rain', `time=15&weather=rain&${V}&` + look(H0, [-4, 2.4, 9], [0, 2, 0])),
     'house-inside': place('house-inside', `time=11&${V}&` + look(H1, [1.8, 2.1, 2.3], [-1.5, 1.1, -1.5], 72)),
     'house-night': place('house-night', `time=21.5&${V}&` + look(H1, [1.8, 2.1, 2.3], [-1.5, 1.1, -1.5], 72)),
+    'house-radishes': place('house-radishes', `time=11&${V}&` + look(H0, [-2.2, 2.0, 8.6], [-2.9, 1.2, 4.0], 46)),
+    'house-nets': place('house-nets', `time=11&${V}&` + look(H1, [3.0, 1.9, 8.6], [3.0, 1.1, 4.0], 46)),
     hall: place('hall', 'time=9.5&pos=-10,270,0&' + look(HA, [4, 3, 16], [0, 3, 0])),
     'hall-inside': place('hall-inside', 'time=17.5&pos=-10,270,0&' + look(HA, [0.8, 2.4, 4], [0.8, 1.9, -4], 72)),
     hokora: place('hokora', 'time=10&pos=10,300,0&' + look(HO, [1.2, 1.3, 3], [0, 0.7, 0], 45)),

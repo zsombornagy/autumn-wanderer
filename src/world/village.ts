@@ -9,18 +9,23 @@ import { heightAt } from './terrain.js';
 import type { Path } from './path.js';
 import { chochin, curtain, roof, shide } from './buildings.js';
 import {
+  bales,
   basket,
+  bench,
   choppingBlock,
   firewood,
   footing,
   hungHat,
   jar,
   ladder,
+  nets,
   persimmons,
   pole,
+  radishes,
   sandals,
   sheaves,
   stoneAt,
+  strawCape,
   thatchRoof,
   tools,
   tub,
@@ -93,8 +98,130 @@ const post = (m: Mesh, x: number, z: number, y0: number, y1: number, r: number, 
   m.box([x, (y0 + y1) / 2, z], [r, (y1 - y0) / 2, r], undefined, { color, mat: WOOD, bevel: r * 0.25 });
 
 // ---------------------------------------------------------------- the farmhouse: one room with a hearth, raised floor, thatched gable roof
-/** old: the roof has sunk and grown moss and been mended, and the yard has the rice harvest in it; otherwise a tidy one with the washing out */
-export function makeHouse(seed: number, old: boolean): Parts {
+/** Who lives in a farmhouse shows in what stands about it. Every house in the valley is a different one */
+interface Home {
+  seed: number;
+  /** the roof has sunk and grown moss and been mended */
+  old: boolean;
+  /** the side of the door the lantern hangs on: the yard is laid out from it */
+  lamp: 1 | -1;
+  /** on the rack in front */
+  rack: 'washing' | 'rice' | 'radishes' | 'nets' | 'none';
+  /** against the side walls, away from the lantern and next to it: firewood (its height, m), rice bales (rows), or jars (how many) */
+  far: ['wood' | 'bales' | 'jars', number];
+  near: ['wood' | 'bales' | 'jars', number];
+  /** at the front corner away from the lantern */
+  corner: 'block' | 'bench' | 'none';
+  /** under the eave: fruit drying, tools leaning, and what hangs on the wall by the lantern */
+  fruit: boolean;
+  tools: boolean;
+  wall: 'hat' | 'cape';
+  tub: boolean;
+  ladder: boolean;
+  /** the curtain in the door */
+  dye: Vec3;
+}
+const indigo: Vec3 = [0.07, 0.11, 0.22],
+  HOMES: Home[] = [
+    // tidy, with the washing out
+    {
+      seed: 3,
+      old: false,
+      lamp: 1,
+      rack: 'washing',
+      far: ['wood', 1.25],
+      near: ['jars', 3],
+      corner: 'block',
+      fruit: true,
+      tools: true,
+      wall: 'hat',
+      tub: true,
+      ladder: false,
+      dye: indigo,
+    },
+    // an old one, the rice harvest hung up, the roof being mended
+    {
+      seed: 17,
+      old: true,
+      lamp: -1,
+      rack: 'rice',
+      far: ['wood', 0.9],
+      near: ['jars', 2],
+      corner: 'none',
+      fruit: true,
+      tools: true,
+      wall: 'hat',
+      tub: true,
+      ladder: true,
+      dye: [0.3, 0.09, 0.07],
+    },
+    // radishes drying, rice bales in store
+    {
+      seed: 29,
+      old: false,
+      lamp: -1,
+      rack: 'radishes',
+      far: ['bales', 3],
+      near: ['wood', 0.75],
+      corner: 'bench',
+      fruit: false,
+      tools: true,
+      wall: 'cape',
+      tub: true,
+      ladder: false,
+      dye: [0.16, 0.19, 0.1],
+    },
+    // a fisher's
+    {
+      seed: 41,
+      old: true,
+      lamp: 1,
+      rack: 'nets',
+      far: ['jars', 4],
+      near: ['wood', 0.6],
+      corner: 'bench',
+      fruit: false,
+      tools: false,
+      wall: 'cape',
+      tub: true,
+      ladder: false,
+      dye: [0.09, 0.17, 0.2],
+    },
+    // a large family: more washing, persimmons
+    {
+      seed: 53,
+      old: false,
+      lamp: 1,
+      rack: 'washing',
+      far: ['bales', 2],
+      near: ['jars', 4],
+      corner: 'none',
+      fruit: true,
+      tools: false,
+      wall: 'cape',
+      tub: false,
+      ladder: false,
+      dye: [0.42, 0.26, 0.09],
+    },
+    // a woodcutter's: wood on both sides, nothing in front
+    {
+      seed: 67,
+      old: true,
+      lamp: -1,
+      rack: 'none',
+      far: ['wood', 1.55],
+      near: ['wood', 1.2],
+      corner: 'block',
+      fruit: false,
+      tools: true,
+      wall: 'hat',
+      tub: true,
+      ladder: true,
+      dye: [0.2, 0.17, 0.15],
+    },
+  ];
+export function makeHouse(home: Home): Parts {
+  const { seed, old } = home;
   const m = new Mesh(),
     r = new RNG(seed),
     W = 3.5,
@@ -201,7 +328,7 @@ export function makeHouse(seed: number, old: boolean): Parts {
     { color: darkWood, mat: WOOD },
   );
   for (let k = 0; k < 3; k++)
-    curtain(m, (k - 1) * door * 0.66 - door * 0.31, (k - 1) * door * 0.66 + door * 0.31, 2.49, D + 0.22, 0.46, [0.07, 0.11, 0.22]);
+    curtain(m, (k - 1) * door * 0.66 - door * 0.31, (k - 1) * door * 0.66 + door * 0.31, 2.49, D + 0.22, 0.46, home.dye);
   for (const s of [-1, 1])
     tri2(m, [s * W, TOP + 0.1, -D - 0.05], [s * W, TOP + 0.1, D + 0.05], [s * W, RIDGE - 0.1, 0], plaster, MAT.PLASTER);
   thatchRoof(m, {
@@ -288,7 +415,7 @@ export function makeHouse(seed: number, old: boolean): Parts {
     post(m, ax + sx * 0.17, az + sz * 0.17, F, F + 0.75, 0.018, darkWood);
   m.box([ax, F + 0.5, az], [0.16, 0.22, 0.16], undefined, { color: [1.0, 0.66, 0.34], mat: WOOD | EMISSIVE, bevel: 0.005 });
   for (const x of [-W / 2, W / 2]) chochin(m, x, 0.6, TOP - 0.05, TOP - 0.52, 0.16); // two paper lanterns on the tie beams, clear of a hat
-  const ex = (r.f() < 0.5 ? -1 : 1) * (door + 0.45),
+  const ex = home.lamp * (door + 0.45),
     ez = D + 0.95;
   chochin(m, ex, ez, 2.84, 2.2, 0.15); // one outside, under the eave beside the door, above the heads of passers-by
   const bx = 2.95,
@@ -348,8 +475,9 @@ export function makeHouse(seed: number, old: boolean): Parts {
           [0.12, 0.16, 0.27],
           [0.66, 0.61, 0.52],
           [0.3, 0.13, 0.1],
+          [0.2, 0.24, 0.14],
         ] as Vec3[]
-      )[k],
+      )[(k + seed) % 4],
       mat: MAT.CLOTH,
       bevel: 0.04,
       uvScale: 2,
@@ -357,29 +485,44 @@ export function makeHouse(seed: number, old: boolean): Parts {
   basket(m, [0.75, F, -D + 0.5], 0.2, 0.2, 0, seed);
   jar(m, [1.35, F, -D + 0.4], 0.19, 0.42, [0.3, 0.18, 0.11], false);
   // outside. e: the side of the door the lantern hangs on; the persimmons dry on the other, with a hat and tools below, clear of the way in
-  const e = Math.sign(ex),
+  const e = home.lamp,
     front = D + 0.06,
     veranda = F - 0.05;
-  persimmons(m, -e * 2.55 - 0.6, -e * 2.55 + 0.6, 2.76, D + 0.5, seed + 2);
-  hungHat(m, e * 2.75, F + 1.75, front);
-  tools(m, -e * 3.0 - 0.3, veranda, front, seed + 3);
-  basket(m, [e * 2.55, veranda, D + 0.42], 0.21, 0.19, 15, seed + 4);
-  basket(m, [e * 3.05, veranda, D + 0.36], 0.16, 0.26, 0, seed + 5);
-  sandals(m, 0.3, 0.25, D + 1.2, Math.PI, [0.4, 0.05, 0.04]);
-  sandals(m, -0.25, 0.25, D + 1.28, Math.PI + 0.25, [0.06, 0.07, 0.12]);
-  const yard = [firewood(m, -e, W + 0.2, -2.35, -0.95, old ? 0.9 : 1.25, seed + 6), tub(m, -e * (W + 0.55), -0.02, D + 0.1, 0.31, 0.6)];
-  for (const [z, q, h, tied] of [
-    [-1.9, 0.24, 0.52, true],
-    [-1.35, 0.2, 0.4, false],
-    [-0.95, 0.15, 0.3, true],
-  ] as [number, number, number, boolean][])
-    jar(m, [e * (W + 0.55), 0, z], q, h, z < -1.5 ? [0.36, 0.22, 0.14] : [0.3, 0.25, 0.2], tied);
-  yard.push(B([e * (W + 0.55), 0.25, -1.45], [0.25, 0.25, 0.7]));
-  if (old) {
-    yard.push(...sheaves(m, e > 0 ? 2.1 : -4.3, e > 0 ? 4.3 : -2.1, D + 2.15, seed + 7));
-    ladder(m, [-e * (W + 1.05), -0.05, 1.35], [-e * (W + 0.13), 3.0, 1.35]); // left from mending the roof
-  } else yard.push(...washing(m, e > 0 ? 2.0 : -4.4, e > 0 ? 4.4 : -2.0, D + 2.1));
-  yard.push(choppingBlock(m, -e * 3.6, D + 1.75, seed + 8));
+  if (home.fruit) persimmons(m, -e * 2.55 - 0.6, -e * 2.55 + 0.6, 2.76, D + 0.5, seed + 2);
+  if (home.wall === 'hat') hungHat(m, e * 2.75, F + 1.75, front);
+  else strawCape(m, e * 2.75, F + 1.95, front, seed + 9);
+  if (home.tools) tools(m, -e * 3.0 - 0.3, veranda, front, seed + 3);
+  const t = new RNG(seed + 4), // what stands on the veranda, and how the sandals were left
+    full = home.fruit ? 15 : 0;
+  basket(m, [e * t.r(2.35, 2.65), veranda, D + 0.42], t.r(0.18, 0.23), t.r(0.15, 0.21), full, seed + 4);
+  if (t.f() < 0.7) basket(m, [e * t.r(3.0, 3.15), veranda, D + 0.36], t.r(0.13, 0.17), t.r(0.2, 0.28), 0, seed + 5);
+  if (!home.tools) jar(m, [-e * 2.9, veranda, D + 0.35], 0.17, 0.36, [0.26, 0.2, 0.16], true);
+  sandals(m, t.r(0.2, 0.45), 0.25, D + t.r(1.16, 1.3), Math.PI + t.r(-0.2, 0.2), [0.4, 0.05, 0.04]);
+  if (t.f() < 0.75) sandals(m, t.r(-0.4, -0.15), 0.25, D + t.r(1.16, 1.3), Math.PI + t.r(-0.4, 0.4), [0.06, 0.07, 0.12]);
+  const yard: Box[] = [],
+    against = (g: number, [what, much]: Home['far'], k: number) => {
+      if (what === 'wood') yard.push(firewood(m, g, W + 0.2, -2.35, much > 1 ? -0.75 : -1.05, much, k));
+      else if (what === 'bales') yard.push(bales(m, g, W + 0.16, -2.4, -1.1, much, k));
+      else {
+        const j = new RNG(k);
+        let z = -2.0;
+        for (let n = 0; n < much; n++) {
+          const q = j.r(0.15, 0.25);
+          jar(m, [g * (W + 0.55 + j.r(-0.05, 0.05)), 0, z], q, q * 2.1, n % 2 ? [0.3, 0.25, 0.2] : [0.36, 0.22, 0.14], j.f() < 0.6);
+          yard.push(B([g * (W + 0.55), q, z], [q, q, q]));
+          z += q + 0.27;
+        }
+      }
+    };
+  against(-e, home.far, seed + 6);
+  against(e, home.near, seed + 7);
+  if (home.tub) yard.push(tub(m, -e * (W + 0.55), -0.02, D + 0.1, 0.31, 0.6));
+  if (home.ladder) ladder(m, [-e * (W + 1.05), -0.05, 1.35], [-e * (W + 0.13), 3.0, 1.35]); // left from mending the roof
+  const x0 = e > 0 ? 2.05 : -4.35,
+    rack = { washing, rice: sheaves, radishes, nets, none: () => [] as Box[] }[home.rack];
+  yard.push(...rack(m, x0, x0 + 2.3, D + 2.1, seed + 7));
+  if (home.corner === 'block') yard.push(choppingBlock(m, -e * 3.6, D + 1.75, seed + 8));
+  if (home.corner === 'bench') yard.push(bench(m, -e * 2.7, D + 1.35, seed + 8));
   return parts(m, {
     solids: [
       ...yard,
@@ -932,8 +1075,8 @@ export function makeGarden(seed: number): Parts {
 /** Every building plan, in the order sites refer to them: its kind, footprint radius and the radius cleared of grass, known before it is built
  *  (sites are chosen before the meshes are made), and how to build it */
 const PLANS: { kind: Kind; radius: number; clear: number; build: () => Parts }[] = [
-  { kind: 'house', radius: 5.6, clear: 6.2, build: () => makeHouse(3, false) },
-  { kind: 'house', radius: 5.6, clear: 6.2, build: () => makeHouse(17, true) },
+  { kind: 'house', radius: 5.6, clear: 6.2, build: () => makeHouse(HOMES[0]) },
+  { kind: 'house', radius: 5.6, clear: 6.2, build: () => makeHouse(HOMES[1]) },
   { kind: 'hall', radius: 6.6, clear: 6.8, build: makeHall },
   { kind: 'hokora', radius: 0.9, clear: 1.1, build: makeHokora },
   { kind: 'jizo', radius: 1.6, clear: 1.8, build: () => makeJizo(5) },
@@ -941,11 +1084,12 @@ const PLANS: { kind: Kind; radius: number; clear: number; build: () => Parts }[]
   { kind: 'gate', radius: 6.6, clear: 0, build: () => makeGateRuin(13) },
   { kind: 'garden', radius: 6.2, clear: 6.4, build: () => makeGarden(21) },
   { kind: 'garden', radius: 6.2, clear: 6.4, build: () => makeGarden(31) },
+  ...HOMES.slice(2).map(home => ({ kind: 'house' as const, radius: 5.6, clear: 6.2, build: () => makeHouse(home) })),
 ];
 export const plans = (): Plan[] => PLANS.map(({ kind, radius, clear, build }) => ({ ...build(), kind, radius, clear }));
 /** The kind of building a site has, without building it */
 export const kindOf = (site: Site) => PLANS[site.plan].kind;
-const HOUSE = [0, 1],
+const HOUSE = [0, 1, 9, 10, 11, 12],
   HALL = 2,
   HOKORA = 3,
   JIZO = 4,
@@ -962,19 +1106,19 @@ const WANTED: [plan: number, at: number, side: number, far: number][] = [
   [GARDEN[0], 58, 1, 14],
   [HOUSE[0], 92, 0, 12],
   [JIZO, 118, -1, 3],
-  [HOUSE[1], 244, 1, 10],
-  [HOUSE[0], 262, -1, 10],
+  [HOUSE[3], 244, 1, 10],
+  [HOUSE[2], 262, -1, 10],
   [HOKORA, 274, 1, 3],
   [HOUSE[1], 288, 1, 12],
-  [HOUSE[0], 302, -1, 10],
+  [HOUSE[4], 302, -1, 10],
   [GARDEN[1], 318, 1, 12],
-  [HOUSE[1], 334, -1, 12],
+  [HOUSE[5], 334, -1, 12],
   [JIZO, 360, 1, 3],
   [RUIN, 415, 0, 22],
   [GATE, 455, 0, 18],
   [HOKORA, 505, -1, 3],
   [JIZO, 540, 1, 3],
-  [HOUSE[0], 590, 0, 14],
+  [HOUSE[1], 590, 0, 14],
   [RUIN, 640, 0, 24],
   [GARDEN[0], 690, 0, 16],
   [HOKORA, 712, 1, 3],
@@ -1051,6 +1195,14 @@ export function chooseSites(h: Float32Array, path: Path, pagoda: Vec3, seed = 7)
   const pads: number[] = [];
   for (const s of sites) pads.push(s.x, s.z, RADIUS[s.plan] * 1.05, s.y, CLEAR[s.plan]);
   // the way trodden from each house's door to the path: a radius of 0 levels nothing, it only wears off the grass
+  // and the ground where people work in front of it: round the rack, and round the block or the bench
+  for (const s of sites)
+    if (kindOf(s) === 'house')
+      for (const [x, z, r] of [
+        [3.2, 4.9, 1.3],
+        [-3.2, 4.4, 1.2],
+      ])
+        pads.push(s.x + x * Math.cos(s.yaw) + z * Math.sin(s.yaw), s.z - x * Math.sin(s.yaw) + z * Math.cos(s.yaw), 0, 0, r);
   for (const s of sites)
     if (kindOf(s) === 'house')
       for (let d = 6; d < 24; d += 1.1) {
