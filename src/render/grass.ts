@@ -1,5 +1,5 @@
 // Grass, pampas and lilies. The placement shader runs once per tile of ground; only the plants that exist are kept, in a buffer per tile.
-// Every frame then draws the visible tiles. the vertex shader fades them out with distance
+// Every frame then draws the visible tiles. The vertex shader takes them away with distance, one by one
 import type { GPU } from './gl.js';
 import { sees, type FrameView } from './frame.js';
 import type { Quality } from '../quality.js';
@@ -32,6 +32,8 @@ interface Ring extends RingSpec {
   id: number;
   cells: number;
   size: number;
+  /** what the ring has come to at its outer end, where the next one takes over: the share of its plants left, and their width */
+  thin: [share: number, wide: number];
   tiles: Map<number, Tile>;
 }
 interface Wanted {
@@ -51,6 +53,8 @@ const RINGS: RingSpec[] = [
   { s: 0.38, r0: 0, r1: 50, f0: 0, f1: 14, seg: 8, kind: 3, tile: 13.68 }, // 3 x 3 cells to a fern or a weed: tiles of a multiple of 3
   { s: 0.24, r0: 0, r1: 32, f0: 0, f1: 10, seg: 5, kind: 4, tile: 8.64 },
 ];
+/** The mean width of a blade by the spacing of its ring, as grass_place makes them */
+const bladeWidth = (s: number) => 0.0085 * (s / 0.105) * 0.62 + 0.0035;
 /** Light mode: grass blades half as dense or less, wider and with fewer segments; pampas and lilies with fewer segments */
 const lighter = (x: RingSpec): RingSpec =>
   x.kind ? { ...x, seg: Math.min(x.seg, 6) } : { ...x, s: x.s * 1.5, seg: Math.max(2, x.seg - (x.seg > 5 ? 2 : 1)) };
@@ -93,9 +97,11 @@ export class Grass {
     this.density = q.grassDensity;
     this.tf = gpu.g.createTransformFeedback();
     this.out = gpu.g.createBuffer();
-    this.rings = (q.light ? RINGS.map(lighter) : RINGS).map((r, id) => {
-      const cells = Math.round(r.tile / r.s);
-      return { ...r, id, cells, size: cells * r.s, tiles: new Map() };
+    this.rings = (q.light ? RINGS.map(lighter) : RINGS).map((r, id, all) => {
+      const cells = Math.round(r.tile / r.s),
+        next = all[id + 1],
+        thin: Ring['thin'] = r.kind === 0 && next.kind === 0 ? [(r.s / next.s) ** 2, bladeWidth(next.s) / bladeWidth(r.s)] : [1, 1];
+      return { ...r, id, cells, size: cells * r.s, thin, tiles: new Map() };
     });
   }
   /** Missing tiles around the camera, nearest first */
@@ -241,7 +247,7 @@ export class Grass {
       G.use(
         r.kind ? 'plume' : 'grass',
         { noise: T.noise2D, Nt: T.normal },
-        { seg: ['4ui', [r.seg, 0, 0, 0]], range: ['4f', [r.r0, r.r1, r.f0, r.f1]], wide: ['1f', part < 1 ? 1.3 : 1] },
+        { seg: ['4ui', [r.seg, 0, 0, 0]], range: ['4f', [r.r0, r.r1, r.f0, r.f1]], thin: ['2f', r.thin], wide: ['1f', part < 1 ? 1.3 : 1] },
       );
       for (const t of r.tiles.values()) {
         if (!t.n || !sees(V, t.x, t.y, t.z, t.rad)) continue;

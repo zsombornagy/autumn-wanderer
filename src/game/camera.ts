@@ -13,7 +13,9 @@ const MARGIN = 0.34;
 export class CameraRig {
   yaw = 0.1;
   pitch = -0.045;
+  /** how far the player wants the camera, and that eased: the wheel moves in notches, the camera does not */
   dist = 4.2;
+  zoom = 4.2;
   focus: Vec3 = [0, 0, 0];
   boom = 4.2;
   lift = 0;
@@ -27,7 +29,7 @@ export class CameraRig {
   goalRise = 0;
   reset(p: Vec3) {
     this.focus = add(p, [0, 1.45, 0]);
-    this.boom = this.dist;
+    this.boom = this.zoom = this.dist;
     this.lift = 0;
     this.rise = 0;
   }
@@ -38,6 +40,8 @@ export class CameraRig {
   update(dt: number, hero: Character, world: Collision): Camera {
     this.t += dt;
     this.inside += (+hero.cramped - this.inside) * damp(2, dt);
+    const zoomed = (this.dist - this.zoom) * damp(8, dt);
+    this.zoom += zoomed;
     const tgt = add(hero.pos, [0, 1.45, 0]),
       d = sub(tgt, this.focus);
     this.focus = len(d) > 8 ? tgt : mad(this.focus, d, damp(12, dt));
@@ -53,8 +57,8 @@ export class CameraRig {
     // Floors no higher than the head are ground: the boom lifts over those instead
     const ground = this.focus[1] - STEP_UP;
     // the shoulder offset: over the right shoulder, as far as there is room on that side
-    const S = 0.62 * min(1, this.dist / 4),
-      want0 = lerp(this.dist, 2.1, this.inside) + hero.speed * 0.12 + 1.6 * hero.glide,
+    const S = 0.62 * min(1, this.zoom / 4),
+      want0 = lerp(this.zoom, 2.1, this.inside) + hero.speed * 0.12 + 1.6 * hero.glide,
       roomR = world.cast(this.focus, rt, S, MARGIN, ground),
       roomL = world.cast(this.focus, mul(rt, -1), S, MARGIN, ground);
     let goalSide = roomR,
@@ -122,6 +126,8 @@ export class CameraRig {
         free,
         min(world.cast(root, turned(0.3), want, MARGIN, ground), world.cast(root, turned(-0.3), want, MARGIN, ground)) + 0.3,
       );
+    // zooming out moves it as fast as zooming in; the slow way out below is for coming away from a wall
+    if (zoomed > 0 && this.boom < soft) this.boom = min(this.boom + zoomed * (1 - this.inside), soft);
     this.boom =
       soft < this.boom
         ? min(max(soft, this.boom - 6 * dt), free)

@@ -98,16 +98,20 @@ layout(location = 0) in vec4 a0;      // root, facing
 layout(location = 1) in vec4 a1;      // height, width, shade, kind (see grass_place)
 uniform uvec4 U_seg;                  // x: segments
 uniform vec4 U_range;                 // the ring: inner and outer radius, fade widths
+uniform vec2 U_thin;                  // by the outer end of the ring: the share of its plants still drawn, and how much wider they are
 uniform float U_wide;                 // blades get wider where fewer are drawn
 uniform sampler2D U_noise;  // sLinRep
 uniform sampler2D U_Nt;  // sLin
 GrassOut grass_vs() {
     uint vid = uint(gl_VertexID);
     uint iid = uint(gl_InstanceID);
-    // fades at the ends of the ring
-    vec4 bb = a1; float dc = distance(a0.xz, u.camPos.xz), fd = 1.0 - smoothstep(U_range.y - U_range.w, U_range.y, dc);
-    if (U_range.x > 0.0) fd *= smoothstep(U_range.x, U_range.x + U_range.z, dc);
-    int kind = int(floor(bb.w));
+    // No circle around the camera may show where one ring hands over to the next. So plants do not shrink all together: each has a distance of
+    // its own at which it goes (all stems of a plant the same). The ring thins out all the way to its outer end, what is left getting wider,
+    // until it is as sparse as the next one; there the two are exchanged, plant by plant
+    vec4 bb = a1; int kind = int(floor(bb.w)); float dc = distance(a0.xz, u.camPos.xz), own = fract((kind == 0 || kind == 2 ? bb.z : fract(bb.w)) * 57.31);
+    float far_ = U_range.y - U_range.w, thin = saturate((dc - U_range.x - U_range.z) / max(far_ - U_range.x - U_range.z, 1.0));
+    float share = pow(U_thin.x, thin) * saturate((U_range.y - dc) / U_range.w); if (U_range.x > 0.0) share *= saturate((dc - U_range.x) / U_range.z);
+    float fd = smoothstep(0.0, .12, share * 1.12 - own); bb.y *= mix(1.0, U_thin.y, thin);
     if (kind == 0 && bb.w / 0.499 > 1.0) fd = 0.0;
     bb.x *= fd; bb.y *= U_wide; GrassOut o;
     if (bb.x < 0.02) { o.pos = vec4(0, 0, -2, 1); return o; }
