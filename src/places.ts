@@ -1,4 +1,4 @@
-// Going straight to a landmark: 1 to 9 for the main ones, G for the list of all of them, worked from the keyboard, as the mouse turns the view
+// Going straight to a landmark: number keys for the main ones, G for the list of all of them, worked from the keyboard, as the mouse turns the view
 import { KEYED, type Landmark } from './game/landmarks.js';
 
 export class Places {
@@ -26,7 +26,7 @@ export class Places {
       name.onclick = () => this.#to(i);
       this.rows.push(row);
     }
-    el('span', 'help', '↑ ↓ choose · Enter go there · 1 to 9 at any time · G close');
+    el('span', 'help', `↑ ↓ choose · Enter go there · 1 to ${KEYED} at any time · G close`);
     this.#show();
   }
   get open() {
@@ -39,7 +39,7 @@ export class Places {
   /** A key pressed in the game; true if it was for this */
   key(code: string): boolean {
     const n = /^Digit([1-9])$/.exec(code);
-    if (n && +n[1] <= this.list.length) this.#to(+n[1] - 1);
+    if (n && +n[1] <= KEYED) this.#to(+n[1] - 1);
     else if (this.open && (code === 'ArrowUp' || code === 'ArrowDown')) {
       this.at = (this.at + (code === 'ArrowDown' ? 1 : this.list.length - 1)) % this.list.length;
       this.#show();
