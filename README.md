@@ -36,6 +36,8 @@ Video: [media/tour.mp4](media/tour.mp4), the cinematic tour.
 | F, H | fullscreen, hide the text |
 | M | sound on or off |
 | B | sound check: a list of every sound, lit while it is heard, to turn each down or off or listen to it alone |
+| 1 to 9 | go straight to a landmark: the start, the gate in the lake, the pier, a farmhouse, the village hall, a ruin, the pagoda, its hall, its top storey |
+| G | the list of all landmarks: every building and every storey of the pagoda |
 
 On a phone or tablet, the left side of the screen is a thumb stick, the right side turns the camera, two fingers there zoom, the round button jumps (hold it to glide), and the small one beside it rolls.
 
@@ -103,7 +105,7 @@ Dry gardens: raked gravel inside a stone border, with large rocks on islands of 
 | ![Its open doors](docs/img/places/pagoda-door.jpg) | ![Inside the pagoda at dusk](docs/img/places/pagoda-hall.jpg) |
 | ![The torii in the lake](docs/img/places/torii.jpg) | ![The pier](docs/img/places/pier.jpg) |
 
-- **The five-storey pagoda** stands on a terrace high on the hillside at the far end of the valley. Its windows glow at night, and a wayside shrine sits on the way up. **Its ground storey is a hall you can enter:** steps lead up the plinth to doors standing open, and inside, under a beamed ceiling, the heart pillar (*shinbashira*) that runs up the whole tower rises from a lacquered dais. A gilt Buddha sits on a lotus on the dais, facing the door, between two candles, with paper lanterns hanging from the ceiling. **You can climb it:** the hall is open to the roof beams and the floor of the storey above, and a steep wooden stair along its side goes up through that floor; another in each storey goes up to the next, all the way to the fifth, each one straight flight, open at the sides. Each storey is a lantern-lit room round the heart pillar, with a door out onto its balcony and something in it: a chest of sutras and a reading desk on the first, cushions, incense and a hanging scroll for meditation on the second, a small shrine with a gilt Buddha on the third, and a bronze bell on the fourth. The railings stop a walk but not a jump, so from the top balcony you can run, jump and glide out over the valley, or drop onto the roofs below.
+- **The five-storey pagoda** stands on a terrace high on the hillside at the far end of the valley. Its windows glow at night and let the daylight in through paper and lattice, and a wayside shrine sits on the way up. **Its ground storey is a hall you can enter:** steps lead up the plinth to doors standing open, and inside, under a beamed ceiling, the heart pillar (*shinbashira*) that runs up the whole tower rises from a lacquered dais. A gilt Buddha sits on a lotus on the dais, facing the door, between two candles, with paper lanterns hanging from the ceiling. **You can climb it:** the hall is open to the roof beams and the floor of the storey above, and a steep wooden stair along its side goes up through that floor; another in each storey goes up to the next, all the way to the fifth, each one straight flight, open at the sides. Each storey is a lantern-lit room round the heart pillar, with a door out onto its balcony and something in it: a chest of sutras and a reading desk on the first, cushions, incense and a hanging scroll for meditation on the second, a small shrine with a gilt Buddha on the third, and a bronze bell on the fourth. The railings stop a walk but not a jump, so from the top balcony you can run, jump and glide out over the valley, or drop onto the roofs below.
 - **The great torii** stands in the shallows of the lake, on four legs. Small torii mark the path every so often, and stone steps are laid where it climbs, with stone lanterns along the way.
 - **The pier** is a wooden jetty into the lake, where the walk starts. You can walk out on it.
 
@@ -188,6 +190,7 @@ runs the unit tests in `tests/` on Node, without a browser: maths, the path, col
 - `&press=jump@60` an action at a frame (`jump@60-300` holds it down until frame 300; the actions are listed in `src/game/input.ts`), `&pos=x,z,heading` where the wanderer starts, `&heights=x,z,radius` the ground around a point, `&drift=0.1` slides a `look=` camera sideways, in m/s, `&orbit=90,4.2[,height,aim]` the camera at an angle and distance from the wanderer (or from villager `&who=i`), raised by height and aimed at that height above the feet (default 0.95), `&face=0.6[,angle,fov]` the camera in front of a face (from the head bone; add `&still` to make the villagers stand and `&bare` to take their hats off, and it logs the face), `&look=x,y,z,x,y,z` the camera from one point to another, `&strip=16,3` a filmstrip of 16 pictures 3 frames apart, `&trace=crouch,vy,footL` values of the wanderer per picture (a bone name gives its place and height above the ground)
 - `&sun=4,0.3` the camera behind the wanderer, that far back and that much higher, looking into the sun
 - `&view=normals` a rendering pass, `&profile` time per pass, `&light` the phone quality
+- `&goto=7` at a landmark, numbered as in the list on G (`goto=0` prints the list to the console)
 - `&tower=2,0,3,180` the wanderer in the pagoda: storey 2 (0 is the hall), at x, z in the pagoda's own frame (+z towards its door), facing 180° (an optional fifth value lifts them that far above the floor, onto a stair); `&along=250` the wanderer on the path, 250 m along it; `&meet=3` the wanderer stands where villager 3 will pass; `&trace=npc` follows the nearest villager (distance, speed, stride, standing)
 - `&audio=10` renders ten seconds of the soundscape offline instead of pictures, draws its spectrogram and level, and logs the level every half second; `&only=steps,birds` or `&mix=wind:0,voices:2` solo or change parts of the mix (the parts are `MIX` in `src/audio/soundscape.ts`); `&bolt=60` a lightning strike at that frame
 - `&noclip`, `&nolinear`, `&mrt4` the paths for devices without `EXT_clip_control`, without float texture filtering, or with only four draw buffers
@@ -214,6 +217,7 @@ npx esbuild tools/zfight.ts --bundle --platform=node --format=esm --sourcemap --
 
 ```
 src/main.ts           page, menu, keys, automatic resolution
+src/places.ts         the landmarks to go straight to (1 to 9, G)
 src/touch.ts          thumb stick, look and pinch
 src/quality.ts        everything that differs on phones
 src/kit.ts            what the test pages use

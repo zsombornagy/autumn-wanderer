@@ -18,7 +18,7 @@ export const MIX = {
   water: 0.3,
   rush: 0.1,
   crickets: 0.03,
-  birds: 0.05,
+  birds: 0.035,
   steps: 0.7,
   voices: 0.9,
   thunder: 0.75,
@@ -236,7 +236,7 @@ export class Soundscape {
           r = 12 + Math.random() * 30;
         bird(
           c,
-          spot('birds', [cam[0] + Math.cos(a) * r, cam[1] + 6, cam[2] + Math.sin(a) * r], 20),
+          spot('birds', [cam[0] + Math.cos(a) * r, cam[1] + 6, cam[2] + Math.sin(a) * r], 10),
           t,
           Math.floor(Math.random() * 1e6),
           this.mix.birds,

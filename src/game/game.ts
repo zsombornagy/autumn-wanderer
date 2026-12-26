@@ -5,6 +5,7 @@ import { Character } from './character.js';
 import { People } from './people.js';
 import { CameraRig } from './camera.js';
 import { Tour } from './tour.js';
+import { START, type Landmark } from './landmarks.js';
 import { steer, type Action } from './input.js';
 import { buildBodyInBackground } from './body.js';
 import { GPU } from '../render/gl.js';
@@ -14,9 +15,6 @@ import type { World } from '../world/world.js';
 import { Assets } from '../render/assets.js';
 import { quality } from '../quality.js';
 import type { Vec2 } from '../math.js';
-
-/** Where the wanderer starts */
-const START: [x: number, z: number, heading: number] = [0.6, 146, Math.PI];
 
 export class Game {
   /** actions held down */
@@ -49,6 +47,16 @@ export class Game {
   }
   tour(on: boolean) {
     this.film.play(this, on);
+  }
+  /** Puts the wanderer at a landmark, the camera behind it; ends the tour */
+  goTo({ name, x, z, y, heading }: Landmark) {
+    this.tour(false);
+    this.hero.teleport(x, z, heading, y);
+    this.rig.reset(this.hero.pos);
+    this.rig.yaw = Math.PI - heading;
+    this.rig.pitch = -0.045;
+    this.renderer.cut();
+    this.onNotice?.(name);
   }
   ground = (x: number, z: number) => this.world.collision.ground(x, z);
   strike(x: number, z: number) {
@@ -157,7 +165,7 @@ export async function createGame(canvas: HTMLCanvasElement, onProgress: (text: s
   const people = new People(world);
   renderer.init(hero, await body, people);
   onProgress('Lighting the lanterns', 0.99);
-  hero.teleport(...START);
+  hero.teleport(START.x, START.z, START.heading);
   return new Game(world, env, hero, renderer, people);
 }
 export { WEATHER };

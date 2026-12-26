@@ -5,6 +5,8 @@ import { touchControls } from './touch.js';
 import type { Action } from './game/input.js';
 import { Soundscape } from './audio/soundscape.js';
 import { SoundPanel } from './audio/panel.js';
+import { landmarks } from './game/landmarks.js';
+import { Places } from './places.js';
 import { VIEWS, VIEW_NOTES } from './render/renderer.js';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => {
@@ -16,7 +18,7 @@ const canvas = $<HTMLCanvasElement>('view'),
   phone = matchMedia('(pointer: coarse)').matches;
 const SCALES = [0.34, 0.42, 0.5, 0.6, 0.72, 0.85, 1];
 /** Keys by position, so that any layout works. Fullscreen and hiding the text belong to the page, the rest to the game */
-const KEYS: Record<string, Action | 'fullscreen' | 'hideText' | 'sound' | 'soundCheck'> = {
+const KEYS: Record<string, Action | 'fullscreen' | 'hideText' | 'sound' | 'soundCheck' | 'places'> = {
   KeyW: 'forward',
   ArrowUp: 'forward',
   KeyS: 'back',
@@ -43,6 +45,7 @@ const KEYS: Record<string, Action | 'fullscreen' | 'hideText' | 'sound' | 'sound
   KeyH: 'hideText',
   KeyM: 'sound',
   KeyB: 'soundCheck',
+  KeyG: 'places',
   KeyX: 'roll',
   Space: 'jump',
 };
@@ -163,6 +166,10 @@ function framed(cam: Camera, aspect: number): Camera {
 }
 
 function listen(game: Game) {
+  const places = new Places($('places'), landmarks(game.world), to => {
+    if (game.touring) lock();
+    game.goTo(to);
+  });
   document.addEventListener('visibilitychange', () => {
     void stayAwake();
     sound.pause(document.hidden);
@@ -172,10 +179,13 @@ function listen(game: Game) {
     mute(!sound.muted);
   };
   mute(sound.muted);
-  $('soundCheck').onclick = () => {
+  // the two lists share the corner and the arrow keys: one at a time
+  const soundCheck = () => {
     sound.start();
+    places.toggle(false);
     panel.toggle();
   };
+  $('soundCheck').onclick = soundCheck;
   addEventListener('pointerdown', e => useTouch(e.pointerType === 'touch'), true);
   letGo = touchControls(canvas, $('stick'), {
     active: () => !menu && !game.touring,
@@ -221,7 +231,15 @@ function listen(game: Game) {
   );
   addEventListener('keydown', e => {
     if (e.code === 'Escape' && !menu) return setMenu(true);
-    if (!menu && !e.metaKey && !e.ctrlKey && !e.altKey && panel.key(e.code)) return e.preventDefault();
+    if (
+      !menu &&
+      !e.metaKey &&
+      !e.ctrlKey &&
+      !e.altKey &&
+      !(e.repeat && e.code.startsWith('Digit')) &&
+      (panel.key(e.code) || places.key(e.code))
+    )
+      return e.preventDefault();
     const k = e.code === 'KeyV' && e.shiftKey ? 'viewBack' : KEYS[e.code];
     if (!k || menu || e.metaKey || e.ctrlKey || e.altKey) return;
     e.preventDefault();
@@ -234,9 +252,10 @@ function listen(game: Game) {
       sound.start();
       mute(!sound.muted);
       toast(sound.muted ? 'Sound off' : 'Sound on');
-    } else if (k === 'soundCheck') {
-      sound.start();
-      panel.toggle();
+    } else if (k === 'soundCheck') soundCheck();
+    else if (k === 'places') {
+      panel.toggle(false);
+      places.toggle();
     } else {
       game.held.add(k);
       game.press(k);
@@ -244,7 +263,7 @@ function listen(game: Game) {
   });
   addEventListener('keyup', e => {
     const k = KEYS[e.code];
-    if (k && k !== 'fullscreen' && k !== 'hideText' && k !== 'sound' && k !== 'soundCheck') game.held.delete(k);
+    if (k && k !== 'fullscreen' && k !== 'hideText' && k !== 'sound' && k !== 'soundCheck' && k !== 'places') game.held.delete(k);
   });
   addEventListener('blur', () => {
     game.held.clear();

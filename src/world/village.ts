@@ -36,6 +36,8 @@ import { box, parts, stone, type Box, type Parts, type Placement } from './parts
 /** The kinds of building */
 export type Kind = 'house' | 'hall' | 'hokora' | 'jizo' | 'ruin' | 'gate' | 'garden';
 export interface Plan extends Parts {
+  /** what it is called in the list of landmarks */
+  name: string;
   kind: Kind;
   /** footprint radius, and how far around the centre grass is cleared */
   radius: number;
@@ -1072,21 +1074,27 @@ export function makeGarden(seed: number): Parts {
   });
 }
 
-/** Every building plan, in the order sites refer to them: its kind, footprint radius and the radius cleared of grass, known before it is built
+/** Every building plan, in the order sites refer to them: its name and kind, footprint radius and the radius cleared of grass, known before it is built
  *  (sites are chosen before the meshes are made), and how to build it */
-const PLANS: { kind: Kind; radius: number; clear: number; build: () => Parts }[] = [
-  { kind: 'house', radius: 5.6, clear: 6.2, build: () => makeHouse(HOMES[0]) },
-  { kind: 'house', radius: 5.6, clear: 6.2, build: () => makeHouse(HOMES[1]) },
-  { kind: 'hall', radius: 6.6, clear: 6.8, build: makeHall },
-  { kind: 'hokora', radius: 0.9, clear: 1.1, build: makeHokora },
-  { kind: 'jizo', radius: 1.6, clear: 1.8, build: () => makeJizo(5) },
-  { kind: 'ruin', radius: 6.4, clear: 5.2, build: () => makeRuin(9) },
-  { kind: 'gate', radius: 6.6, clear: 0, build: () => makeGateRuin(13) },
-  { kind: 'garden', radius: 6.2, clear: 6.4, build: () => makeGarden(21) },
-  { kind: 'garden', radius: 6.2, clear: 6.4, build: () => makeGarden(31) },
-  ...HOMES.slice(2).map(home => ({ kind: 'house' as const, radius: 5.6, clear: 6.2, build: () => makeHouse(home) })),
+const PLANS: { name: string; kind: Kind; radius: number; clear: number; build: () => Parts }[] = [
+  { name: 'House with washing and persimmons', kind: 'house', radius: 5.6, clear: 6.2, build: () => makeHouse(HOMES[0]) },
+  { name: 'House with the rice harvest', kind: 'house', radius: 5.6, clear: 6.2, build: () => makeHouse(HOMES[1]) },
+  { name: 'The village hall', kind: 'hall', radius: 6.6, clear: 6.8, build: makeHall },
+  { name: 'Wayside shrine', kind: 'hokora', radius: 0.9, clear: 1.1, build: makeHokora },
+  { name: 'Jizo statues', kind: 'jizo', radius: 1.6, clear: 1.8, build: () => makeJizo(5) },
+  { name: 'Burnt ruin', kind: 'ruin', radius: 6.4, clear: 5.2, build: () => makeRuin(9) },
+  { name: 'Ruined gate', kind: 'gate', radius: 6.6, clear: 0, build: () => makeGateRuin(13) },
+  { name: 'Stone garden', kind: 'garden', radius: 6.2, clear: 6.4, build: () => makeGarden(21) },
+  { name: 'Stone garden', kind: 'garden', radius: 6.2, clear: 6.4, build: () => makeGarden(31) },
+  ...HOMES.slice(2).map((home, k) => ({
+    name: ['House with the radishes', 'The fisher’s house', 'The large family’s house', 'The woodcutter’s house'][k],
+    kind: 'house' as const,
+    radius: 5.6,
+    clear: 6.2,
+    build: () => makeHouse(home),
+  })),
 ];
-export const plans = (): Plan[] => PLANS.map(({ kind, radius, clear, build }) => ({ ...build(), kind, radius, clear }));
+export const plans = (): Plan[] => PLANS.map(({ name, kind, radius, clear, build }) => ({ ...build(), name, kind, radius, clear }));
 /** The kind of building a site has, without building it */
 export const kindOf = (site: Site) => PLANS[site.plan].kind;
 const HOUSE = [0, 1, 9, 10, 11, 12],

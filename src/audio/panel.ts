@@ -59,8 +59,8 @@ export class SoundPanel {
   get open() {
     return !this.box.hidden;
   }
-  toggle() {
-    this.box.hidden = !this.box.hidden;
+  toggle(on = !this.open) {
+    this.box.hidden = !on;
   }
   /** A key while the panel is open; true if it was for the panel */
   key(code: string): boolean {
