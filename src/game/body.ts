@@ -1,6 +1,6 @@
 // The wanderer's body: shapes described as signed distance fields, turned into meshes with surface nets, then skinned to the skeleton.
 // Shapes only: colours, patterns, stitching and wrinkles are painted per pixel by hero_fs, which tells the parts apart by `part`
-import { add, mad, mul, norm, qrot, quat, sat, sstep, sub, vnoise, lerp, type Nums, type Vec2, type Vec3 } from '../math.js';
+import { add, dot, mad, mul, norm, qrot, quat, sat, sstep, sub, vnoise, lerp, type Nums, type Vec2, type Vec3 } from '../math.js';
 import { ID, MAT, Mesh, TRIPLANAR, rgba, type MeshData } from '../world/mesh.js';
 
 /** Bones */
@@ -21,6 +21,9 @@ export const B = {
   uarmR: 13,
   foreR: 14,
   handR: 15,
+  fingersR: 16,
+  tipsR: 17,
+  thumbR: 18,
 } as const;
 /** Where each bone starts in the rest pose */
 export const REST: Vec3[] = [
@@ -60,6 +63,34 @@ const END: Vec3[] = [
   REST[15],
   [-0.35, 0.83, 0.05],
 ];
+
+/** The shape of a hand at rest, s 1 left, -1 right: where the palm and the joints of the fingers and the thumb are, the way it points and
+ *  the way the palm looks */
+function handAt(s: number) {
+  const wrist = REST[s > 0 ? B.handL : B.handR],
+    dir = norm(sub(wrist, REST[s > 0 ? B.foreL : B.foreR])),
+    palm = mad(wrist, dir, 0.048),
+    fingers = [0.94, 1.06, 1.0, 0.8].map((len, k) => {
+      const k1 = add(mad(palm, dir, 0.03 - 0.004 * Math.abs(k - 1.2)), [0, 0, (1.5 - k) * 0.0178]),
+        k2 = add(k1, mul(add(mul(dir, 0.034), [-s * 0.006, 0, 0]), len)),
+        k3 = add(k2, mul(add(mul(dir, 0.02), [-s * 0.013, 0, 0]), len)),
+        k4 = add(k3, mul(add(mul(dir, 0.009), [-s * 0.017, 0, 0]), len));
+      return [k1, k2, k3, k4];
+    }),
+    t0 = add(palm, [0, 0.018, 0.024]),
+    t1 = add(mad(t0, dir, 0.03), [-s * 0.01, 0, 0.018]),
+    t2 = add(mad(t1, dir, 0.026), [-s * 0.01, 0, 0.002]),
+    inward: Vec3 = [-s, 0, 0];
+  return { wrist, dir, palm, fingers, thumb: [t0, t1, t2], normal: norm(mad(inward, dir, -dot(inward, dir))) };
+}
+/** The right hand holds the hat in a gale, so its fingers bend: at the knuckles, at the next joint, and the thumb at its root */
+export const GRIP = handAt(-1);
+{
+  const mid = (j: number) => mul(add(GRIP.fingers[1][j], GRIP.fingers[2][j]), 0.5);
+  REST.push(mid(0), mid(1), GRIP.thumb[0]);
+}
+/** The straw hat: the middle of its brim, how it is tipped, the radius of the brim, and how steeply the straw rises from it */
+export const HAT = { at: [0, 1.655, -0.008] as Vec3, tip: quat(0.1, [1, 0, 0]), r: 0.316, slope: 0.66 };
 
 // ---------------------------------------------------------------- distance fields
 const smin = (a: number, b: number, k: number) => {
@@ -131,6 +162,7 @@ class Skinned {
     part: number,
     sdf: (p: Vec3) => number,
     uv: (p: Vec3) => Vec2 = () => [0, 0],
+    weigh?: (p: Vec3) => [bone: number, weight: number][],
   ) {
     const nx = Math.floor(Math.fround((hi[0] - lo[0]) / h)) + 2,
       ny = Math.floor(Math.fround((hi[1] - lo[1]) / h)) + 2,
@@ -203,8 +235,9 @@ class Skinned {
           }
           const g = grad(p);
           // weights fall off with the fifth power of the distance to each bone; the four strongest are kept
-          const w = bones
-              .map(b => {
+          const w = (
+              weigh?.(p) ??
+              bones.map((b): [number, number] => {
                 const a = REST[b],
                   q = END[b],
                   ab = sub(q, a),
@@ -212,6 +245,7 @@ class Skinned {
                   t = sat((ap[0] * ab[0] + ap[1] * ab[1] + ap[2] * ab[2]) / (ab[0] * ab[0] + ab[1] * ab[1] + ab[2] * ab[2]));
                 return [b, 1 / Math.pow(Math.hypot(ap[0] - ab[0] * t, ap[1] - ab[1] * t, ap[2] - ab[2] * t) + 0.02, 5)];
               })
+            )
               .sort((a, b) => b[1] - a[1])
               .slice(0, 4),
             ws = w.reduce((s, x) => s + x[1], 0);
@@ -337,8 +371,7 @@ function carried(m: Skinned) {
 
 export function buildBody(): MeshData {
   const m = new Skinned(),
-    CL = MAT.CLOTH | TRIPLANAR,
-    X: Vec3 = [1, 0, 0];
+    CL = MAT.CLOTH | TRIPLANAR;
   // 1 jacket
   m.net([-0.3, 0.94, -0.22], [0.3, 1.56, 0.24], 0.0065, [B.pelvis, B.spine, B.chest, B.uarmL, B.uarmR], CL, 1, p => {
     let d = ell(p, [0, 1.3, -0.008], [0.188, 0.2, 0.12]);
@@ -412,18 +445,16 @@ export function buildBody(): MeshData {
       p => [Math.max(0, -((p[0] - end[0]) * dir[0] + (p[1] - end[1]) * dir[1] + (p[2] - end[2]) * dir[2])), 0],
     );
     // 5 hands: relaxed, slightly curled fingers
-    const pl = mad(c, dir, 0.048),
+    const { palm: pl, fingers, thumb } = handAt(s),
       wrist = mad(c, dir, -0.12),
-      fingers = [0.94, 1.06, 1.0, 0.8].map((len, k) => {
-        const k1 = add(mad(pl, dir, 0.03 - 0.004 * Math.abs(k - 1.2)), [0, 0, (1.5 - k) * 0.0178]);
-        const k2 = add(k1, mul(add(mul(dir, 0.034), [-s * 0.006, 0, 0]), len)),
-          k3 = add(k2, mul(add(mul(dir, 0.02), [-s * 0.013, 0, 0]), len)),
-          k4 = add(k3, mul(add(mul(dir, 0.009), [-s * 0.017, 0, 0]), len));
-        return [k1, k2, k3, k4];
-      });
-    const t0 = add(pl, [0, 0.018, 0.024]),
-      t1 = add(mad(t0, dir, 0.03), [-s * 0.01, 0, 0.018]),
-      t2 = add(mad(t1, dir, 0.026), [-s * 0.01, 0, 0.002]);
+      [t0, t1, t2] = thumb,
+      dThumb = (p: Nums) => Math.min(cone(p, t0, t1, 0.013, 0.0102), cone(p, t1, t2, 0.0102, 0.008)),
+      dFingers = (p: Nums, k: number) => {
+        const [k1, k2, k3, k4] = fingers[k];
+        return Math.min(cone(p, k1, k2, 0.01, 0.0088), cone(p, k2, k3, 0.009, 0.008), cone(p, k3, k4, 0.008, 0.0068));
+      },
+      dPalm = (p: Nums) => ell(p, pl, [0.0185, 0.046, 0.036]),
+      along = (p: Nums) => dot(sub(p, c), dir);
     m.net(
       sub(c, [0.12, 0.18, 0.11]),
       add(c, [0.12, 0.13, 0.15]),
@@ -433,12 +464,29 @@ export function buildBody(): MeshData {
       5,
       p => {
         let d = cone(p, wrist, c, 0.034, 0.0245);
-        d = smin(d, ell(p, pl, [0.0185, 0.046, 0.036]), 0.022);
-        for (const [k1, k2, k3, k4] of fingers)
-          d = smin(d, Math.min(cone(p, k1, k2, 0.01, 0.0088), cone(p, k2, k3, 0.009, 0.008), cone(p, k3, k4, 0.008, 0.0068)), 0.005);
-        return smin(d, Math.min(cone(p, t0, t1, 0.013, 0.0102), cone(p, t1, t2, 0.0102, 0.008)), 0.01);
+        d = smin(d, dPalm(p), 0.022);
+        for (let k = 0; k < 4; k++) d = smin(d, dFingers(p, k), 0.005);
+        return smin(d, dThumb(p), 0.01);
       },
-      p => [(p[0] - c[0]) * dir[0] + (p[1] - c[1]) * dir[1] + (p[2] - c[2]) * dir[2], 0],
+      p => [along(p), 0],
+      L
+        ? undefined
+        : p => {
+            // the thumb where it is nearer than the rest of the hand; the fingers from the knuckles on
+            const t = along(p),
+              rest = Math.min(dPalm(p), ...[0, 1, 2, 3].map(k => dFingers(p, k))),
+              th = sstep(-0.004, 0.007, rest - dThumb(p)) * sstep(0.028, 0.05, t),
+              fi = (1 - th) * sstep(0.068, 0.088, t),
+              tips = sstep(0.105, 0.119, t),
+              fo = sstep(0.018, -0.03, t);
+            return [
+              [f, fo],
+              [h, Math.max(0, 1 - fo - fi - th)],
+              [B.fingersR, fi * (1 - tips)],
+              [B.tipsR, fi * tips],
+              [B.thumbR, th],
+            ];
+          },
     );
   }
   // 4 hakama: two wide pleated legs that melt into one skirt below the sash
@@ -512,8 +560,7 @@ export function buildBody(): MeshData {
   });
   // straw hat (kasa)
   const hat = new Mesh(),
-    hq = quat(0.1, X),
-    hc: Vec3 = [0, 1.655, -0.008],
+    { tip: hq, at: hc } = HAT,
     pr: Vec2[] = [];
   for (let k = 0; k <= 14; k++) {
     const t = k / 14;
@@ -529,7 +576,7 @@ export function buildBody(): MeshData {
   const rim: Vec3[] = [];
   for (let k = 0; k <= 56; k++) {
     const a = (k / 56) * 2 * Math.PI;
-    rim.push(add(hc, qrot(hq, [Math.cos(a) * 0.316, 0, Math.sin(a) * 0.316])));
+    rim.push(add(hc, qrot(hq, [Math.cos(a) * HAT.r, 0, Math.sin(a) * HAT.r])));
   }
   hat.tube(rim, new Array(57).fill(0.0065), 6, { color: [0.7, 0.6, 0.45], mat: MAT.STRAW });
   hat.tube([add(hc, [0, 0.17, -0.017]), add(hc, [0, 0.19, -0.019])], [0.012, 0.005], 8, { color: [0.5, 0.1, 0.05], mat: MAT.CLOTH });

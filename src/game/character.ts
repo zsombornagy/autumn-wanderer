@@ -31,6 +31,8 @@ export class Character {
   lastSpeed = 0;
   gaze = 0;
   hatHold = 0;
+  /** whether there is a hat to hold */
+  hatted = true;
   /** set from outside: is it indoors, out of the wind? */
   indoors = false;
   /** set from outside: indoors or just outside, on a balcony or under the eaves: the camera keeps close */
@@ -201,7 +203,7 @@ export class Character {
       out = this.#out,
       wind = mul(env.wind, out),
       gale = wx.wind * out;
-    this.hatHold += (sstep(1.8, 2.3, gale) - this.hatHold) * damp(2.2, dt);
+    this.hatHold += ((this.hatted ? sstep(1.8, 2.3, gale) : 0) - this.hatHold) * damp(2.2, dt);
     this.bow += (Math.max(wx.rain * 0.16 * out, this.pray * 0.45) + sstep(1.6, 2.6, gale) * 0.1 - this.bow) * damp(1.5, dt);
     const c = Math.cos(this.heading),
       s = Math.sin(this.heading),

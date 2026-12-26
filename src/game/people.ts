@@ -144,6 +144,7 @@ export class Walker {
       hat: rng.f() < (monk ? 0.5 : 0.85),
       face: face(rng, monk),
     };
+    this.body.hatted = this.outfit.hat;
     this.s = rng.r(from, to);
     this.dir = rng.f() < 0.5 ? 1 : -1;
     this.lane = rng.r(0.5, 0.9);

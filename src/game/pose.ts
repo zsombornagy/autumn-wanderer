@@ -4,6 +4,7 @@ import {
   UP,
   add,
   clamp,
+  cross,
   fromTo,
   len,
   lerp,
@@ -22,7 +23,7 @@ import {
   dot,
   vnoise,
 } from '../math.js';
-import { REST } from './body.js';
+import { B, GRIP, HAT, REST } from './body.js';
 import { GLIDE_TILT, LIFT, LIFT_RUN, ROLL, stride } from './motion.js';
 import type { Character } from './character.js';
 import type { Quat, Vec3 } from '../math.js';
@@ -57,6 +58,36 @@ function ik(a: Vec3, target: Vec3, l1: number, l2: number, pole: Vec3): [joint: 
     sa = Math.sqrt(Math.max(0, 1 - ca * ca)),
     pn = norm(mad(pole, d, -dot(pole, d)));
   return [add(mad(a, d, l1 * ca), mul(pn, l1 * sa)), mad(a, d, L)];
+}
+const conj = (q: Quat): Quat => [-q[0], -q[1], -q[2], q[3]];
+/** The grip on the brim: where along it from the right towards the front, and how much steeper than the straw the hand stands, radians;
+ *  then how far the fingers bend at the knuckles and the next joint, and the thumb at its root */
+const GRASP = { round: 0.3, steep: 0.44, knuckles: 0.16, tips: -0.06, thumb: 0.55 },
+  FOLD = norm(cross(GRIP.dir, GRIP.normal));
+/** The right hand on the brim of the hat, for a head at p turned by q: the fingers over the straw, the thumb under it, the edge in between.
+ *  facing: how far the head is turned; the hand stays at the wanderer's right while the round hat turns in it */
+function onBrim(p: Vec3, q: Quat, facing: number): { wrist: Vec3; hand: Quat } {
+  const a = GRASP.round - facing,
+    turn = qmul(q, HAT.tip),
+    out: Vec3 = [-Math.cos(a), 0, Math.sin(a)],
+    dirIn = (along: number, above: number) => qrot(turn, add(mul(out, -along), [0, above, 0])),
+    pitch = HAT.slope + GRASP.steep,
+    d = dirIn(Math.cos(pitch), Math.sin(pitch)),
+    n = dirIn(Math.sin(pitch), -Math.cos(pitch)),
+    first = fromTo(GRIP.dir, d),
+    hand = qmul(fromTo(qrot(first, GRIP.normal), n), first),
+    edge = add(p, add(qrot(q, sub(HAT.at, REST[3])), qrot(turn, mul(out, HAT.r))));
+  return { wrist: mad(mad(edge, d, -0.073), n, -0.025), hand };
+}
+/** Bends the fingers and the thumb of the right hand by k of what the grip needs */
+function curlFingers(P: Vec3[], Q: Quat[], k: number) {
+  const bend = (b: number, parent: number, angle: number) => {
+    P[b] = add(P[parent], qrot(Q[parent], off(b, parent)));
+    Q[b] = qmul(Q[parent], quat(angle * k, FOLD));
+  };
+  bend(B.fingersR, B.handR, GRASP.knuckles);
+  bend(B.tipsR, B.fingersR, GRASP.tips);
+  bend(B.thumbR, B.handR, GRASP.thumb);
 }
 /** Foot path in the body frame. During stance it moves back at exactly walking speed, so it never slides. A fast walk lands the foot a little
  *  further back, within the leg's reach, or the hips would have to drop into every step */
@@ -212,8 +243,9 @@ export function pose(c: Character, v: number, brace: number) {
     qS = qchain(ry(-tw * 0.2), rx(lean * 0.75), rz(roll * 0.8 - list * 0.4));
   const qC = qchain(ry(tw * 1.05 + gaze * 0.18), rx(lean * 1.05 - 0.02 + breath * 0.009 + 0.012 * cos(mid) * amp), rz(roll - list * 0.7));
   // the head stays level, leads into turns and follows the camera
+  const facing = gaze * 0.75 + clamp(turn * 0.1, -0.35, 0.35) + sin(time * 0.31) * 0.16 * idle + look - tw * 0.35;
   const qN = qchain(
-    ry(gaze * 0.75 + clamp(turn * 0.1, -0.35, 0.35) + sin(time * 0.31) * 0.16 * idle + look - tw * 0.35),
+    ry(facing),
     rx(
       0.05 +
         curl * 0.55 -
@@ -285,7 +317,7 @@ export function pose(c: Character, v: number, brace: number) {
     Q[t + 1] = aim(t + 1, t + 2, k, e);
     Q[t + 2] = a[1];
   }
-  // arms: pendulum swing against the legs, the forearm lags behind. Then a goal: the right hand holds the hat in a storm
+  // arms: pendulum swing against the legs, the forearm lags behind. Then a goal: the right hand holds the hat in a gale
   for (const [u, s] of [
     [10, 1],
     [13, -1],
@@ -312,31 +344,49 @@ export function pose(c: Character, v: number, brace: number) {
     Q[u] = qu;
     Q[u + 1] = qf;
     Q[u + 2] = qmul(qf, rx(-0.06 * lag * amp));
-    const down = norm(off(u + 2, u + 1)),
-      reach = (target: Vec3, hand: Quat, pole: Vec3, k: number) => {
-        if (k < 0.001) return;
-        const [j, e] = ik(P[u], mix3(P[u + 2], target, k), len(off(u + 1, u)), len(off(u + 2, u + 1)), mix3(sub(P[u + 1], P[u]), pole, k));
-        P[u + 1] = j;
-        P[u + 2] = e;
-        Q[u] = aim(u, u + 1, P[u], j);
-        Q[u + 1] = aim(u + 1, u + 2, j, e);
-        Q[u + 2] = slerp(Q[u + 2], hand, k);
-      };
-    if (s < 0)
-      reach(
-        // the wrist below and just outside the brim, the fingers up over its edge rather than through it
-        add(P[3], qrot(qN, sub([-0.18, 1.51, 0.31], REST[3]))),
-        qmul(qN, fromTo(down, norm([0.12, 0.86, -0.22]))),
-        qrot(qC, [-0.75, -0.75, 0.35]),
-        c.hatHold * (1 - 0.75 * run) * (1 - glide) * (1 - curl),
-      );
+    // running or walking, the hand stays where it is on the hat while the rest of the body bobs
+    const k = s < 0 ? c.hatHold * (1 - glide) * (1 - curl) : 0;
+    if (s < 0) curlFingers(P, Q, k);
+    if (k < 0.001) continue;
+    const hold = onBrim(P[3], qN, facing),
+      [j, e] = ik(
+        P[u],
+        mix3(P[u + 2], hold.wrist, k),
+        len(off(u + 1, u)),
+        len(off(u + 2, u + 1)),
+        mix3(sub(P[u + 1], P[u]), qrot(qC, [-0.85, -0.6, -0.1]), k),
+      ),
+      up = norm(sub(j, P[u])),
+      fore = norm(sub(e, j)),
+      bend = norm(cross(up, fore)),
+      // an arm swung overhead leaves open how far it is turned about its own length: the upper arm turns so that the elbow bends the way
+      // elbows do, and the forearm follows the hand, so that the wrist is only bent and never wrung
+      turned = (a: number, b: number, to: Vec3, q: Quat) => qmul(fromTo(qrot(q, norm(off(b, a))), to), q),
+      hinged = (a: number, b: number, to: Vec3) => {
+        const q = fromTo(norm(off(b, a)), to),
+          x = qrot(q, [-1, 0, 0]);
+        return qmul(fromTo(norm(mad(x, to, -dot(x, to))), norm(mad(bend, to, -dot(bend, to)))), q);
+      },
+      wrist = qmul(conj(Q[u + 1]), Q[u + 2]);
+    Q[u] = slerp(turned(u, u + 1, up, Q[u]), hinged(u, u + 1, up), k);
+    Q[u + 1] = slerp(
+      turned(u + 1, u + 2, fore, Q[u + 1]),
+      slerp(hinged(u + 1, u + 2, fore), turned(u + 1, u + 2, fore, hold.hand), 0.75),
+      k,
+    );
+    Q[u + 2] = qmul(Q[u + 1], slerp(wrist, qmul(conj(Q[u + 1]), hold.hand), k));
+    P[u + 1] = j;
+    P[u + 2] = e;
+    curlFingers(P, Q, k);
   }
   // gliding tips the whole body forward about the chest, and banks it into turns; a roll turns it over about the middle of the ball.
   // Rolling, the lowest joint is kept a hand's width above the ground, so the back and shoulders roll along it, and the hat's crown just above it
   const qT = qmul(rz(clamp(-turn * 0.3, -0.5, 0.5) * tilt), rx(tilt * GLIDE_TILT + spin)),
     pivot: Vec3 = c.rollT >= 0 ? [0, 0.52, 0.08] : [0, 1.05, 0];
-  const at = P.slice(0, 16).map(p => add(pivot, qrot(qT, sub(p, pivot)))),
+  const at = P.map(p => add(pivot, qrot(qT, sub(p, pivot)))),
     hat = add(pivot, qrot(qT, sub(add(P[3], qrot(Q[3], [0, 0.3, 0.04])), pivot))),
-    rest = Math.max(0.11 - Math.min(...at.map(p => p[1])), 0.03 - hat[1]) * sstep(0, 0.18, r) * (1 - sstep(0.82, 1, r));
-  for (let b = 0; b < 16; b++) writeRigid(c.skin, b * 16, qmul(qH, qmul(qT, Q[b])), add(pos, qrot(qH, add(at[b], [0, rest, 0]))), REST[b]);
+    rest =
+      Math.max(0.11 - Math.min(...at.slice(0, B.fingersR).map(p => p[1])), 0.03 - hat[1]) * sstep(0, 0.18, r) * (1 - sstep(0.82, 1, r));
+  for (let b = 0; b < P.length; b++)
+    writeRigid(c.skin, b * 16, qmul(qH, qmul(qT, Q[b])), add(pos, qrot(qH, add(at[b], [0, rest, 0]))), REST[b]);
 }

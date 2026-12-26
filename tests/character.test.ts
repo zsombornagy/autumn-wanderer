@@ -4,8 +4,8 @@ import { Character } from '../src/game/character.js';
 import { Environment } from '../src/game/environment.js';
 import { Collision } from '../src/world/collision.js';
 import { solidOf } from '../src/world/parts.js';
-import { transform } from '../src/math.js';
-import { B, REST } from '../src/game/body.js';
+import { dot, matInverse, norm, qrot, sub, transform, type Vec3 } from '../src/math.js';
+import { B, GRIP, HAT, REST } from '../src/game/body.js';
 
 const world = () => new Collision(() => 2);
 const run = (c: Character, seconds: number, move: [number, number], env = new Environment()) => {
@@ -75,4 +75,59 @@ test('walking off a high edge falls, rather than sinking to the ground at once',
   assert.ok(c.pos[1] > 3.5, `dropped ${(5 - c.pos[1]).toFixed(2)} m in a fifth of a second`);
   for (let k = 0; k < 120; k++) c.update(1 / 60, [0, 0], new Environment(), null);
   assert.ok(!c.flying && Math.abs(c.pos[1]) < 1e-6, `landed at ${c.pos[1]}`);
+});
+test('in a gale the right hand goes up to the hat without wringing the wrist, and holds the brim between the fingers and the thumb', () => {
+  for (const speed of [0, 2.1, 5.6]) {
+    const c = new Character(world()),
+      env = new Environment(),
+      at = (b: number, p: ArrayLike<number>) => transform(c.skin, b * 16, p),
+      hand = () => sub(at(B.handR, REST[B.handR]), c.pos);
+    env.dayLength = 0;
+    env.autoWeather = false;
+    env.setWeather(1);
+    c.teleport(0, 0, 0);
+    let bent = 0,
+      jump = 0,
+      was: Vec3 | null = null;
+    for (let k = 0; k < 420; k++) {
+      env.update(1 / 60, { pos: [0, 2, 0], fwd: [0, 0, 1] } as never, () => 0);
+      c.update(1 / 60, [0, speed], env, null);
+      const w = at(B.handR, REST[B.handR]),
+        fore = norm(sub(w, at(B.foreR, REST[B.foreR]))),
+        palm = norm(sub(at(B.handR, REST[B.fingersR]), w)),
+        now = hand();
+      bent = Math.max(bent, (Math.acos(dot(fore, palm)) * 180) / Math.PI);
+      if (was) jump = Math.max(jump, Math.hypot(...sub(now, was)));
+      was = now;
+    }
+    assert.ok(bent < 60, `the wrist bends ${bent.toFixed(0)} degrees at ${speed} m/s`);
+    assert.ok(jump < 0.09, `the hand jumps ${jump.toFixed(2)} m in a frame at ${speed} m/s`);
+    // seen from the hat: how high above the edge of the brim, along the straw's slope
+    const head = matInverse(c.skin.slice(B.head * 16, B.head * 16 + 16)),
+      [x, y, z, w] = HAT.tip,
+      over = (p: Vec3) => {
+        const q = qrot([-x, -y, -z, w], sub(transform(head, 0, p), HAT.at)),
+          inside = HAT.r - Math.hypot(q[0], q[2]);
+        return { inside, height: q[1] - inside * Math.tan(HAT.slope) };
+      };
+    for (const f of GRIP.fingers) {
+      const { inside, height } = over(at(B.tipsR, f[3]));
+      assert.ok(inside > 0.01 && height > -0.004 && height < 0.03, `a finger tip ${height.toFixed(3)} m over the straw`);
+    }
+    const thumb = over(at(B.thumbR, GRIP.thumb[2]));
+    assert.ok(thumb.inside > 0 && thumb.height < -0.012 && thumb.height > -0.06, `the thumb ${thumb.height.toFixed(3)} m over the straw`);
+  }
+});
+test('who has no hat does not reach for it', () => {
+  const c = new Character(world()),
+    env = new Environment();
+  c.hatted = false;
+  env.autoWeather = false;
+  env.setWeather(1);
+  c.teleport(0, 0, 0);
+  for (let k = 0; k < 420; k++) {
+    env.update(1 / 60, { pos: [0, 2, 0], fwd: [0, 0, 1] } as never, () => 0);
+    c.update(1 / 60, [0, 0], env, null);
+  }
+  assert.ok(transform(c.skin, B.handR * 16, REST[B.handR])[1] < 2 + 1.1);
 });

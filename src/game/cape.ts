@@ -40,6 +40,23 @@ const HELD = 18,
   EDGE = 2 * (RH - 1) + RW,
   EXTRA = EDGE * CORD + 2 * (OVER + FRONT) * STRAND + 2 * END * STRAND;
 
+/** Points this many columns and rows apart keep at least ROUND of the distance they were sewn at, and YOKE of it over the shoulders. The cloth is heavy and folds round: were it
+ *  to fold flat, one layer could slip between the points of the other in a fast move, and lie through it from then on */
+const SPANS = [
+    [3, 0],
+    [5, 0],
+    [8, 0],
+    [13, 0],
+    [0, 4],
+    [0, 8],
+    [4, 4],
+    [4, -4],
+    [8, 8],
+    [8, -8],
+  ],
+  ROUND = 0.8,
+  YOKE = 0.9;
+
 /** The folds in the cloth as it was sewn, m out from the smooth shape: they start under the rope at the shoulders, no two alike in width or depth, and lean */
 function pleat(u: number, v: number) {
   const turn = 2 * Math.PI,
@@ -61,6 +78,9 @@ export class Cape {
   readonly rest = new Float32Array(N * 3);
   readonly conI: Uint16Array;
   readonly conF: Float32Array;
+  /** the pairs of SPANS, and the least distance of each, squared */
+  private readonly spanI: Uint16Array;
+  private readonly spanF: Float32Array;
   /** positions now, one step ago, and at the start of this frame */
   readonly p: Float32Array;
   readonly q: Float32Array;
@@ -127,6 +147,19 @@ export class Cape {
       }
     this.conI = new Uint16Array(cons.flatMap(c => [c[0], c[1]]));
     this.conF = new Float32Array(cons.flatMap(c => [c[2], c[3]]));
+    const spans: number[] = [],
+      least: number[] = [];
+    for (const [di, dj] of SPANS)
+      for (let j = Math.max(0, -dj); j < H && j + dj < H; j++)
+        for (let i = 0; i + di < W; i++) {
+          const a = (j * W + i) * 3,
+            b = ((j + dj) * W + i + di) * 3,
+            d = Math.hypot(rest[a] - rest[b], rest[a + 1] - rest[b + 1], rest[a + 2] - rest[b + 2]) * (j < 5 ? YOKE : ROUND);
+          spans.push(a, b);
+          least.push(d * d);
+        }
+    this.spanI = new Uint16Array(spans);
+    this.spanF = new Float32Array(least);
     this.light.fill(0, 0, W);
     HEAVY.forEach((k, r) => this.light.fill(k, (H - 1 - r) * W, (H - r) * W));
     this.p = rest.slice();
@@ -306,6 +339,7 @@ export class Cape {
         } // keeps the collar on the shoulders
       for (let it = 0; it < 5; it++) {
         this.#constrain(p, conI, conF);
+        this.#round(p);
         if (it & 1 && s === sub - 1) this.#apart(p); // twice a frame: layers do not pass through each other in one
         this.#collide(p, q, C, ground + 0.03);
         if (hold) this.#hold(p, q, hold.left, hold.right, hold.k);
@@ -381,6 +415,29 @@ export class Cape {
         w1 = light[b / 3];
       if (l < 1e-6 || w0 + w1 === 0) continue;
       const e = (((l - F[c]) / l) * F[c + 1]) / (w0 + w1);
+      p[a] += dx * e * w0;
+      p[a + 1] += dy * e * w0;
+      p[a + 2] += dz * e * w0;
+      p[b] -= dx * e * w1;
+      p[b + 1] -= dy * e * w1;
+      p[b + 2] -= dz * e * w1;
+    }
+  }
+  /** Holds the pairs of SPANS at their least distance: pushed apart when closer, free otherwise */
+  #round(p: Float32Array) {
+    const { spanI: I, spanF: F, light } = this;
+    for (let c = 0; c < F.length; c++) {
+      const a = I[c * 2],
+        b = I[c * 2 + 1],
+        dx = p[b] - p[a],
+        dy = p[b + 1] - p[a + 1],
+        dz = p[b + 2] - p[a + 2],
+        d2 = dx * dx + dy * dy + dz * dz;
+      if (d2 >= F[c] || d2 < 1e-10) continue;
+      const w0 = light[a / 3],
+        w1 = light[b / 3];
+      if (w0 + w1 === 0) continue;
+      const e = ((1 - Math.sqrt(F[c] / d2)) * 0.3) / (w0 + w1);
       p[a] += dx * e * w0;
       p[a + 1] += dy * e * w0;
       p[a + 2] += dz * e * w0;

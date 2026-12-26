@@ -1,6 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Cape } from '../src/game/cape.js';
+import { Character } from '../src/game/character.js';
+import { Environment } from '../src/game/environment.js';
+import { Collision } from '../src/world/collision.js';
+import { pierced } from '../tools/pierce.js';
 
 /** A chest standing still at the origin, this frame and the last */
 const skin = () => {
@@ -57,4 +61,24 @@ test('every vertex of the cloth, the cord and the rope is drawn, near the cape, 
     const q = c.previous.subarray(k * 4, k * 4 + 3);
     assert.ok(Math.hypot(v[0] - q[0], v[1] - q[1], v[2] - q[2]) < 0.2, `vertex ${k} jumped`);
   }
+});
+test('the cape does not pass through itself when the wanderer runs and turns back', () => {
+  const env = new Environment(),
+    c = new Character(new Collision(() => 0), 240);
+  env.dayLength = 0;
+  env.autoWeather = false;
+  c.teleport(0, 0, 0);
+  let sum = 0,
+    run = 0,
+    longest = 0;
+  for (let k = 0; k < 300; k++) {
+    env.update(1 / 60, { pos: [0, 2, 0], fwd: [0, 0, 1] } as never, () => 0);
+    c.update(1 / 60, [0, Math.floor(k / 90) % 2 ? -5.6 : 5.6], env, null);
+    if (k < 60) continue;
+    const n = pierced(c.cape!.p).length;
+    sum += n;
+    longest = Math.max(longest, (run = n ? run + 1 : 0));
+  }
+  assert.ok(sum / 240 < 2, `${(sum / 240).toFixed(1)} threads pass through the cloth in a frame`);
+  assert.ok(longest < 30, `for ${longest} frames on end`);
 });

@@ -83,7 +83,7 @@ function shots(sites: Site[]): Record<string, Shot> {
     // the wanderer
     'hero-front': { file: 'docs/img/hero-front.jpg', q: 'time=11&orbit=10,3.2,0.1', size: tall },
     'hero-back': { file: 'docs/img/hero-back.jpg', q: 'time=11&orbit=150,3,0.1', size: tall },
-    'hero-storm': { file: 'docs/img/hero-storm.jpg', q: 'time=15&weather=rain&orbit=20,2.8,0.1', size: tall },
+    'hero-storm': { file: 'docs/img/hero-storm.jpg', q: 'time=15&weather=thunder&orbit=-20,2.8,0.1&frames=360', size: tall },
     'hero-normals': { file: 'docs/img/hero-normals.jpg', q: 'time=11&orbit=20,3.2,0.1&view=normals', size: tall },
     // README, places
     village: place('village', `time=16.5&${V}&look=-60,35,60,-65,4,103,50`),
