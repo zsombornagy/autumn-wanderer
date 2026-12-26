@@ -54,6 +54,7 @@ vec3 shaveKnot(vec3 p, float style, inout vec3 n) {
 #define MATF_LATTICE 0x2000u
 #define MATF_PAINTED 0x8000u
 #define MATF_TRODDEN 0x10000u
+#define MATF_DAYLIT 0x20000u   // paper of a window seen from inside: daylight comes through it
 
 // everything that changes once per frame (src/render/frame.ts)
 layout(std140) uniform FrameBlock {

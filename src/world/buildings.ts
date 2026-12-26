@@ -21,7 +21,7 @@ import {
   type Vec2,
   type Vec3,
 } from '../math.js';
-import { EMISSIVE, FLUTTER, LATTICE, MAT, METAL, MOSSY, Mesh, PAINTED, TRIPLANAR, TRODDEN, rgba } from './mesh.js';
+import { DAYLIT, EMISSIVE, FLUTTER, LATTICE, MAT, METAL, MOSSY, Mesh, PAINTED, TRIPLANAR, TRODDEN, rgba } from './mesh.js';
 import { allSides, box, parts, stone, turnedSides, type Box, type Parts } from './parts.js';
 
 const vermilion: Vec3 = [0.5, 0.1, 0.045],
@@ -389,6 +389,18 @@ export function makePagoda(): Parts {
           m.f[k * 8 + 6] = dot(sub(p, o), ax) / pitch;
           m.f[k * 8 + 7] = 0.045 / pitch;
         }
+        // the same window from inside, on the inner face of the wall: paper behind a lattice
+        const inner = innerOf(f),
+          w = hw / 4.4,
+          t = dh * 0.8,
+          frame = { color: mul(darkWood, 1.4), mat: WOOD, bevel: 0.008 };
+        box([c[0], c[1], inner - 0.01], [w, t, 0.012], { color: [0.9, 0.84, 0.7], mat: MAT.CLOTH | DAYLIT, bevel: 0.003 });
+        for (const e of [-1, 1]) {
+          box([c[0] + e * w, c[1], inner - 0.025], [0.05, t + 0.05, 0.035], frame);
+          box([c[0], c[1] + e * t, inner - 0.025], [w, 0.05, 0.033], frame);
+          box([c[0], c[1] + e * t * 0.36, inner - 0.022], [w, 0.016, 0.022], frame);
+        }
+        for (let b = -4; b <= 4; b++) box([c[0] + b * pitch, c[1], inner - 0.022], [0.02, t, 0.026], frame);
         for (let b = 0; b < 11; b++)
           box([c[0] + (b - 5) * pitch, dh + 0.25, hw + 0.05], [0.045, dh * 0.82, 0.045], {
             color: [0.07, 0.1, 0.065],
@@ -695,7 +707,7 @@ function pagodaHall(m: Mesh) {
     ],
     rooms: [box([0, (FLOOR + floorOf(1) - 0.02) / 2, 0], [IN, (floorOf(1) - 0.02 - FLOOR) / 2, IN])],
     lights: [
-      ...[-2.6, 2.6].flatMap(x => [x, CEIL - 1.0, 2.4, 6.5, 1.0 * 4, 0.7 * 4, 0.38 * 4]),
+      ...[-2.6, 2.6].flatMap(x => [x, CEIL - 1.0, 2.4, 8.9, 1.0 * 5.5, 0.7 * 5.5, 0.38 * 5.5]),
       ...[-1.55, 1.55].flatMap(x => [x, FLOOR + 1.35, 1.9, 5, 1.0 * 2.5, 0.6 * 2.5, 0.25 * 2.5]),
     ],
   };

@@ -29,7 +29,9 @@ export const TRIPLANAR = 0x100,
   PAINTED = 0x8000,
   /** with MOSSY: stone walked on along the middle (x = 0), so moss keeps to the ends and the cracks. Not for skinned meshes, whose bits from
    *  16 up name the part of the body */
-  TRODDEN = 0x10000;
+  TRODDEN = 0x10000,
+  /** the paper of a window seen from inside: daylight comes through it (static meshes only) */
+  DAYLIT = 0x20000;
 
 /** 40-byte vertices (48 when skinned), as the shaders read them */
 export interface MeshData {

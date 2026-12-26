@@ -33,12 +33,14 @@ void main() {
     vec2 uv = (vec2(id) + 0.5) / vec2(uint(U_outSize.x), uint(U_outSize.y)); float d = textureLod(U_D, uv, 0.0).x; if (d <= 0.0) { o = vec4(1, 0, 0, 0); return; }
     vec3 P = worldFromDepth(uv, d); vec3 N = octDec(textureLod(U_Nt, uv, 0.0).xy); float z = linDepth(d); vec3 V = normalize(u.camPos.xyz - P); P += N * z * 0.0015;
     float rad = 1.15 + z * 0.03; vec2 rs = rad / z / vec2(length(u.camRight.xyz), length(u.camUp.xyz)) * 0.5; rs = min(rs, 0.16); float rnd = ign(vec2(id), u.params.x), rnd2 = fract(rnd * 7.13 + 0.37); float occ = 0.0;
+    // The horizon in each direction rises towards what a sample finds and sinks again when the ones beyond it find less: what is solid shades fully,
+    // while a small thing hanging in front of a wall, which a few samples hit or miss by chance, no longer makes the wall behind it boil
     const int DIRS = 3, STEPS = 4;
     for (int i = 0; i < DIRS; i++) { float a = (float(i) + rnd) * PI / float(DIRS); vec2 dir = vec2(cos(a), sin(a)) * rs;
         for (int s = -1; s <= 1; s += 2) { float best = 0.0;
-            for (int k = 0; k < STEPS; k++) { float t = (float(k) + rnd2 * .9 + .1) / float(STEPS); t *= t; vec2 q = uv + dir * t * float(s); if (any(lessThan(q, vec2(0))) || any(greaterThan(q, vec2(1)))) break; float dd = textureLod(U_D, q, 0.0).x; if (dd <= 0.0) continue; vec3 v = worldFromDepth(q, dd) - P; float l = length(v); float h = dot(v / max(l, 1e-4), N); best = max(best, h * saturate(1.0 - sq(l / rad))); }
+            for (int k = 0; k < STEPS; k++) { float t = (float(k) + rnd2 * .9 + .1) / float(STEPS); t *= t; vec2 q = uv + dir * t * float(s); if (any(lessThan(q, vec2(0))) || any(greaterThan(q, vec2(1)))) break; float dd = textureLod(U_D, q, 0.0).x; if (dd <= 0.0) continue; vec3 v = worldFromDepth(q, dd) - P; float l = length(v); float h = dot(v / max(l, 1e-4), N); h *= saturate(1.0 - l / rad); best = mix(best, max(h, 0.0), h > best ? .55 : .4); }
             occ += best; } }
-    occ /= float(DIRS * 2); o = vec4(saturate(1.0 - occ * 1.55), z, 0, 0);
+    occ /= float(DIRS * 2); o = vec4(saturate(1.0 - occ * 2.9), z, 0, 0);
 }
 #pragma end
 
