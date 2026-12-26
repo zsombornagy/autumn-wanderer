@@ -139,7 +139,7 @@ export function makeHouse(seed: number, old: boolean): Parts {
     const gx = s * (W + 0.03);
     m.box([gx, TOP + 1.05, 0], [0.05, 0.07, 1.35], undefined, { color: darkWood, mat: WOOD });
     for (const z of [-0.95, 0.95]) m.box([gx, TOP + 0.55, z], [0.045, 0.5, 0.055], undefined, { color: darkWood, mat: WOOD });
-    m.box([gx, TOP + 1.45, 0], [0.03, 0.32, 0.36], undefined, { color: [0.03, 0.025, 0.02], mat: WOOD });
+    m.box([gx + s * 0.012, TOP + 1.45, 0], [0.03, 0.32, 0.36], undefined, { color: [0.03, 0.025, 0.02], mat: WOOD });
     for (let k = -3; k <= 3; k++)
       m.box([gx + s * 0.03, TOP + 1.45, k * 0.11], [0.02, 0.33, 0.018], undefined, { color: mul(wood, 0.7), mat: WOOD, bevel: 0.004 });
     for (const y of [1.12, 1.78]) m.box([gx + s * 0.02, TOP + y, 0], [0.04, 0.025, 0.42], undefined, { color: darkWood, mat: WOOD });
