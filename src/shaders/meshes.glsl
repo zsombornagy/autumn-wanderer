@@ -176,6 +176,9 @@ uniform sampler2D U_noise;  // sLinRep
 GBuf cloth_fs(MeshOut in_) {
     if ((in_.mat >> 16) != 0u) { in_.mat &= 0xffffu; GBuf t = shadeMesh(in_, U_C, U_Nn, U_noise); t.mat.g = 0.12; return t; }   // the cord and the rope: plain
     vec3 V = u.camPos.xyz - in_.wp; float U = in_.uv.x / 4.2, W = in_.uv.y / 4.0, aa = max(fwidth(in_.uv.y) + fwidth(in_.uv.x), 1e-4);
+    // the hem is worn through: frayed all along, with a few tears going up into it, except where the corded front edges hold it
+    float hemU = U * 4.2, tear = .006 + .010 * (.5 + .5 * vn3(vec3(hemU * 9.0, 1.7, 3.0))) + .004 * vn3(vec3(hemU * 70.0, W * 9.0, 5.0)), cell = floor(hemU * 2.6), rip = hash12(vec2(cell, 7.0)), at = abs(hemU * 2.6 - cell - .25 - .5 * hash12(vec2(cell, 3.0)) - .05 * vn3(vec3(W * 60.0, cell, 1.0)));
+    tear = max(tear, (.02 + .055 * rip) * smoothstep(.16 * rip + .03, .0, at) * step(.35, rip)); if (W > 1.0 - tear * smoothstep(.0, .02, min(U, 1.0 - U))) discard;
     // fine folds that the simulation grid cannot hold: they start at the collar and open towards the hem
     float fold = sin(U * 74.0 + 2.2 * vn3(vec3(U * 9.0, W * 1.6, 1))) * .6 + sin(U * 41.0 + 1.3 + 3.0 * vn3(vec3(U * 5.0, W * 2.2, 4))) * .4; float amp = .0085 * (.65 + .7 * texture(U_noise, vec2(U * .8, .3)).x) * smoothstep(.09, .20, W) * (1.0 - .45 * smoothstep(.3, 1.0, W));
     // gathered under the rope: many small tucks that die out down the back

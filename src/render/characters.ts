@@ -1,4 +1,4 @@
-// The characters on the GPU: the wanderer (skinned body, a cheaper body for shadows, and the cape, whose vertices change every frame) and
+// The characters on the GPU: the wanderer (skinned body, a cheaper body for shadows, and the cloak, whose vertices change every frame) and
 // the people of the valley (the same body with or without the hat, simpler further away, each with its own bones and clothes)
 import { simplify } from '../world/simplify.js';
 import { Block, MESH, SKIN, type GPU, type Textures, type Uniforms } from './gl.js';
@@ -161,9 +161,12 @@ export class Characters {
     g.drawElements(g.TRIANGLES, p.count, g.UNSIGNED_INT, 0);
   }
   #cape() {
-    const g = this.gpu.g;
+    const g = this.gpu.g,
+      { open, spread, indices } = this.wanderer.cape!,
+      from = open > 0 ? 0 : spread, // rolled up, only the roll
+      to = open < 1 ? indices.length : spread;
     g.bindVertexArray(this.hero.capeVAO);
-    g.drawElements(g.TRIANGLES, this.wanderer.cape!.indices.length, g.UNSIGNED_INT, 0);
+    g.drawElements(g.TRIANGLES, to - from, g.UNSIGNED_INT, from * 4);
   }
   #person(k: number, far: boolean) {
     const w = this.people.walkers[k];

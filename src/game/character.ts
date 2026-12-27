@@ -1,6 +1,6 @@
 // A character of the valley, the wanderer or one of its people: where it is and how it moves (walking, running, jumping, gliding on the
 // cape, rolling), driven by a wanted velocity. Its pose each frame comes from pose.ts, its cape from cape.ts
-import { add, clamp, damp, lerp, len, mad, mul, sstep, transform, vnoise, wrapAngle } from '../math.js';
+import { add, clamp, damp, lerp, len, mad, mul, norm, sstep, sub, transform, vnoise, wrapAngle } from '../math.js';
 import { Cape, type Capsule } from './cape.js';
 import { REST } from './body.js';
 import { pose } from './pose.js';
@@ -235,9 +235,17 @@ export class Character {
     }
     const cape = this.cape;
     if (!cape) return;
+    cape.open = sstep(0.03, 0.7, this.glide);
+    // rolled up on the back. In the air it already falls into shape, unseen, before the arms spread it
+    if (cape.open <= 0 && !this.flying) {
+      cape.ready = false;
+      return;
+    }
     const P = (b: number, q: Vec3) => transform(this.skin, b * 16, q),
       cap = (a: Vec3, b: Vec3, r: number): Capsule => [...a, ...b, r],
-      limb = (a: number, b: number, r: number) => cap(P(a, REST[a]), P(a, REST[b]), r);
+      limb = (a: number, b: number, r: number) => cap(P(a, REST[a]), P(a, REST[b]), r),
+      // from the wrist on, as far again as a hand is long
+      hand = (a: number, from: number, r: number) => cap(P(a, REST[a]), P(a, mad(REST[a], norm(sub(REST[a], REST[from])), 0.12)), r);
     const caps = [
       cap(P(0, [0, 0.95, 0]), P(1, [0, 1.15, 0]), 0.178),
       cap(P(1, [0, 1.15, 0]), P(2, [0, 1.36, -0.01]), 0.17),
@@ -247,9 +255,11 @@ export class Character {
       limb(7, 8, 0.168),
       limb(8, 9, 0.168),
       limb(10, 11, 0.102),
-      limb(11, 12, 0.102),
+      limb(11, 12, 0.115),
       limb(13, 14, 0.102),
-      limb(14, 15, 0.102),
+      limb(14, 15, 0.115),
+      hand(12, 11, 0.105),
+      hand(15, 14, 0.105),
     ];
     if (dt > 0)
       cape.step(
@@ -260,10 +270,9 @@ export class Character {
         wind,
         this.time,
         w.ground(this.pos[0], this.pos[2], this.pos[1]),
-        this.flying ? lerp(GRAVITY, 9.81, this.glide) : 9.81,
+        9.81,
         this.#capePins(),
-        this.rollT < 0 ? 0 : 0.85 * sstep(0, 0.12, this.rollT / ROLL) * (1 - sstep(0.8, 1, this.rollT / ROLL)),
-      ); // in a jump the cloth falls with the body
+      );
   }
 
   /** While gliding the cape's front edges are held in the hands, a wing between the arms */

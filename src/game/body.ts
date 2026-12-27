@@ -283,7 +283,7 @@ class Skinned {
 }
 
 /** Builds the whole body: about 110 000 vertices */
-/** What the wanderer carries on the sash, under the open front of the cape: a small cloth bag on the left, a coil of rope on the right */
+/** What the wanderer carries on the sash: a small cloth bag on the left, a coil of rope on the right */
 function carried(m: Skinned) {
   const cloth = MAT.CLOTH,
     bag = new Mesh(),
@@ -397,7 +397,7 @@ export function buildBody(): MeshData {
     );
     return smin(a, k, 0.012);
   });
-  // 8 scarf: a loose double wrap that hides the collar of the cape
+  // 8 scarf: a loose double wrap, over which the rolled cloak goes
   m.net([-0.17, 1.42, -0.17], [0.17, 1.6, 0.19], 0.0075, [B.chest, B.head], CL, 8, p => {
     const ring = (y: number, tilt: number, R: number, r: number, z: number) => {
       const qx = p[0],
@@ -425,7 +425,9 @@ export function buildBody(): MeshData {
     const b2 = mad(b, drop, 0.05),
       e2 = mad(end, drop, 0.07),
       h0 = mad(b, dir, 0.06),
-      h1 = add(mad(end, dir, 0.1), mul(drop, 0.035));
+      h1 = add(mad(end, dir, 0.1), mul(drop, 0.035)),
+      // the sleeve goes on from the slope of the jacket's shoulder, rather than standing up from it
+      top = add(a, [-s * 0.016, -0.014, -0.004]);
     // 2 wide sleeves
     m.net(
       lo,
@@ -435,7 +437,7 @@ export function buildBody(): MeshData {
       CL,
       2,
       p => {
-        let d = cone(p, a, b, 0.074, 0.07);
+        let d = cone(p, top, b, 0.063, 0.071);
         d = smin(d, cone(p, b, end, 0.068, 0.078), 0.05);
         d = smin(d, cone(p, b2, e2, 0.036, 0.062), 0.06);
         d = Math.max(d, (p[0] - end[0]) * dir[0] + (p[1] - end[1]) * dir[1] + (p[2] - end[2]) * dir[2] - 0.002);

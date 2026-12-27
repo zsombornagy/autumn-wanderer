@@ -146,7 +146,7 @@ export class Game {
         hero.pos[2] = p[2] + (dz / d) * 0.6;
       }
     }
-    hero.cape?.write();
+    hero.cape?.write(hero.skin);
   }
 }
 
