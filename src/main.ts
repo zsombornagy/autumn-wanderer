@@ -189,7 +189,6 @@ function listen(game: Game) {
     tune.toggle(false);
     panel.toggle();
   };
-  $('soundCheck').onclick = soundCheck;
   addEventListener('pointerdown', e => useTouch(e.pointerType === 'touch'), true);
   letGo = touchControls(canvas, $('stick'), {
     active: () => !menu && !game.touring,
