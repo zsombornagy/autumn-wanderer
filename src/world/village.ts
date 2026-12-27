@@ -1077,8 +1077,8 @@ export function makeGarden(seed: number): Parts {
 /** Every building plan, in the order sites refer to them: its name and kind, footprint radius and the radius cleared of grass, known before it is built
  *  (sites are chosen before the meshes are made), and how to build it */
 const PLANS: { name: string; kind: Kind; radius: number; clear: number; build: () => Parts }[] = [
-  { name: 'House with washing and persimmons', kind: 'house', radius: 5.6, clear: 6.2, build: () => makeHouse(HOMES[0]) },
-  { name: 'House with the rice harvest', kind: 'house', radius: 5.6, clear: 6.2, build: () => makeHouse(HOMES[1]) },
+  { name: 'House with washing and persimmons', kind: 'house', radius: 5.6, clear: 8.4, build: () => makeHouse(HOMES[0]) },
+  { name: 'House with the rice harvest', kind: 'house', radius: 5.6, clear: 8.4, build: () => makeHouse(HOMES[1]) },
   { name: 'The village hall', kind: 'hall', radius: 6.6, clear: 6.8, build: makeHall },
   { name: 'Wayside shrine', kind: 'hokora', radius: 0.9, clear: 1.1, build: makeHokora },
   { name: 'Jizo statues', kind: 'jizo', radius: 1.6, clear: 1.8, build: () => makeJizo(5) },

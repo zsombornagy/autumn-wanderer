@@ -108,7 +108,7 @@ export class Assets {
     }));
     this.rocks = world.rocks.map(({ hi, lo, at }, k) => ({ hi: this.#mesh(`rockHi${k}`, hi), lo: this.#mesh(`rockLo${k}`, lo), at }));
     this.props = world.props.map(({ shape, at }, k) => ({ mesh: this.#mesh(`prop${k}`, shape, true), at }));
-    G.upload((t.treeMap = G.tex('RG8', 1024, 1024)), 'RG', 'UNSIGNED_BYTE', world.treeMap);
+    G.upload((t.treeMap = G.tex('RGBA8', 1024, 1024)), 'RGBA', 'UNSIGNED_BYTE', world.treeMap);
     await tick('Painting stone, bark and leaves', 0.25);
 
     const noise2D = (t.noise2D = G.tex('RGBA16F', 512, 512, { mips: 10 }));

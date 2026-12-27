@@ -165,6 +165,8 @@ One full-screen pass turns the G-buffer into light. For each pixel it adds:
 
 The view frustum is divided into 160 × 96 × 64 cells, spaced exponentially up to 420 m. The air within some 50 m of the camera is kept thinner, so near things stay crisp while the distance keeps its haze. Each cell stores fog density and the light scattered towards the camera, including shadows, which is where the light shafts come from. Cells are jittered and blended with the previous frame, then accumulated front to back. Beyond the volume an analytic haze takes over (under a closed cloud deck with the light of the clouds over the horizon, `deckLight`, so that far mountains in the rain are never brighter than the sky behind them) with the colour of the sky, thick enough that ridges fade in layers with distance and the far mountains turn blue and pale, which is most of what makes the valley read as large. When the sun is low a thin haze near the ground catches it and glows towards it. At night fog gathers on the ground, and lamps light more of it, so they stand in halos. A faint haze hangs under dense canopy, so sun through the gaps shows as shafts. Around sunrise a thicker mist lies in the valley, a layer some 16 m deep that drifts with the wind; it is gone by the time a walk starts, and a little comes back at dusk.
 
+Mist lies in banks on the lake and the low ground, thickest around sunrise. Beyond the volume the same banks go on as a sum along the view ray over the low ground (`farMist` in `lighting.glsl`), so hills and treetops stand out of them. At night the air near the ground is damp in drifting wisps that only the lamps show.
+
 ### 3.7 Water
 
 ![Water](img/water.jpg)
@@ -181,7 +183,7 @@ Each frame is shifted by a different fraction of a pixel. The upscaler moves the
 2. **Bloom**: seven downsampled levels, added back with a small weight. Looking into the sun adds **veiling glare**, a broad warm glow around it that washes over whatever stands against it; a few samples of the picture where the sun is say how much of it shows, so trees and hills in front of it dim the glow
 3. **Automatic exposure**: adapts over time like an eye, with separate targets for day, twilight and night. The night is kept dark, and its shadows go deeper still in the grade, so a lantern's pool of light stands out, and warm, lit colours are spared the night's loss of colour
 4. **Rain** is composited here, after the temporal filter, so fast drops do not smear
-5. **AgX tone mapping** and a filmic grade: deeper darks and brighter lights around the middle, shadows less coloured than lights, cool shadows always and warm golden lights when the sun is low. Then sharpening, a slight vignette and dither
+5. **AgX tone mapping** and a filmic grade: deeper darks and brighter lights around the middle, colour fullest in the middle and the shadows and least where it is full already, greens turned away from olive, cool shadows always and warm golden lights when the sun is low. How strong each of these is can be turned with K (`src/render/look.ts`). Then sharpening, a slight vignette and dither
 
 ![Final frame](img/pass-final.jpg)
 
@@ -223,7 +225,7 @@ A weather preset is five numbers: overcast, rain, wind, fog and storm. Changing 
 
 ![Puddles with ripples](img/puddles.jpg)
 
-Puddles form where the ground is flat and worn, and expanding rings disturb their reflection.
+Puddles form where the ground is flat and worn, and expanding rings disturb their reflection. Wet ground looks for what it mirrors with a short march over the depth of the screen, so people, trees and lamps stand upside down in it; where it finds nothing, it mirrors the sky. Wet grass stays dull.
 
 **Wind** drives grass, trees, leaves, precipitation, the cape and the wanderer's posture from the same values.
 
@@ -327,7 +329,6 @@ There are no recordings: `src/audio/synth.ts` makes every sound from three noise
 
 - **Beds** are looping noise through a filter, steered continuously: wind (level and brightness with the wind's strength and gusts, a whistle in storms), leaves (a breath of wind now and then, silent between), rain, rain on a roof, the lake. While the wanderer is indoors (`hero.indoors`; not the camera, which swings out through the walls as the view turns) the outdoor beds are muffled and the rain moves onto the roof
 - **Events** are one-shots placed in space by `spot()`: quieter with distance and panned by direction. A footstep plays when a foot comes down (`Character.planted`), its recipe chosen by what is underfoot (`World.footing`: grass, path, wood, stone or water; wading, and wet ground more faintly, is a plunge whose pitch falls and a few bubbles, all kept below about 1200 Hz because bright noise at every step is tiring); a landing plays a thud. Thunder starts when the strike's sound would arrive, at 343 m/s but kept to under a second, so that sound and flash plainly belong together. Close, it tears (a rattle of clicks, fast then slower, as sound arrives from the nearest stretch of the channel) and booms; then, near or far, it rolls for five to ten seconds: an envelope of several overlapping swells, one for each stretch of the channel at its own distance, times an irregular flutter, over lowpassed noise that darkens with distance and time. Strikes come seven to sixteen seconds apart, so one rumble ends before the next flash
-- **Voices** are a sawtooth at a speaking pitch through three band-pass filters set to the formants of a, e, i, o and u, one vowel per syllable, with consonant dips between and a falling pitch (rising at the end of a question). Lowpassed and quiet, they are murmur without words. People speak soon when someone is within a few steps, rarely otherwise, and chant at shrines; come within a few steps of someone and they greet you, four or five quick syllables that rise and fall, at most once in two minutes each; a phrase is two to five syllables, and only one voice speaks at a time in the whole valley, with some quiet after it. No two footsteps are alike either: each is a little louder or softer, brighter or duller. On boards a step is a dry knock, heel and then ball of the foot: a few low notes that differ from step to step and die within a twentieth of a second, so nothing rings. Under a roof, three faint, dull echoes follow within 60 ms
 - **Birds** are whistled notes, quick glides in pitch, in four kinds of call, by day and most at dawn, fainter the further off; **crickets** are tones pulsed at 27–38 Hz, gated into chirps, at night
 
 Every part goes to the master volume through a gain of its own with a meter on it. The **sound check** (B, `panel.ts`) lists them, lights those being heard, and turns each down or off or plays it alone; it changes nothing for good, a reload brings the mix back.
@@ -361,7 +362,7 @@ flowchart LR
 1. The environment advances the clock and the weather, and works out the key light
 2. The player's held actions become a wanted velocity (`input.ts: steer`), the wanderer moves and is posed, and the camera follows. During the tour, `tour.ts` drives both instead
 3. The people walk; nobody walks through anybody
-4. The soundscape steers its beds (wind, rain, water, crickets) towards the weather and the place, and plays what happened: footsteps for feet that came down, thunder for a new strike, a murmur when people meet
+4. The soundscape steers its beds (wind, rain, water, crickets) towards the weather and the place, and plays what happened: footsteps for feet that came down, thunder for a new strike
 5. The renderer reads the positions, bones, cape and environment, culls, and draws the frame
 
 **Building on it:**

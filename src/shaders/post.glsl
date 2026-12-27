@@ -64,8 +64,10 @@ layout(location = 0) out vec4 o;      // x: exposure
 uniform sampler2D U_s;  // sLin
 uniform sampler2D U_e;      // the last one
 void main() {
-    float sum = 0.0, w = 0.0; for (int y = 0; y < 24; y++) for (int x = 0; x < 32; x++) { vec2 uv = (vec2(x, y) + .5) / vec2(32, 24); float l = luma(textureLod(U_s, uv, 0.0).rgb); float k = exp(-2.2 * length_squared(uv - vec2(.5, .58))); sum += log(clamp(l, mix(0.01, 0.002, u.skySun.w), 12.0)) * k; w += k; }
-    float avg = exp(sum / w); float ng = u.skySun.w, tw = smoothstep(0.12, 0.0, u.skySun.y) * (1.0 - ng); float target = clamp(mix(0.30, 0.058, ng) * (1.0 + 0.5 * tw) / avg, 0.06, mix(3.5, 7.0, max(ng, tw))); target = mix(target, mix(0.36, 1.6, ng), 0.25 * (1.0 - tw)); float k = u.post.w < 8.0 ? 1.0 : 1.0 - exp(-u.params.w * 1.4); o = vec4(u.post.w < 1.0 ? target : mix(texelFetch(U_e, ivec2(0), 0).x, target, k), 0, 0, 1);
+    // under a closed storm deck, among trees, noon is as dim as dusk: the eye opens further than on other days
+    float deck = smoothstep(0.75, 1.0, u.weather2.x) * (1.0 - u.skySun.w);
+    float sum = 0.0, w = 0.0; for (int y = 0; y < 24; y++) for (int x = 0; x < 32; x++) { vec2 uv = (vec2(x, y) + .5) / vec2(32, 24); float l = luma(textureLod(U_s, uv, 0.0).rgb); float k = exp(-2.2 * length_squared(uv - vec2(.5, .58))); sum += log(clamp(l, mix(0.01, 0.002, max(u.skySun.w, deck)), 12.0)) * k; w += k; }
+    float avg = exp(sum / w); float ng = u.skySun.w, tw = smoothstep(0.12, 0.0, u.skySun.y) * (1.0 - ng); float target = clamp(mix(mix(0.30, 0.08, deck), 0.058, ng) * (1.0 + 0.5 * tw) / avg, 0.06, mix(mix(3.5, 14.0, deck), 7.0, max(ng, tw))); target = mix(target, mix(0.36, 1.6, ng), 0.25 * (1.0 - tw)); float k = u.post.w < 8.0 ? 1.0 : 1.0 - exp(-u.params.w * 1.4); o = vec4(u.post.w < 1.0 ? target : mix(texelFetch(U_e, ivec2(0), 0).x, target, k), 0, 0, 1);
 }
 #pragma end
 
@@ -112,7 +114,7 @@ vec3 sunGlare(vec2 uv, sampler2D S, float ex) {
     float vis = 0.0; for (int i = 0; i < 5; i++) { vec2 o = i == 0 ? vec2(0) : vec2(i == 1 ? -1 : i == 2 ? 1 : 0, i == 3 ? -1 : i == 4 ? 1 : 0) * 0.008; vis += smoothstep(0.35, 1.1, luma(textureLod(S, clamp(su + o, 0.0, 1.0), 0.0).rgb) * ex); }
     vis *= 0.2 * (1.0 - smoothstep(0.0, 0.3, max(abs(su.x - .5), abs(su.y - .5)) - .5));
     float cs = dot(rayDir(uv), sd), low = smoothstep(0.35, 0.03, sd.y); vec3 tint = u.sunColor.rgb / max(luma(u.sunColor.rgb), 1e-4);
-    return vis * min(tint, vec3(3)) * (0.8 * exp((cs - 1.0) * 900.0) + 0.4 * exp((cs - 1.0) * 70.0) + 0.17 * exp((cs - 1.0) * 9.0)) * mix(0.6, 1.8, low) * (1.0 - 0.8 * u.weather2.x);
+    return vis * min(tint, vec3(3)) * (0.8 * exp((cs - 1.0) * 900.0) + 0.34 * exp((cs - 1.0) * 80.0) + 0.17 / (1.0 + 1.3 * u.look.x) * exp((cs - 1.0) * 10.0)) * mix(0.6, 1.8, low) * (1.0 - 0.8 * u.weather2.x);
 }
 #pragma fragment final_fs
 layout(location = 0) out vec4 color;
@@ -129,12 +131,22 @@ vec4 final_fs(FsOut in_) {
     c = mix(c, textureLod(U_bl, uv, 0.0).rgb, 0.075); c *= texelFetch(U_ex, ivec2(0, 0), 0).x * u.params.z;
     c += sunGlare(uv, U_s, texelFetch(U_ex, ivec2(0, 0), 0).x * u.params.z); c *= 1.0 - 0.42 * smoothstep(0.15, 0.85, length(cc * vec2(1.15, 1)));
     c = agx(c); c = pow(max(c, 0.0), vec3(1.18, 1.17, 1.13)); float yl = luma(c);
-    // a filmic grade: deeper darks and brighter lights around the middle, colour kept for the lights while the shadows go grey
-    float yc = saturate(yl); float ys = mix(yc, yc * yc * (3.0 - 2.0 * yc), 0.38); c *= ys / max(yl, 1e-4); yl = ys; c = max(yl + (c - yl) * mix(0.92, 1.24, smoothstep(0.06, 0.55, yl)), 0.0);
-    if (u.skySun.w > 0.0) { float fire = smoothstep(1.05, 1.9, c.r / max(c.b, 1e-3)) * smoothstep(0.035, 0.16, yl), nk = u.skySun.w * smoothstep(0.85, 0.04, yl) * (1.0 - .85 * fire); c = mix(c, yl * vec3(.70, .9, 1.3), nk * 0.82); c *= mix(1.0, 1.05 * yl / (yl + 0.05), 0.85 * u.skySun.w); }      // and the night's shadows go deep, while what a lamp lights stays      // eyes lose colour in the dark: moonlight goes blue-grey, firelight keeps its warmth
+    // a filmic grade: deep darks and a middle well below the lights, and the colour where games and photographs have it: most in the middle and
+    // the shadows, least in the lights and in what is full already. (More of it everywhere looks like a cartoon, less looks pale)
+    // by day the haze must not lift the darkest parts to grey, and colours stay full (measured against other games: tools/compare.ts). Never at
+    // dusk or night, when there is little enough to see by
+    float day = smoothstep(.02, .14, u.skySun.y) * (1.0 - .7 * smoothstep(.5, .95, u.weather2.x)), up = smoothstep(-.02, .10, u.skySun.y), k0 = .060 * day; c = max(c - k0 * smoothstep(.45, .0, yl), 0.0); yl = luma(c);
+    float full = saturate((max(c.r, max(c.g, c.b)) - min(c.r, min(c.g, c.b))) / max(max(c.r, max(c.g, c.b)), 1e-3));      // how full a colour is already: a lit face needs no more
+    float yc = saturate(yl); float ys = mix(yc, yc * yc * (3.0 - 2.0 * yc), 0.38); ys = mix(pow(ys, 1.0 + .26 * u.look.x * day), ys, smoothstep(.40, .82, ys)); c *= ys / max(yl, 1e-4); yl = ys; c = max(yl + (c - yl) * mix(mix(0.92, 1.24, smoothstep(0.06, 0.55, yl)), mix(1.18, mix(mix(1.45, 2.0, smoothstep(.03, .14, yl)), 1.36, smoothstep(.36, .76, yl)) * mix(1.0, .74, smoothstep(.30, .72, full)), u.look.y), up), 0.0);
+    if (u.skySun.w > 0.0) { float fire = smoothstep(1.05, 1.9, c.r / max(c.b, 1e-3)) * smoothstep(0.035, 0.16, yl), nk = u.skySun.w * smoothstep(0.85, 0.04, yl) * (1.0 - .85 * fire); c = mix(c, yl * vec3(.78, .93, 1.19), nk * 0.80); c *= mix(1.0, 1.05 * yl / (yl + 0.05), 0.85 * u.skySun.w); }      // and the night's shadows go deep, while what a lamp lights stays      // eyes lose colour in the dark: moonlight goes blue-grey, firelight keeps its warmth
+    // leaves and grass by day are green, not olive: what is about as green as red turns that way, straw and skin stay
+    float leaf = smoothstep(.84, 1.02, c.g / max(c.r, 1e-3)) * smoothstep(.05, .28, (c.g - c.b) / max(c.g, 1e-3)) * up * u.look.z; c *= vec3(1.0 - .15 * leaf, 1.0 + .02 * leaf, 1.0 + .05 * leaf);
     // one colour for the time of day: cool shadows always, and at a low sun warm, golden lights
     float gold = smoothstep(0.32, 0.04, u.skySun.y) * (1.0 - u.skySun.w), cool = smoothstep(.4, .9, u.weather2.x); vec3 warm = mix(vec3(1.045, 1.0, .94), vec3(1.11, 1.0, .84), gold);
-    c = mix(c * mix(vec3(.94, 1.0, 1.07), vec3(.9, .97, 1.1), gold), c * mix(warm, vec3(.965, 1.0, 1.045), cool), smoothstep(0.08, 0.6, yl)); c = saturate(agxEotf(c));
+    // the more blue, the bluer the shadows and the less yellow the lights, least of all the golden ones
+    float bl = u.look.w * up * (1.0 - .85 * smoothstep(.12, .45, full) * smoothstep(-.02, .10, c.r - c.b));      // what is red or gold itself keeps its warmth
+    warm = pow(warm, vec3(max(1.0 - mix(.6, .3, gold) * bl, 0.0)));
+    c = mix(c * pow(mix(vec3(.94, 1.0, 1.07), vec3(.9, .97, 1.1), gold), vec3(1.0 + 1.0 * bl)), c * mix(warm, vec3(.965, 1.0, 1.045), cool), smoothstep(0.08, 0.6, yl)); c = saturate(agxEotf(c));
     c += (ign(in_.pos.xy, u.params.x) - .5) * 0.016; return vec4(saturate(c), 1);
 }
 void main() { color = final_fs(receiveFsOut()); }

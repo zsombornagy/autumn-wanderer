@@ -25,7 +25,7 @@ export interface Layout {
   colliders: number[];
   /** for the camera: a sphere x, y, z, radius or a cylinder x, top, z, -radius */
   obstacles: number[];
-  /** 1024 x 1024: shade, leaf colour */
+  /** 1024 x 1024: shade, colour of the fallen leaves (0 crimson to 1 gold), how thick they lie, unused */
   treeMap: Uint8Array;
   pier: Vec3;
 }
@@ -45,13 +45,14 @@ export function place(h: Float32Array, way: Path, models: TreeModel[], pagoda: V
     colliders: number[] = [],
     obstacles: number[] = [];
   const ao = new Float32Array(1024 * 1024),
-    kindMap = new Float32Array(1024 * 1024).fill(0.2);
+    kindMap = new Float32Array(1024 * 1024).fill(0.2),
+    fall = new Float32Array(1024 * 1024);
   const placed = (out: number[], pos: Nums, s: number, q: Nums, tint: Nums) =>
     out.push(pos[0], pos[1], pos[2], s, q[0], q[1], q[2], q[3], tint[0], tint[1], tint[2]);
   const yaw = (a: number): Quat => quat(a, UP),
     white: Vec3 = [1, 1, 1];
   /** Shade and leaf colour on the ground around a tree or rock */
-  function paint(px: number, pz: number, r: number, k: number, gold: number) {
+  function paint(px: number, pz: number, r: number, k: number, gold: number, leaves = 0) {
     const s = SIZE / 1024,
       cx = (px / SIZE + 0.5) * 1024,
       cz = (pz / SIZE + 0.5) * 1024,
@@ -65,7 +66,8 @@ export function place(h: Float32Array, way: Path, models: TreeModel[], pagoda: V
           w = k * (1 - sstep(r * 0.35, r, d)),
           i = Y * 1024 + X;
         if (w > 0.05) kindMap[i] = lerp(kindMap[i], gold, w);
-        ao[i] = 1 - (1 - ao[i]) * (1 - w);
+        if (leaves) fall[i] = 1 - (1 - fall[i]) * (1 - leaves * (1 - sstep(r * 0.45, r, d)));
+        else ao[i] = 1 - (1 - ao[i]) * (1 - w);
       }
   }
   function addTree(m: number, x: number, z: number, s: number, tint: Nums) {
@@ -74,6 +76,8 @@ export function place(h: Float32Array, way: Path, models: TreeModel[], pagoda: V
     placed(trees[m], [x, y - 0.05, z], s, yaw(rng.r(0, 6.28)), tint);
     trees[m].push(w * s * 1.12, ht * s * 1.22); // its bounds, for the largest stretch the shader gives it (treeShape, trees.glsl)
     paint(x, z, w * s * (m >= 8 ? 0.9 : 1.05), m >= 8 ? 0.3 : m >= 5 ? 0.85 : 0.75, m < 3 ? 0.08 : m < 5 ? 0.95 : 0.45);
+    // what maples and ginkgos have shed, in their own colour, further out than the crown and a little downwind
+    if (m < 5) paint(x + 0.8, z + 0.5, w * s * 1.55, 0.9, sat((tint[1] / tint[0] - 0.06) * 1.6), 0.96);
     if (m < 8) {
       colliders.push(x, z, 0.032 * ht * s * 0.6 + 0.25, y - 3 * ht * s, y + ht * s); // a trunk hardly narrows
       obstacles.push(x, y + ht * s * 0.8, z, -(0.032 * ht * s * 0.6 + 0.05));
@@ -348,10 +352,27 @@ export function place(h: Float32Array, way: Path, models: TreeModel[], pagoda: V
     }
   });
 
-  const treeMap = new Uint8Array(1024 * 1024 * 2);
+  // the pagoda stands in its grove: great cedars behind it and at its sides, a maple leaning in on either side of the way up. Planted last, so that
+  // nothing else moves
+  for (const [m, dx, dz, s, tint] of [
+    [5, -19, -6, 1.12, [0.13, 0.145, 0.045]],
+    [6, -17.5, -17, 1.2, [0.15, 0.155, 0.05]],
+    [7, -7, -21.5, 1.25, [0.125, 0.14, 0.045]],
+    [5, 5, -20, 1.15, [0.16, 0.16, 0.05]],
+    [6, 16, -18, 1.22, [0.135, 0.15, 0.046]],
+    [7, 20, -7, 1.1, [0.15, 0.15, 0.05]],
+    [5, 21.5, 4, 1.05, [0.13, 0.145, 0.045]],
+    [6, -22, 5, 1.08, [0.145, 0.15, 0.048]],
+    [1, -16.5, 13.5, 1.0, [0.78, 0.1, 0.02]],
+    [0, 16.5, 12, 0.95, [0.86, 0.27, 0.03]],
+  ] as [number, number, number, number, Vec3][])
+    addTree(m, pagoda[0] + dx, pagoda[2] + dz, s, tint);
+
+  const treeMap = new Uint8Array(1024 * 1024 * 4);
   for (let i = 0; i < 1024 * 1024; i++) {
-    treeMap[i * 2] = Math.trunc(Math.fround(sat(ao[i]) * 255));
-    treeMap[i * 2 + 1] = Math.trunc(Math.fround(sat(kindMap[i]) * 255));
+    treeMap[i * 4] = Math.trunc(Math.fround(sat(ao[i]) * 255));
+    treeMap[i * 4 + 1] = Math.trunc(Math.fround(sat(kindMap[i]) * 255));
+    treeMap[i * 4 + 2] = Math.round(sat(fall[i]) * 255);
   }
   return { trees, rocks, props, lights, colliders, obstacles, treeMap, pier };
 }

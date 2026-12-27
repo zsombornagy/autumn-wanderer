@@ -23,7 +23,7 @@ test('a whole valley is built without the GPU', async () => {
   assert.equal(w.props[0].at.n, 1, 'one pagoda');
   assert.ok(w.lights.length > 0 && w.lights.length % 7 === 0);
   assert.ok(w.rooms.length > 0 && w.rooms.length % 8 === 0);
-  assert.equal(w.treeMap.length, 1024 * 1024 * 2);
+  assert.equal(w.treeMap.length, 1024 * 1024 * 4);
 });
 test('what a foot lands on, and being indoors', async () => {
   const w = await valley(),

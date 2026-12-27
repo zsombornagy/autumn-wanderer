@@ -7,7 +7,6 @@ const NAMES: Record<Part, string> = {
   landing: 'Landing from a jump',
   room: 'Echo of the steps indoors',
   others: 'Other people’s footsteps',
-  voices: 'Voices',
   wind: 'Wind, low rumble',
   whistle: 'Wind, whistling',
   leaves: 'Leaves rustling',

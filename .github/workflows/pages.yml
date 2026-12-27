@@ -33,7 +33,8 @@ jobs:
           cp -r js style.css "site/$v/"
           rm site/$v/js/*.map
           sed -i -e "s#\(src\|href\)=\"\(js/main.js\|style.css\)\"#\1=\"$v/\2\"#" -e "s#'\./js/#'./$v/js/#g" site/index.html site/test.html site/bench.html
-          grep -q "$v/js/main.js" site/index.html && grep -q "$v/style.css" site/index.html && grep -q "$v/js/kit.js" site/bench.html && grep -q "$v/js/kit.js" site/test.html
+          sed -i "s#<html lang=\"en\">#<html lang=\"en\" data-released=\"$(git show -s --format=%cI HEAD)\">#" site/index.html
+          grep -q data-released site/index.html && grep -q "$v/js/main.js" site/index.html && grep -q "$v/style.css" site/index.html && grep -q "$v/js/kit.js" site/bench.html && grep -q "$v/js/kit.js" site/test.html
       - uses: actions/configure-pages@v6
       - uses: actions/upload-pages-artifact@v5
         with:

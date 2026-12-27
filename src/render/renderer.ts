@@ -1,5 +1,6 @@
 // One frame, in order: sky, grass, shadows, g-buffer, lighting, fog, water, composite, post. Each part lives in its own module;
 // this one owns the frame constants and the render-size targets, and calls the parts in turn
+import { LOOK } from './look.js';
 import {
   UP,
   cross,
@@ -249,7 +250,7 @@ export class Renderer {
       this.shadowedDir = env.keyDir;
     }
     sky.update(f, T, i => {
-      U.set('params', [i, NEAR, this.exposure, 0]);
+      U.set('params', [i, NEAR, this.exposure, dt]);
       U.upload();
     });
     const sh = sky.ambient,
@@ -376,7 +377,8 @@ export class Renderer {
     U.set('prevPlayer', [...p.hero, 0]);
     U.set('params', [this.frame, NEAR, this.exposure, dt]);
     U.set('post', [cam.focus, cam.dof, wx.fog, this.sinceCut]);
-    U.set('weather', [wx.rain, env.mist, 0, env.wet]);
+    U.set('weather', [wx.rain, 1 + (env.mist - 1) * (1 + 0.7 * LOOK.mist) + 1.1 * LOOK.mist, 0, env.wet]); // some lies on the lake all day
+    U.set('look', [LOOK.darks, LOOK.colour, LOOK.green, LOOK.blue]);
     U.set('weather2', [wx.overcast, 0, len(env.wind), 0]);
     U.set('rainOff', env.rainOff);
     U.set('leafOff', [...env.leafOff, ...env.prevLeafOff]);
@@ -412,7 +414,7 @@ export class Renderer {
     lit.forEach(([k, fade], n) => {
       const f = (0.9 + 0.1 * vnoise(this.time * 5, L[k], L[k + 2])) * lerp(L[k + 3] < 9 ? 0.95 : 1.6, 2.1, env.night) * fade;
       U.set('lightPos', [L[k], L[k + 1], L[k + 2], L[k + 3] * reach], n);
-      U.set('lightCol', [L[k + 4] * f, L[k + 5] * f, L[k + 6] * f, 0], n);
+      U.set('lightCol', [L[k + 4] * f, L[k + 5] * f, L[k + 6] * f, +(k < world.lanternLights)], n);
     });
     // the nearest rooms: indoors there is no rain and little sky
     const R = world.rooms,

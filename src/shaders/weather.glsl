@@ -81,8 +81,9 @@ layout(location = 0) out vec4 color;
 uniform sampler2D U_D;  // sNear
 vec4 splash_fs(PrecOut in_) {
     float sd = linDepth(textureLod(U_D, in_.pos.xy * u.outSize.zw, 0.0).x); if (sd < in_.z - 0.04) discard;
-    float age = in_.soft, x = in_.uv.x, y = in_.uv.y, a = 0.0; for (int i = 0; i < 4; i++) { float vx = (float(i) - 1.5) * 0.55; vec2 p = vec2(vx * (0.4 + age), (0.25 + 0.55 * (float(i == 1 || i == 2))) * 4.0 * age * (1.0 - age) + 0.06); a = max(a, smoothstep(0.17, 0.05, length(vec2(x, y) - p))); }
-    a = max(a, 0.5 * smoothstep(0.10, 0.02, abs(y - 0.05)) * smoothstep(1.0, 0.4, abs(x))); a *= in_.col.a; return vec4(in_.col.rgb * a, a);
+    // a ring that widens on the ground, and one thin spout out of the middle that falls back
+    float age = in_.soft, x = in_.uv.x, y = in_.uv.y, ring = length(vec2(x, (y - .16) * 4.2)), high = .16 + 2.9 * age * (1.0 - age);
+    float a = .55 * smoothstep(.17, .0, abs(ring - .2 - .6 * age)) + smoothstep(.13, .02, abs(x)) * smoothstep(.10, .20, y) * smoothstep(high, high * .5, y); a = min(a, 1.0) * in_.col.a; return vec4(in_.col.rgb * a, a);
 }
 void main() { color = splash_fs(receivePrecOut()); }
 #pragma end

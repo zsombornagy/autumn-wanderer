@@ -8,3 +8,4 @@ export { Soundscape } from './audio/soundscape.js';
 export { PAGODA } from './world/world.js';
 export { PAGODA_YAW, PAGODA_STOREYS } from './world/buildings.js';
 export { toWorld } from './world/parts.js';
+export { setLook } from './tune.js';

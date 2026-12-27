@@ -23,7 +23,7 @@ vec3 meadowPatches(vec2 xz, sampler2D noise) {
 GrassLook grassLook(vec2 xz, sampler2D noise) {
     GrassLook g;
     float a = textureLod(noise, xz / 230.0, 0.0).x, b = textureLod(noise, xz / 47.0 + .3, 0.0).w, c = textureLod(noise, xz / 13.0, 0.0).x;
-    float gold = smoothstep(0.36, 0.66, a * 0.55 + b * 0.45 + (c - .5) * 0.22);
+    float gold = smoothstep(0.36, 0.66, a * 0.55 + b * 0.45 + (c - .5) * 0.22 - .055 * u.look.z);
     g.lush = 1.0 - gold;
     vec3 tipG = vec3(.175, .215, .042), tipA = vec3(.46, .315, .095), tipR = vec3(.42, .205, .075);
     g.tip = mix(tipG, tipA, gold);
@@ -34,7 +34,12 @@ GrassLook grassLook(vec2 xz, sampler2D noise) {
     g.height = 0.42 + 0.44 * smoothstep(.3, .7, b) + 0.22 * (c - .3) + 0.12 * gold;
     return g;
 }
-float grassMask(vec2 xz, float h, vec3 n, vec4 ctrl, vec2 trees, sampler2D noise) {
+/** The colour of a fallen leaf: hue 0 crimson to 1 gold (treeMap.y), r: its own chance, 0..1. Some are old and brown */
+vec3 fallenLeaf(float hue, float r) {
+    float h = saturate(hue + (fract(r * 17.3) - .5) * .45); vec3 c = h < .5 ? mix(vec3(.40, .026, .016), vec3(.62, .17, .024), h * 2.0) : mix(vec3(.62, .17, .024), vec3(.70, .42, .055), h * 2.0 - 1.0);
+    return mix(c, vec3(.20, .098, .042), smoothstep(.62, 1.0, fract(r * 5.7))) * (.62 + .6 * fract(r * 41.9));
+}
+float grassMask(vec2 xz, float h, vec3 n, vec4 ctrl, vec4 trees, sampler2D noise) {
     float m = smoothstep(0.70, 0.82, n.y);
     float e = (textureLod(noise, xz / 9.0, 0.0).x - 0.5);
     m *= smoothstep(0.75, 1.35, h + e * 1.1);
@@ -43,6 +48,7 @@ float grassMask(vec2 xz, float h, vec3 n, vec4 ctrl, vec2 trees, sampler2D noise
     m *= 1.0 - 0.72 * trees.x;
     m *= 1.0 - smoothstep(150.0, 230.0, h + e * 50.0);
     m *= 1.0 - 0.93 * meadowPatches(xz, noise).z;
+    m *= 1.0 - 0.88 * smoothstep(.15, .75, trees.z + (textureLod(noise, xz / 5.3, 0.0).w - .5) * .5);   // smothered by fallen leaves
     return m;
 }
 
@@ -105,7 +111,7 @@ uniform sampler2D U_ctrlT;  // sLin
 uniform sampler2D U_treeT;  // sLin
 GBuf terrain_fs(TerrOut in_) {
     vec3 p = in_.wp; vec2 xz = p.xz; float dist = distance(p, u.camPos.xyz);
-    vec3 N = normalAt(U_Nt, xz); vec4 ctrl = texture(U_ctrlT, worldToUV(xz)); vec2 tr = texture(U_treeT, worldToUV(xz)).xy;
+    vec3 N = normalAt(U_Nt, xz); vec4 ctrl = texture(U_ctrlT, worldToUV(xz)); vec4 tr = texture(U_treeT, worldToUV(xz));
     float n1 = texture(U_noise, xz / 37.0).x, n2 = texture(U_noise, xz / 7.3).w, n3 = texture(U_noise, xz / 310.0).x;
     float slope = 1.0 - N.y;
     GrassLook gl = grassLook(xz, U_noise);
@@ -115,16 +121,23 @@ GBuf terrain_fs(TerrOut in_) {
     Surf moss = detile(U_C, U_Nn, MAT_MOSS, xz / 2.1, n1);
     float mossW = smoothstep(0.46, 0.62, n1 + tr.x * 0.22 - ctrl.x * .4) * (1.0 - .9 * ctrl.w); // none where people tread
     s = mixS(s, moss, hblend(s.h, moss.h, mossW * 0.85));
-    // fallen leaves below the canopies
-    if (tr.x > 0.02) {
-        float lv = 0.0; vec3 lc = vec3(0);
+    // fallen leaves: scattered below the canopies, and round maples and ginkgos a thick carpet in the colour of the tree
+    if (max(tr.x, tr.z) > 0.02) {
+        float carpet = smoothstep(.12, .62, tr.z + (n1 - .5) * .3 + (n2 - .5) * .45) * (1.0 - .8 * ctrl.w), many = max(tr.x * (1.0 - .8 * ctrl.w), carpet);
+        vec3 la = fallenLeaf(tr.y, .37) * .8, lc = la * .5; float lv = .9 * carpet;      // between the leaves on top lie older ones, in their shade
         for (int k = 0; k < 3; k++) {                           // three overlapping layers of leaves, one per cell
             float ra = float(k) * 1.1; vec2 q = vec2(xz.x * cos(ra) - xz.y * sin(ra), xz.x * sin(ra) + xz.y * cos(ra)) * (8.0 + float(k)) + float(k) * 37.7; vec2 c = floor(q), f = fract(q) - 0.5; vec4 h = hashCell(ivec2(c), uint(40 + k));
-            if (h.x > tr.x * 1.25) continue; f -= (h.yz - .5) * 0.3; float an = h.w * 6.283; f = vec2(f.x * cos(an) - f.y * sin(an), f.x * sin(an) + f.y * cos(an)); float vn; float s = leafShape(uint(tr.y > 0.5 ? 1 : 0), f + vec2(0, 0.32), 0.72, vn);
-            if (s > 0.0) { float h5 = fract(h.x * 917.3); lv = 1.0; lc = mix(vec3(.40, .040, .012), vec3(.56, .31, .035), saturate(tr.y * 1.1 + (h5 - .5) * .5)) * (0.40 + 0.8 * fract(h.y * 77.1)) * (vn < .02 ? 1.25 : 1.0); } }
-        vec3 la = mix(vec3(.40, .040, .012), vec3(.56, .31, .035), saturate(tr.y * 1.1)) * .75;
-        float far_ = saturate(dist / 32.0); lc = mix(lc, la, lv > 0.0 ? far_ : 1.0); lv = mix(lv, 0.5 * tr.x, far_);
+            if (h.x > many * 1.25) continue; f -= (h.yz - .5) * 0.3; float an = h.w * 6.283; f = vec2(f.x * cos(an) - f.y * sin(an), f.x * sin(an) + f.y * cos(an)); float vn; float s = leafShape(uint(tr.y > 0.5 ? 1 : 0), f + vec2(0, 0.32), 0.72, vn);
+            if (s > 0.0) { lv = 1.0; lc = fallenLeaf(tr.y, fract(h.x * 917.3)) * (.75 + .25 * float(k)) * (vn < .02 ? 1.25 : 1.0); } }
+        float far_ = saturate(dist / 32.0); lc = mix(lc, la, lv > 0.0 ? far_ : 1.0); lv = mix(lv, max(0.5 * tr.x, .92 * carpet), far_);
         s.alb = mix(s.alb, lc, lv * 0.9);
+    }
+    // round the houses the earth is swept every morning and trodden hard: pale, smooth, with the strokes of the broom in it. It frays out into the grass
+    if (ctrl.w > .02) {
+        float yard = smoothstep(.30, .75, ctrl.w + (n2 - .5) * .7 + (n1 - .5) * .4) * (1.0 - ctrl.x), an = xz.x * .8 + xz.y * .6 + 1.2 * (n1 - .5) * 6.0;
+        float broom = .5 + .5 * sin(an * 55.0 + 9.0 * n2), damp = smoothstep(.5, .7, texture(U_noise, xz / 3.1 + .3).x);
+        vec3 hard = mix(vec3(.205, .160, .108), vec3(.285, .232, .165), n1) * (.80 + .34 * s.h) * (1.0 + .10 * (broom - .5) * smoothstep(30.0, 8.0, dist)) * mix(1.0, .72, damp);
+        s.alb = mix(s.alb, hard, .86 * yard); s.nts.xy *= 1.0 - .55 * yard; s.rough = mix(s.rough, .92, yard);
     }
     // shore
     float shoreW = smoothstep(1.75, 0.75, p.y + (n2 - 0.5) * 1.3);
@@ -169,8 +182,10 @@ GBuf terrain_fs(TerrOut in_) {
     // wet band at the waterline
     float wet = smoothstep(0.42, 0.02, p.y + (n2 - .5) * .16); s.alb *= mix(1.0, 0.45, wet); s.rough = mix(s.rough, 0.18, wet * 0.9);
     weatherSurface(s.alb, s.rough, p, N, 1.0 - 0.6 * rk);
+    // wet grass is dark, not a mirror: the blades break the film of water up
+    float cover = smoothstep(.01, .22, gm); s.rough = mix(s.rough, max(s.rough, .74), cover);
     // puddles collect in the flat, worn parts
-    if (u.weather.w > 0.05 && dist < 260.0) { float pn = texture(U_noise, xz / 6.1 + .2).x * .62 + texture(U_noise, xz / 2.2).w * .38 + 0.10 * ctrl.x - 0.35 * gm - s.h * 0.10; float pud = smoothstep(0.66 - 0.15 * u.weather.w, 0.70 - 0.15 * u.weather.w, pn) * smoothstep(0.972, 0.992, N.y) * (1.0 - u.weather.z) * smoothstep(0.1, 0.6, u.weather.w);
+    if (u.weather.w > 0.05 && dist < 260.0) { float pn = texture(U_noise, xz / 6.1 + .2).x * .62 + texture(U_noise, xz / 2.2).w * .38 + 0.10 * ctrl.x - 0.35 * gm - s.h * 0.10; float pud = smoothstep(0.66 - 0.11 * u.weather.w, 0.73 - 0.11 * u.weather.w, pn) * smoothstep(0.972, 0.992, N.y) * (1.0 - u.weather.z) * smoothstep(0.1, 0.6, u.weather.w) * (1.0 - .95 * cover);
         if (pud > 0.0) { vec2 rg = rainRipple(xz, u.camPos.w, u.weather.x) * smoothstep(22.0, 6.0, dist) * u.weather.x; s.alb = mix(s.alb, s.alb * .42, pud); s.rough = mix(s.rough, 0.05, pud); nrm = normalize(mix(nrm, normalize(vec3(-rg.x, 1, -rg.y)), pud)); transl *= 1.0 - pud; s.ao = mix(s.ao, 1.0, pud); } }
     GBuf o; o.albedo = vec4(sqrt(saturate(s.alb)), s.ao * (1.0 - 0.35 * under) * (1.0 - 0.35 * tr.x)); o.normal = octEnc(nrm); o.mat = vec4(s.rough, transl, 0, 0.5); o.motion = motionVec(in_.cur, in_.prev); return o;
 }

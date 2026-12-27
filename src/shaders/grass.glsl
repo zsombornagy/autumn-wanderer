@@ -24,7 +24,7 @@ void main() {
     vec2 xz = (vec2(cell) + h.xy) * U_grid.z; int type = int(U_grid.w), stem = 0; vec4 id = vec4(0);
     if (type == 1) xz = plantRoot(cell, 4, U_grid.z, 71u, id, stem); else if (type > 2) xz = plantRoot(cell, 3, U_grid.z, 73u + uint(type) * 8u, id, stem);
     float y = heightAt(U_H, xz); vec3 p = vec3(xz.x, y, xz.y);
-    vec3 n = normalAt(U_Nt, xz); vec4 c = textureLod(U_ctrlT, worldToUV(xz), 0.0); vec2 tr = textureLod(U_treeT, worldToUV(xz), 0.0).xy;
+    vec3 n = normalAt(U_Nt, xz); vec4 c = textureLod(U_ctrlT, worldToUV(xz), 0.0); vec4 tr = textureLod(U_treeT, worldToUV(xz), 0.0);
     float m = grassMask(xz, y, n, c, tr, U_noise); vec4 h2 = hashCell(cell, U_ring + 37u);
     GrassLook gl = grassLook(xz, U_noise); vec4 b; float face = h.z * 6.2831853;
     if (type == 0) {

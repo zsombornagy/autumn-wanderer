@@ -36,6 +36,7 @@ Video: [media/tour.mp4](media/tour.mp4), the cinematic tour.
 | F, H | fullscreen, hide the text |
 | M | sound on or off |
 | B | sound check: a list of every sound, lit while it is heard, to turn each down or off or listen to it alone |
+| K | look: deeper shadows, colour, greens, blue distance and mist, each less or more; Enter there shows the old look to compare |
 | 1 to 7 | go straight to a landmark: the start, the pier by the gate in the lake, a farmhouse, the village hall, a ruin, the pagoda, its top storey |
 | G | the list of all landmarks: every building and every storey of the pagoda |
 
@@ -136,7 +137,7 @@ TypeScript drives WebGL 2 directly. There are no libraries at run time: TypeScri
 **Sound**
 - Everything you hear is synthesised from noise and oscillators with Web Audio: wind that rises with the weather and whistles in storms, leaves, rain (on the roof when you are inside), the lake near its shore, thunder that tears and booms when close and only rolls when far, for five to ten seconds, birds by day (most at dawn), crickets at night, drips after rain
 - Footsteps for the wanderer and the people near, on grass, path (a low, soft crunch), wood (a dry knock on hollow old boards, with a faint echo from the room), stone or water (a dull plunge and a few bubbles), with a soft squelch now and then when wet; landings after a jump; air rushing past while gliding
-- People murmur now and then as they pass each other, in voices made from vowel formants, too quiet and blurred for words; come up to someone and they turn their head and say hello; at a shrine they chant
+- People walk in silence: a synthesised voice never sounded like one
 
 **Time and weather**
 - Full day and night cycle with moonlight, stars and lit lanterns. The clock runs: a walk starts in the morning and a day lasts ten minutes, the night going by faster than the day. Even on a stormy night there is enough light to see by, and lanterns light the path well around them
@@ -192,7 +193,8 @@ runs the unit tests in `tests/` on Node, without a browser: maths, the path, col
 - `&view=normals` a rendering pass, `&profile` time per pass, `&light` the phone quality
 - `&goto=6` at a landmark, numbered as in the list on G (`goto=0` prints the list to the console)
 - `&tower=2,0,3,180` the wanderer in the pagoda: storey 2 (0 is the hall), at x, z in the pagoda's own frame (+z towards its door), facing 180° (an optional fifth value lifts them that far above the floor, onto a stair); `&along=250` the wanderer on the path, 250 m along it; `&meet=3` the wanderer stands where villager 3 will pass; `&trace=npc` follows the nearest villager (distance, speed, stride, standing)
-- `&audio=10` renders ten seconds of the soundscape offline instead of pictures, draws its spectrogram and level, and logs the level every half second; `&only=steps,birds` or `&mix=wind:0,voices:2` solo or change parts of the mix (the parts are `MIX` in `src/audio/soundscape.ts`); `&bolt=60` a lightning strike at that frame
+- `&tune=darks:1,colour:1,green:1,blue:1,mist:1` sets the look as K does (0: as it was before); `&home=PLAN,x,y,z,X,Y,Z,fov` puts the camera in a building's own frame, by its number in `village.ts`
+- `&audio=10` renders ten seconds of the soundscape offline instead of pictures, draws its spectrogram and level, and logs the level every half second; `&only=steps,birds` or `&mix=wind:0,birds:2` solo or change parts of the mix (the parts are `MIX` in `src/audio/soundscape.ts`); `&bolt=60` a lightning strike at that frame
 - `&noclip`, `&nolinear`, `&mrt4` the paths for devices without `EXT_clip_control`, without float texture filtering, or with only four draw buffers
 
 `node tools/render.ts <url> out.png [timeout s] [width] [height]` loads a test page in WebKit through Playwright (`ENGINE=chromium` for Chromium), prints what it logs and saves a screenshot when it logs `DONE`. `tools/scenes.sh <folder>` renders seven fixed scenes with it, for comparing pictures before and after a change with `node tools/image-diff.ts a.png b.png`; `node tools/sheet.ts out.jpg <columns> <width> a.png b.png ...` tiles pictures into one. They need `npx playwright install webkit chromium` once.

@@ -1,9 +1,9 @@
 // What the valley sounds like, from where the camera is: wind and rain beds that follow the weather (muffled while the wanderer is
 // indoors, on the roof instead), water near the lake, birds by day and crickets by night, thunder after each flash (late by the distance),
-// the footsteps of the wanderer and of the people near, on whatever they walk on, and the people murmuring as they pass. All of it is
+// the footsteps of the wanderer and of the people near, on whatever they walk on. All of it is
 // synthesised (synth.ts)
 import { clamp, cross, len, norm, sstep, sub, vnoise, type Vec3 } from '../math.js';
-import { Bed, bird, crickets, drip, gain, makeNoise, murmur, rush, step, thud, thunder, type Ctx, type Noise } from './synth.js';
+import { Bed, bird, crickets, drip, gain, makeNoise, rush, step, thud, thunder, type Ctx, type Noise } from './synth.js';
 import type { Character } from '../game/character.js';
 import type { Game } from '../game/game.js';
 import type { Strike } from '../game/environment.js';
@@ -20,7 +20,6 @@ export const MIX = {
   crickets: 0.03,
   birds: 0.035,
   steps: 0.7,
-  voices: 0.9,
   thunder: 0.75,
   drips: 0.05,
 };
@@ -30,7 +29,6 @@ export const PARTS = [
   'landing',
   'room',
   'others',
-  'voices',
   'wind',
   'whistle',
   'leaves',
@@ -82,12 +80,6 @@ export class Soundscape {
   private cricket!: GainNode;
   /** whether each foot was down last frame, per character; and whether it was in the air */
   private feet = new Map<Character, { planted: boolean[]; flying: boolean; at: number }>();
-  private voices = new Map<Character, number>();
-  /** no one starts speaking before this time (s, as update's now) */
-  private hush = 0;
-  /** when the last voice stops, and when each villager last greeted the wanderer */
-  private speaking = 0;
-  private greeted = new Map<Character, number>();
   private strike: Strike | null = null;
   private birdIn = 2;
   private dripIn = 1;
@@ -230,7 +222,7 @@ export class Soundscape {
     // ---- birds by day, most at dawn, none in rain; drips after rain
     if ((this.birdIn -= dt) <= 0) {
       const rate = day * (1 - sstep(0.05, 0.3, rain)) * (1 - 0.6 * sstep(1.4, 2.4, wind)) * (1 + 2 * dawn) * out;
-      this.birdIn = rate > 0.02 ? (0.6 + Math.random() * 4) / rate : 2;
+      this.birdIn = rate > 0.02 ? (3 + Math.random() * 9) / rate : 2;
       if (rate > 0.02) {
         const a = Math.random() * Math.PI * 2,
           r = 12 + Math.random() * 30;
@@ -244,7 +236,7 @@ export class Soundscape {
       }
     }
     if ((this.dripIn -= dt) <= 0) {
-      const rate = Math.max(env.wet * 0.6, rain) * (0.4 + inside);
+      const rate = Math.max(env.wet * 0.6, rain) * 0.4 * (1 - inside); // under a roof they would drip into the room
       this.dripIn = rate > 0.05 ? (0.05 + Math.random() * 0.6) / rate : 1;
       if (rate > 0.05) {
         const a = Math.random() * Math.PI * 2,
@@ -267,7 +259,7 @@ export class Soundscape {
     }
     this.strike = env.strike;
 
-    // ---- footsteps and landings: the wanderer, and the people near the camera. Murmurs as people pass each other or the wanderer
+    // ---- footsteps and landings: the wanderer, and the people near the camera. They walk in silence: a synthesised voice never sounded like one
     const wet = Math.max(env.wet, rain);
     this.#feet(hero, c, t, part => spot(part, hero.pos, 9), world.footing.bind(world), wet, 1); // the wanderer is heard as if close by
     for (const p of g.people.walkers) {
@@ -277,44 +269,6 @@ export class Soundscape {
         continue;
       }
       this.#feet(p.body, c, t, () => spot('others', p.body.pos, 3), world.footing.bind(world), wet, 0.6);
-      // someone within a few steps: a word soon (a greeting), otherwise now and then
-      const company = [hero, ...g.people.walkers.map(q => q.body)].some(
-        o => o !== p.body && Math.hypot(o.pos[0] - p.body.pos[0], o.pos[2] - p.body.pos[2]) < 4,
-      );
-      const i = g.people.walkers.indexOf(p),
-        mouth = (): [number, number, number] => [p.body.pos[0], p.body.pos[1] + 1.5, p.body.pos[2]];
-      // coming up to someone: they say hello, once in a while each, whenever no one else is talking
-      const hd = Math.hypot(hero.pos[0] - p.body.pos[0], hero.pos[2] - p.body.pos[2]);
-      if (hd < 3.5 && now > this.speaking && now - (this.greeted.get(p.body) ?? -1e9) > 120 && p.body.pray < 0.5) {
-        const len = murmur(
-          c,
-          spot('voices', mouth(), 3),
-          t + 0.3,
-          [105, 120, 140, 190, 215, 235][i % 6],
-          this.mix.voices,
-          i * 131 + Math.floor(now),
-          true,
-        );
-        this.greeted.set(p.body, now);
-        this.speaking = now + 0.3 + len;
-        this.hush = this.speaking + 4;
-        this.voices.set(p.body, Math.max(this.voices.get(p.body) ?? 0, 15));
-        continue;
-      }
-      // now and then, never all the time: one voice at once in the whole valley, a few seconds of quiet after it
-      let wait = (this.voices.get(p.body) ?? 5 + Math.random() * 15) - dt * (company ? 3 : 1);
-      if (wait <= 0 && now < this.hush) wait = 1 + Math.random() * 3;
-      else if (wait <= 0) {
-        const praying = p.body.pray > 0.5,
-          pitch = praying ? 95 : [105, 120, 140, 190, 215, 235][i % 6];
-        if (company || praying || Math.random() < 0.1) {
-          const len = murmur(c, spot('voices', mouth(), 3), t, pitch, this.mix.voices * (praying ? 0.6 : 1), i * 977 + Math.floor(now));
-          wait = len + (company ? 12 + Math.random() * 20 : 20 + Math.random() * 30);
-          this.speaking = now + len;
-          this.hush = now + 5 + Math.random() * 10;
-        } else wait = 10 + Math.random() * 15;
-      }
-      this.voices.set(p.body, wait);
     }
   }
 

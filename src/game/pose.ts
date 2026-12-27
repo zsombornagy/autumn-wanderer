@@ -201,7 +201,7 @@ export function pose(c: Character, v: number, brace: number) {
   // jerk them a tread's height
   const steady = sstep(0.25, 0.6, Math.abs(c.climb)),
     hg = lerp(min(gL, gR) * 0.8 + (max(gL, gR) - min(gL, gR)) * 0.1, (gL + gR) * 0.5 * 0.6, steady);
-  c.hipGround = c.fresh ? hg : c.hipGround + (hg - c.hipGround) * (1 - Math.exp(-c.dt * lerp(30, 7, steady)));
+  c.hipGround = c.fresh ? hg : c.hipGround + (hg - c.hipGround) * (1 - Math.exp(-c.dt * lerp(30, 3, steady)));
   // pelvis: vaults over the planted leg when walking, drops into it when running
   const mid = (phase - duty * 0.5) * 2 * TAU,
     bobW = 0.018 * cos(mid) - 0.03,
@@ -290,8 +290,9 @@ export function pose(c: Character, v: number, brace: number) {
   c.sink = c.fresh
     ? want
     : want > c.sink
-      ? c.sink + (want - c.sink) * (1 - Math.exp(-c.dt * 30))
-      : c.sink + (want - c.sink) * (1 - Math.exp(-c.dt * 10));
+      ? c.sink + (want - c.sink) * (1 - Math.exp(-c.dt * lerp(30, 16, steady)))
+      : // on a stair the hips stay as low as the last step needed them, knees bent, rather than spring up only to drop again with the next
+        c.sink + (want - c.sink) * (1 - Math.exp(-c.dt * lerp(10, 0.5, steady)));
   hip[1] = free - c.sink;
   const P: Vec3[] = [],
     Q: Quat[] = [],

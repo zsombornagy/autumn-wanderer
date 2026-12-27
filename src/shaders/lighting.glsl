@@ -91,10 +91,10 @@ void main() {
     sun = max(sun, 0.32 * ng * terrainSun(P, U_SH)); aoC = mix(aoC * mix(vec3(1), aoC, .35), sqrt(aoC), 0.7 * ng);
     vec3 sunL = u.sunColor.rgb * sun; bool skinM = isSkin(g2.a);
     // skin: light scatters under it, so it wraps a little past where the surface turns from the sun, and the edge of the shade glows red
-    const vec3 WRAP = vec3(.30, .12, .08); vec3 nlD = skinM ? saturate((dot(N, L) + WRAP) / (1.0 + WRAP)) : vec3(nl);
+    const vec3 WRAP = vec3(.20, .12, .09); vec3 nlD = skinM ? saturate((dot(N, L) + WRAP) / (1.0 + WRAP)) : vec3(nl);
     vec3 c = sunL * (nlD * dif / PI * (1.0 - F) + nl * F * D_GGX(nh, a) * V_Smith(nv, nl, a));
     if (tr > 0.01) {                                        // light through leaves, blades and petals
-        float back = saturate(dot(-N, L)) * 0.55 + 0.28; float vl = pow(saturate(dot(-V, L)), 5.0); vec3 tc = skinM ? dif * vec3(1.25, .42, .28) : pow(max(dif, 1e-4), vec3(0.82, 0.88, 1.0)) * vec3(1.28, 1.12, 0.62);
+        float back = saturate(dot(-N, L)) * 0.55 + 0.28; float vl = pow(saturate(dot(-V, L)), 5.0); vec3 tc = skinM ? dif * vec3(.62, .30, .22) : pow(max(dif, 1e-4), vec3(0.82, 0.88, 1.0)) * vec3(1.28, 1.12, 0.62);
         c += sunL * tc * tr * (back * 0.55 + vl * 1.45) / PI * mix(0.45, 1.0, g0.a); }
     // ambient: sky SH plus sun-lit ground bounce
     vec3 nA = normalize(mix(N, vec3(0, 1, 0), tr * 0.25)); vec3 irr = shIrradiance(U_sh, nA); if (tr > 0.01) irr = mix(irr, shIrradiance(U_sh, -nA), tr * 0.3);
@@ -105,12 +105,21 @@ void main() {
     irr *= mix(1.0, 0.36, canopy);
     c += dif / PI * irr * aoC * 1.35 * sky;             // indoors (sky < 1), only what comes in through the door
     vec3 R = reflect(-V, N); float hor = saturate(1.0 + R.y * 1.6); vec3 spec = mix(skyWithClouds(vec3(R.x, abs(R.y) * .9 + .04, R.z), U_Sky, U_Cl, false), shIrradiance(U_sh, R) / PI, smoothstep(0.12, 0.6, rough)) * hor;
+    // puddles and wet ground mirror what stands behind them, not only the sky: a short march on the screen finds it, and it is lit roughly anew
+    float mirror = u.weather.w * smoothstep(0.45, 0.2, rough) * smoothstep(0.6, 0.9, N.y) * (1.0 - metal) * smoothstep(160.0, 110.0, z);
+    if (mirror > 0.01) { vec3 Rm = normalize(vec3(R.x, max(R.y, 0.015), R.z)); float tt = 0.15 + z * 0.01; const int MS = 22;
+        for (int i = 0; i < MS; i++) { float s = tt * (1.0 + 0.28 * rnd); vec4 q = u.viewProj * vec4(P + N * 0.02 + Rm * s, 1); if (q.w < 0.1) break; vec2 h = q.xy / q.w * vec2(.5, -.5) + .5; if (any(lessThan(h, vec2(0))) || any(greaterThan(h, vec2(1)))) break;
+            float sd = textureLod(U_D, h, 0.0).x, dz = q.w - linDepth(sd);
+            if (sd > 0.0 && dz > 0.02 && dz < 0.5 + s * 0.35) { ivec2 hi = ivec2(h * u.renderSize.xy); vec3 ha = sq(texelFetch(U_G0, hi, 0).rgb), hn = octDec(texelFetch(U_G1, hi, 0).xy); vec2 ed = smoothstep(0.0, 0.06, h) * smoothstep(1.0, 0.94, h);
+                vec3 seen = ha / PI * (shIrradiance(U_sh, hn) * 0.8 + u.sunColor.rgb * terrainSun(P, U_SH) * (saturate(dot(hn, L)) * 0.5 + 0.12)); spec = mix(spec, seen, mirror * ed.x * ed.y); break; }
+            tt = tt * 1.3 + 0.1; } }
     vec3 ks = F0 + (max(vec3(1.0 - rough) * f90, F0) - F0) * pow(1.0 - nv, 5.0); vec2 ab = vec2(-1.04, 1.04) * (min(sq(1.0 - rough), exp2(-9.28 * nv)) * (1.0 - rough) + rough * 0.0 + (0.0425 - 0.0275 * rough)) + vec2(1.0 - rough * .5, 0) ; c += spec * ks * aoT * saturate(1.15 - 0.65 * rough) * sky * mix(1.0, 0.5, canopy);
     // lamps: the falloff is soft near the flame, so a lamp can light far without burning out close by
     // the lamp that lights a point the most also casts a short shadow there, traced on the screen: grass, posts and feet stand in its light
     vec3 best = vec3(0), bestL = vec3(0); float bestY = 0.0, bestD = 0.0;
-    for (uint i = 0u; i < u.counts.x; i++) { vec3 l = u.lightPos[i].xyz - P; float d2 = dot(l, l), r = u.lightPos[i].w; if (d2 > r * r) continue; float at = sq(saturate(1.0 - sq(d2 / (r * r)))) / (d2 + 0.7); l = normalize(l); vec3 h = normalize(l + V); float k = saturate(dot(N, l));
-        vec3 add = u.lightCol[i].rgb * at * (k * (dif / PI + F0 * D_GGX(saturate(dot(N, h)), a) * 0.25) + dif * tr * 0.12) * mix(1.0, aoT, .65); c += add; float y = luma(u.lightCol[i].rgb) * at; if (y > bestY) { bestY = y; best = add; bestL = l; bestD = sqrt(d2); } }
+    for (uint i = 0u; i < u.counts.x; i++) { vec3 l = u.lightPos[i].xyz - P; float d2 = dot(l, l), r = u.lightPos[i].w; if (d2 > r * r) continue; float at = sq(saturate(1.0 - sq(d2 / (r * r)))) / (d2 + 0.7); l = normalize(l); vec3 h = normalize(l + V); float k = saturate(dot(N, l)); at *= lampOpen(i, l.y);
+        vec3 add = u.lightCol[i].rgb * at * (k * (dif / PI + F0 * D_GGX(saturate(dot(N, h)), a) * 0.25) + dif * (tr * 0.12 + .022)) * mix(1.0, aoT, .65);      // a little comes back from the ground and the things around
+        c += add; float y = luma(u.lightCol[i].rgb) * at; if (y > bestY) { bestY = y; best = add; bestL = l; bestD = sqrt(d2); } }
     if (bestY > 0.03 && z < 45.0 && (u.skySun.w > 0.05 || sky < 0.9)) {
         float len = min(1.3, bestD * 0.6), thick = 0.12 + z * 0.012, st = 1.0; vec3 ro = P + N * (0.01 + z * 0.0015); const int LS = 8;
         for (int i = 0; i < LS; i++) { float t = (float(i) + rnd) / float(LS); vec4 q = u.viewProj * vec4(ro + bestL * len * t * (.3 + .7 * t), 1); if (q.w <= 0.0) break; vec2 s = q.xy / q.w * vec2(.5, -.5) + .5; if (any(lessThan(s, vec2(0))) || any(greaterThan(s, vec2(1)))) break;
@@ -130,10 +139,10 @@ float froxelZ(float s) { return 0.4 * pow(FROXEL_FAR / 0.4, s); }
 float froxelS(float z) { return saturate(log(max(z, 0.4) / 0.4) / log(FROXEL_FAR / 0.4)); }
 float fogDensity(vec3 p, sampler3D N3) {
     float n = textureLod(N3, (p + vec3(u.wind.x, 0.05, u.wind.y) * 1.3 * u.camPos.w) / vec3(95, 42, 95), 0.0).x; float n2 = textureLod(N3, (p + vec3(u.wind.x, 0, u.wind.y) * 2.1 * u.camPos.w) / vec3(31, 17, 31), 0.0).y;
-    float low = exp(-max(p.y - 1.0, 0.0) / 7.5), hi = exp(-max(p.y, 0.0) / 85.0); float m = smoothstep(0.15, 0.85, n * .7 + n2 * .45), mist = (u.weather.y - 1.0) * exp(-max(p.y - 2.0, 0.0) / 16.0);      // sunrise mist lies thicker and higher in the valley
+    float low = exp(-max(p.y - 1.0, 0.0) / 7.5), hi = exp(-max(p.y, 0.0) / 85.0); float m = smoothstep(0.15, 0.85, n * .7 + n2 * .45), mist = (u.weather.y - 1.0) * exp(-max(p.y - 1.0 - 10.0 * n2 * m, 0.0) / 7.0);      // sunrise mist lies in the valley in banks, treetops and hills stand out of it
     // a low sun lights up a thin haze, which glows towards it (the phase function's forward lobe); at night fog gathers on the ground
     float gold = smoothstep(0.3, 0.03, u.skySun.y) * (1.0 - u.skySun.w) * (1.0 - 0.7 * u.weather2.x), dusk = exp(-max(p.y - 1.0, 0.0) / 30.0);
-    return u.post.z * (0.00042 * hi + 0.0034 * low * m + 0.0018 * mist * mix(0.35, 1.0, m) + 0.0004 * gold * dusk + 0.007 * u.skySun.w * low * m);
+    return u.post.z * (0.00042 * hi + 0.0034 * low * m + 0.0042 * mist * mix(0.12, 1.0, m) + 0.0004 * gold * dusk + 0.007 * u.skySun.w * low * m);
 }
 vec3 fogAmbient(sampler2D sh) { return texelFetch(sh, ivec2(0, 0), 0).rgb * 0.282095 * 1.15; }
 /** How closed the cloud deck is: 0 open sky, 1 overcast */
@@ -171,7 +180,10 @@ vec4 inject(int slice) {
     den *= mix(0.25, 1.0, smoothstep(4.0, 55.0, z));
     float vis = terrainSun(p, U_SH); if (vis > 0.01) vis *= shadowHard(p, U_SM, U_SM_c) * mix(1.0, cloudShadow(p, U_noise), .7); float c = dot(normalize(dir), u.sunDir.xyz); float ph = mix(hg(c, 0.76), hg(c, 0.15), 0.45);
     vec3 S = (u.sunColor.rgb * vis * ph + fogAmbient(U_sh)) * den;
-    for (uint i = 0u; i < u.counts.x; i++) { vec3 l = u.lightPos[i].xyz - p; float d2 = dot(l, l), r = u.lightPos[i].w; if (d2 < r * r) S += u.lightCol[i].rgb * sq(saturate(1.0 - d2 / (r * r))) / (d2 + .4) * den * mix(0.25, 0.8, u.skySun.w); }      // lamps glow in the night fog
+    // at night the air near the ground is damp and drifts in wisps, even close by, where only the lamps show it
+    float damp_ = 0.0; if (u.skySun.w > .02) { float g = p.y - heightAt(U_H, p.xz); vec3 q = p * vec3(.16, .34, .16) + vec3(u.wind.x, -.12, u.wind.y) * u.camPos.w * .10;
+        damp_ = .030 * u.post.z * u.skySun.w * exp(-max(g, 0.0) / 3.2) * smoothstep(.35, .75, textureLod(U_N3, q / 3.0, 0.0).x) * shelter(p).y; den += damp_ * .35; }
+    for (uint i = 0u; i < u.counts.x; i++) { vec3 l = u.lightPos[i].xyz - p; float d2 = dot(l, l), r = u.lightPos[i].w; if (d2 < r * r) S += u.lightCol[i].rgb * sq(saturate(1.0 - d2 / (r * r))) / (d2 + .4) * (den * mix(0.25, 0.8, u.skySun.w) + damp_) * lampOpen(i, l.y / max(sqrt(d2), .01)); }      // lamps glow in the night fog
     vec4 cur = vec4(S, den);
     // reproject at the froxel centre
     float zc = froxelZ((float(id.z) + 0.5) / dim.z); vec2 uc = (vec2(id.xy) + 0.5) / dim.xy; vec3 pc = u.camPos.xyz + (u.camFwd.xyz + u.camRight.xyz * (uc.x * 2.0 - 1.0) + u.camUp.xyz * (1.0 - uc.y * 2.0)) * zc; vec4 q = u.prevViewProjNJ * vec4(pc, 1);
@@ -206,10 +218,26 @@ void main() {
 // distant haze beyond the froxel volume: blue extinction, sky-coloured in-scatter
 vec3 applyFar(vec3 c, vec3 P, sampler2D Sky, sampler2D sh) {
     vec3 v = P - u.camPos.xyz; float dist = length(v); vec3 d = v / max(dist, 1e-3); float x = max(dist - FROXEL_FAR * 0.0, 0.0);
-    float y0 = max(u.camPos.y, 0.0), y1 = max(P.y, 0.0); float H = 130.0; float dy = y1 - y0; float avg = abs(dy) > 1.0 ? H * (exp(-y0 / H) - exp(-y1 / H)) / dy : exp(-y0 / H); vec3 ext = (vec3(.00016, .00022, .00033) + 0.0004 * avg * u.post.z * (0.75 + 0.25 * u.weather.y)) * x; vec3 T = exp(-ext);
+    float y0 = max(u.camPos.y, 0.0), y1 = max(P.y, 0.0); float H = 130.0; float dy = y1 - y0; float avg = abs(dy) > 1.0 ? H * (exp(-y0 / H) - exp(-y1 / H)) / dy : exp(-y0 / H); vec3 ext = (vec3(.00011, .00016, .00026) + 0.00022 * avg * u.post.z * (1.0 - 0.09 * (u.weather.y - 1.0))) * x; vec3 T = exp(-ext);
     vec3 in_ = skyLUT(Sky, normalize(vec3(d.x, max(d.y, 0.0) * 0.5 + 0.035, d.z)), u.skySun.xyz); in_ = mix(in_, fogAmbient(sh), 0.35);
+    in_ *= mix(vec3(1), vec3(.80, .97, 1.24), min(.55 * u.look.w, 1.2) * smoothstep(-.02, .10, u.skySun.y) * (1.0 - .8 * smoothstep(.3, .95, dot(d, u.skySun.xyz))));      // distance is blue, but for where the sun stands
     float shut = deckClosed(); vec3 deck = shut > 0.0 ? deckLight(d, sh) : vec3(0); in_ = mix(in_, deck, shut); c = c * T + in_ * (1.0 - T);
     float pr = rainVeil(); if (pr > 0.0) { float k = exp(-pr * max(dist - 6.0, 0.0)); c = c * k + precipHaze(deck, sh) * (1.0 - k); } return c;
+}
+// Mist in the far valley, where the froxels do not reach: banks of it on the low ground, that treetops and hills stand out of. Around sunrise
+// thick, at dusk a little
+vec3 farMist(vec3 c, vec3 P, vec3 sunL, sampler2D sh, sampler2D noise) {
+    float much = min((u.weather.y - 1.0) / 3.5, 2.5) * (1.0 - deckClosed()); const float TOP = 26.0; if (much < .02) return c;
+    vec3 v = P - u.camPos.xyz; float dist = length(v), a = 180.0 / dist, b = 1.0; if (a >= 1.0) return c;
+    if (abs(v.y) > .01) { float t0 = -u.camPos.y / v.y, t1 = (TOP - u.camPos.y) / v.y; a = max(a, min(t0, t1)); b = min(b, max(t0, t1)); } else if (u.camPos.y > TOP) return c;
+    if (b <= a) return c; float tau = 0.0; const int N = 6;
+    for (int i = 0; i < N; i++) {
+        float t = mix(a, b, (float(i) + ign(gl_FragCoord.xy, u.params.x)) / float(N)); vec3 p = u.camPos.xyz + v * t; vec2 q = p.xz + u.wind.xy * u.camPos.w * .6;
+        float n = textureLod(noise, q / 1450.0, 0.0).x * .6 + textureLod(noise, q / 390.0 + .37, 0.0).w * .4, bank = smoothstep(.47, .58, n);
+        tau += bank * exp(-max(p.y - 2.0 - 9.0 * (n - .4) * 2.0, 0.0) / 5.0) * smoothstep(180.0, 480.0, t * dist);
+    }
+    float T = exp(-min(tau / float(N) * (b - a) * dist * .030 * much, 3.5)); vec3 d = v / dist; float ph = mix(hg(dot(d, u.sunDir.xyz), .6), hg(dot(d, u.sunDir.xyz), .1), .6);
+    return mix(fogAmbient(sh) * 1.25 + sunL * ph * 1.3, c, T);
 }
 // clouds and sky seen through falling rain
 vec3 skyHaze(vec3 c, vec3 d, sampler2D sh) { float pr = rainVeil(); if (pr <= 0.0) return c; float k = exp(-pr * min(420.0 / max(d.y, 0.03), 6000.0)); return c * k + precipHaze(deckLight(d, sh), sh) * (1.0 - k); }
@@ -226,7 +254,7 @@ uniform sampler2D U_sh;
 void main() {
     uvec2 id = uvec2(gl_FragCoord.xy);
     vec2 uv = (vec2(id) + 0.5) * u.renderSize.zw; float d = texelFetch(U_D, ivec2(id), 0).x; vec3 c; float z = FROXEL_FAR;
-    if (d <= 0.0) { vec3 rd = rayDir(uv); c = skyWithClouds(rd, U_Sky, U_Cl, true) * (1.0 - 0.45 * u.skySun.w); if (u.skySun.w > 0.01 && rd.y > 0.0) c += nightSky(rd, U_noise) * textureLod(U_Cl, cloudUV(rd), 0.0).a; c = skyHaze(c, rd, U_sh); } else { z = linDepth(d); c = applyFar(texelFetch(U_Lit, ivec2(id), 0).rgb, worldFromDepth(uv, d), U_Sky, U_sh); }
+    if (d <= 0.0) { vec3 rd = rayDir(uv); c = skyWithClouds(rd, U_Sky, U_Cl, true) * (1.0 - 0.45 * u.skySun.w); if (u.skySun.w > 0.01 && rd.y > 0.0) c += nightSky(rd, U_noise) * textureLod(U_Cl, cloudUV(rd), 0.0).a; c = skyHaze(c, rd, U_sh); } else { z = linDepth(d); vec3 P = worldFromDepth(uv, d); c = farMist(texelFetch(U_Lit, ivec2(id), 0).rgb, P, u.sunColor.rgb, U_sh, U_noise); c = applyFar(c, P, U_Sky, U_sh); }
     float rnd = ign(vec2(id), u.params.x + 3.0) - .5; vec3 fc = vec3(uv + vec2(rnd, fract(rnd * 17.3) - .5) * 0.9 / vec2(FROXEL_W, FROXEL_H), froxelS(z) - 0.5 / float(FROXEL_D)); vec4 f = textureLod(U_Fx, fc, 0.0); c = c * f.a + f.rgb; o = vec4(c, 1);
 }
 #pragma end

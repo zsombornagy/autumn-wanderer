@@ -170,7 +170,7 @@ void main() {
     if (t0 > 0.0 && t0 < far_) {
         int steps = int(mix(88.0, 46.0, saturate(d.y * 2.0)));
         float len = min(t1 - t0, 15000.0), dt = len / float(steps);
-        float tt = t0 + dt * ign(vec2(id), u.params.x * 0.0625);
+        float tt = t0 + dt * (float((id.x % 3u) * 3u + (id.y + id.x) % 3u * 4u % 9u % 3u) + 0.5) / 9.0;
         float wD = 0.0, wS = 0.0;
         for (int i = 0; i < steps && tr > 0.01; i++, tt += dt) {
             vec3 q = o3 + d * tt; vec3 p = vec3(q.x, length(q) - RG * 1000.0, q.z);
@@ -223,7 +223,11 @@ vec3 nightSky(vec3 d, sampler2D noise) {
 vec3 skyWithClouds(vec3 d, sampler2D S, sampler2D C, bool disk) {
     vec3 dd = normalize(vec3(d.x, max(d.y, 0.001), d.z));
     vec3 sky = skyLUT(S, dd, u.skySun.xyz);
-    vec4 cl = textureLod(C, cloudUV(dd), 0.0);
+    vec2 cu = cloudUV(dd); vec4 cl;
+    // the clouds are marched from a start dithered over 3 x 3 texels: seen directly, the mean over just as many cancels the pattern (in four taps)
+    if (disk) { vec2 n = vec2(textureSize(C, 0)), x = cu * n - 0.5, f = fract(x), g = floor(x) + 0.5, lo = (g - 1.0 + 1.0 / (2.0 - f)) / n, hi = (g + 1.0 + f / (1.0 + f)) / n, wl = (2.0 - f) / 3.0, wh = (1.0 + f) / 3.0;
+        cl = textureLod(C, lo, 0.0) * wl.x * wl.y + textureLod(C, vec2(hi.x, lo.y), 0.0) * wh.x * wl.y + textureLod(C, vec2(lo.x, hi.y), 0.0) * wl.x * wh.y + textureLod(C, hi, 0.0) * wh.x * wh.y; }
+    else cl = textureLod(C, cu, 0.0);
     if (disk && u.skySun.y > -0.02 && u.counts.z == 0u) { float c = dot(d, u.skySun.xyz); float s = smoothstep(0.999955, 0.999985, c); sky += s * u.sunColor.rgb * 1800.0 * cl.a * cl.a * (1.0 - smoothstep(.3, .7, u.weather2.x)); }
     vec3 c = sky * cl.a + cl.rgb;
     if (u.flash.w > 0.001) { vec3 f = normalize(u.flash.xyz * vec3(1, 0, 1) + vec3(0, 0.30, 0)); float k = dot(dd, f); c += u.flashCol.rgb * (1.0 - cl.a) * (0.015 + 0.11 * pow(saturate(k), 9.0)) * (0.5 + 1.5 * saturate(luma(cl.rgb) / max(luma(sky), 1e-4) * .6)); }      // the deck lights up from inside

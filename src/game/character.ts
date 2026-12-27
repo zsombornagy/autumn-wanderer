@@ -30,6 +30,8 @@ export class Character {
   accel = 0;
   lastSpeed = 0;
   gaze = 0;
+  /** the wind is strong enough that a hand is wanted on the hat */
+  holding = false;
   hatHold = 0;
   /** whether there is a hat to hold */
   hatted = true;
@@ -140,7 +142,15 @@ export class Character {
     const old = this.pos,
       np = mad(old, [Math.sin(this.heading), 0, Math.cos(this.heading)], this.speed * dt);
     w.collide(np, 0.3);
-    const gy = w.ground(np[0], np[2], old[1]),
+    // between two things too close together for the body, being pushed out of one puts it into the other: stay, rather than be thrown to and fro
+    const free: Vec3 = [...np];
+    w.collide(free, 0.3);
+    if (Math.hypot(free[0] - np[0], free[2] - np[2]) > 0.004) {
+      const back: Vec3 = [...old];
+      w.collide(back, 0.3);
+      if (Math.hypot(back[0] - old[0], back[2] - old[2]) < 0.02) [np[0], np[2]] = [old[0], old[2]];
+    }
+    const gy = w.under?.(np[0], np[2], old[1]) ?? w.ground(np[0], np[2], old[1]),
       span = Math.max(Math.hypot(np[0] - old[0], np[2] - old[2]), 1e-4);
     const deep = !this.flying && gy < -0.75 && gy < old[1],
       steep = this.flying ? gy > old[1] + 0.3 : (gy - old[1]) / span > 1.5 && gy - old[1] > 0.35,
@@ -203,7 +213,9 @@ export class Character {
       out = this.#out,
       wind = mul(env.wind, out),
       gale = wx.wind * out;
-    this.hatHold += ((this.hatted ? sstep(1.8, 2.3, gale) : 0) - this.hatHold) * damp(2.2, dt);
+    // the hand goes up to the hat or it does not: once there it stays until the wind has dropped, and never hovers halfway
+    this.holding = this.hatted && gale > (this.holding ? 1.75 : 2.1);
+    this.hatHold += (+this.holding - this.hatHold) * damp(2.2, dt);
     this.bow += (Math.max(wx.rain * 0.16 * out, this.pray * 0.45) + sstep(1.6, 2.6, gale) * 0.1 - this.bow) * damp(1.5, dt);
     const c = Math.cos(this.heading),
       s = Math.sin(this.heading),

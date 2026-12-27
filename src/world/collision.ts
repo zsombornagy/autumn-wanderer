@@ -21,6 +21,8 @@ export interface Solid {
   tread?: boolean;
   /** the ramp up a stair, for the body but not the feet, which go on its treads */
   ramp?: boolean;
+  /** the top of something low that is in the way (a bench, a pile of wood): to stand on for who comes from above; the thing itself is a wall */
+  lid?: boolean;
 }
 /** The height of a floor's top at a point in its frame (lz along its own z), and of its bottom: a ramp is a slab sheared to its slope */
 const topOf = (f: Solid, lz: number) => (f.slope ? f.y1 - f.slope * lz : f.y1);
@@ -39,6 +41,8 @@ export type Obstacle = [number, number, number, number];
 export interface Surface {
   /** the height to stand at; y: where the feet are now, so that a floor high overhead (a storey above) is not taken for the ground */
   ground(x: number, z: number, y?: number, feet?: boolean): number;
+  /** the same for a body, which spans narrow gaps */
+  under?(x: number, z: number, y: number): number;
   collide(p: Vec3, r: number): void;
   /** the underside of the floor overhead, if there is one */
   ceiling?(x: number, z: number, y: number): number;
@@ -70,6 +74,15 @@ export const STEP_UP = 0.7;
 const CELL = 8;
 /** How far round a solid its cells reach: what is nearer a point than this is always found in the point's cell */
 const PAD = 1.2;
+/** Half a stride's width, in four directions */
+const SPAN = [
+  [0.2, 0],
+  [0, 0.2],
+  [0.14, 0.14],
+  [0.14, -0.14],
+];
+/** What reaches no higher above the ground than this can be stood on, m */
+const LOW = 1.1;
 
 export class Collision implements Surface {
   /** round obstacles for walking: x, z, radius */
@@ -88,6 +101,7 @@ export class Collision implements Surface {
     this.obstacles.add(o[0], o[2], o, Math.abs(o[3]) + PAD);
   }
   addWall(o: Solid) {
+    if (o.y1 - this.terrain(o.x, o.z) < LOW && Math.min(o.hx, o.hz) >= 0.15) this.addFloor({ ...o, lid: true });
     this.walls.add(o.x, o.z, o, Math.hypot(o.hx, o.hz) + PAD);
   }
   addFloor(o: Solid) {
@@ -98,6 +112,15 @@ export class Collision implements Surface {
    *  in the pagoda's hall the floors of the storeys above are not the ground */
   ground(x: number, z: number, y = Infinity, feet = false) {
     return Math.max(this.terrain(x, z), this.floorAt(x, z, y, feet)?.top ?? -Infinity);
+  }
+  /** The same for a body rather than a point: a gap narrower than its feet are apart is spanned, not sunk into (between a veranda and a bench) */
+  under(x: number, z: number, y: number) {
+    let g = this.ground(x, z, y);
+    for (const [dx, dz] of SPAN) {
+      const a = this.ground(x + dx, z + dz, y);
+      if (a > g) g = Math.max(g, Math.min(a, this.ground(x - dx, z - dz, y)));
+    }
+    return g;
   }
   /** The highest floor at x, z (no higher than a step, STEP_UP, above y), and the height of its top there; null over open land.
    *  feet: where a foot goes down, on a stair's treads rather than the ramp under them */
@@ -148,7 +171,7 @@ export class Collision implements Surface {
     }
     // and floors, from below or the side: the camera under a storey's floor stays under it
     for (const o of this.floors.at(p[0], p[2])) {
-      if (o.tread) continue;
+      if (o.tread || o.lid) continue;
       const [lx, lz] = local(o, p[0], p[2]),
         top = topOf(o, clamp(lz, -o.hz, o.hz)),
         dy = Math.max(top - (o.y1 - o.y0) - p[1], 0, p[1] - top),
@@ -180,7 +203,7 @@ export class Collision implements Surface {
     };
     for (const o of this.walls.at(p[0], p[2])) if ((o.hx >= 0.35 || o.hz >= 0.35) && o.y1 - o.y0 > 1.7) box(o, o.y0, o.y1);
     for (const o of this.floors.at(p[0], p[2])) {
-      if (o.tread) continue;
+      if (o.tread || o.lid) continue;
       const [, lz] = local(o, p[0], p[2]),
         top = topOf(o, clamp(lz, -o.hz, o.hz));
       if (top > ground) box(o, top - (o.y1 - o.y0), top);
@@ -204,7 +227,7 @@ export class Collision implements Surface {
   ceiling(x: number, z: number, y: number) {
     let low = Infinity;
     for (const f of this.floors.at(x, z)) {
-      if (f.tread) continue;
+      if (f.tread || f.lid) continue;
       const [lx, lz] = local(f, x, z);
       if (Math.abs(lx) > f.hx || Math.abs(lz) > f.hz) continue;
       const under = topOf(f, lz) - (f.y1 - f.y0);
@@ -219,7 +242,7 @@ export class Collision implements Surface {
     for (let pass = 0; pass < 2; pass++) {
       for (const o of this.walls.at(p[0], p[2])) if (o.y0 <= p[1] + 1.7 && o.y1 >= p[1] + 0.36) push(o, p, r);
       for (const o of this.floors.at(p[0], p[2])) {
-        if (o.tread) continue;
+        if (o.tread || o.lid) continue;
         const [, lz] = local(o, p[0], p[2]),
           top = topOf(o, clamp(lz, -o.hz, o.hz));
         if (top > p[1] + STEP_UP && top - (o.y1 - o.y0) < p[1] + 1.7) push(o, p, r);
