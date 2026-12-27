@@ -4,14 +4,16 @@
 import type { Vec3 } from '../math.js';
 import { breathe } from '../breathe.js';
 import { heightAt } from './terrain.js';
-import { makeBranch, makeBroadleaf, makeCedar, makeRock, makeShrub, type TreeModel } from './nature.js';
-import { PAGODA_YAW, makeLantern, makePagoda, makePier, makeStep, makeTorii } from './buildings.js';
+import { makeCourt } from './court.js';
+import { makeBranch, makeBroadleaf, makeCedar, makeRock, makeSapling, makeShrub, makeUndergrowth, type TreeModel } from './nature.js';
+import { PAGODA_YAW, makeLantern, makePier, makeStep, makeTorii } from './buildings.js';
 import { place, ROCK_FLATNESS } from './placement.js';
 import type { Path } from './path.js';
-import { plans, type Plan, type Site } from './village.js';
+import type { Site } from './village.js';
+import { buildHere, type Buildings, type MadePlan, type Shape } from './builders.js';
 import { solidOf, toWorld, type Footing, type Parts, type Placement } from './parts.js';
 import { Collision, type Obstacle, type Post } from './collision.js';
-import type { Mesh as Shape } from './mesh.js';
+import { Mesh } from './mesh.js';
 
 /** Where the pagoda stands, on its hill above the lake */
 export const PAGODA: Vec3 = [-130, 46, -262];
@@ -28,18 +30,22 @@ export interface Placed {
   extra: Float32Array;
 }
 
-/** The species: five broadleaf trees (maples and ginkgos), three cedars, two shrubs */
+/** The species: five broadleaf trees (maples and ginkgos), three cedars, two shrubs, and what grows in the shade: two young cedars, a young maple, a tall bush */
 const species = (): TreeModel[] => [
   makeBroadleaf(11, 0, 10, 1.15),
   makeBroadleaf(23, 0, 8, 1.3),
   makeBroadleaf(37, 0, 11.5, 1.05),
   makeBroadleaf(41, 1, 13, 0.92),
   makeBroadleaf(59, 1, 11, 1.0),
-  makeCedar(61, 21),
-  makeCedar(73, 25),
-  makeCedar(89, 17),
+  makeCedar(61, 25),
+  makeCedar(73, 30),
+  makeCedar(89, 20),
   makeShrub(98),
   makeShrub(99),
+  makeSapling(107, 2.6),
+  makeSapling(113, 3.8),
+  makeUndergrowth(127, 0, 3),
+  makeUndergrowth(131, 3, 2.1),
 ];
 
 export class World {
@@ -50,8 +56,8 @@ export class World {
   readonly path: Path;
   readonly sites: Site[];
   /** the buildings' plans (village.ts), indexed by Site.plan */
-  plans: Plan[] = [];
-  /** where the pier starts; lamps: position, radius, colour (7 floats each); rooms: centre xyz, yaw, half size xyz, 1 (8 floats each) */
+  plans: MadePlan[] = [];
+  /** where the pier starts; lamps: position, radius, colour (7 floats each); rooms: centre xyz, yaw, half size xyz, 1 or 2 with paper windows (8 floats each) */
   pier: Vec3 = [0, 0, 0];
   lights = new Float32Array(0);
   rooms = new Float32Array(0);
@@ -64,20 +70,48 @@ export class World {
   /** where trees stand, 1024 x 1024 RG bytes, for the grass and the terrain */
   treeMap: Uint8Array = new Uint8Array(0);
 
+  /** whether there is a flagstone of the pagoda's court at x, z */
+  #flagged: (x: number, z: number) => boolean = () => false;
+
   private constructor(land: Land) {
     this.h = land.h;
     this.path = land.path;
     this.sites = land.sites;
   }
-  /** Builds the valley on the land. tick lets the page draw its progress between the long steps */
-  static async build(land: Land, tick: (text: string, part: number) => Promise<void> = breathe) {
+  /** Builds the valley on the land. tick lets the page draw its progress between the long steps; buildings: if they are already being made */
+  static async build(land: Land, tick: (text: string, part: number) => Promise<void> = breathe, buildings?: Promise<Buildings>) {
     const w = new World(land),
       kinds = species(),
       rocks = ROCK_FLATNESS.map((f, k) => [makeRock(100 + k * 7, 5, f), makeRock(100 + k * 7, 3, f)]);
-    const village = (w.plans = plans()),
-      pagoda = makePagoda(),
-      pier = makePier();
-    const props = [
+    const { pagoda, plans: village } = buildings ? await buildings : buildHere(),
+      pier = makePier(),
+      court = new Mesh();
+    w.plans = village;
+    {
+      // the ground before it, in its frame
+      const at = { x: PAGODA[0], y: PAGODA[1], z: PAGODA[2], yaw: PAGODA_YAW },
+        c = Math.cos(PAGODA_YAW),
+        s = Math.sin(PAGODA_YAW),
+        way = Array.from({ length: 60 }, (_, k): [number, number] => {
+          const q = w.path.at(w.path.length - 0.6 * k),
+            dx = q.x - at.x,
+            dz = q.z - at.z;
+          return [dx * c - dz * s, dx * s + dz * c];
+        });
+      const on = makeCourt(
+        court,
+        (x, z) => {
+          const p = toWorld(at, [x, 0, z]);
+          return heightAt(w.h, p[0], p[2]) - at.y;
+        },
+        way,
+      );
+      w.#flagged = (x, z) => {
+        const [dx, dz] = [x - at.x, z - at.z];
+        return Math.hypot(dx, dz) < 48 && !!on(dx * c - dz * s, dx * s + dz * c);
+      };
+    }
+    const props: Shape[] = [
       pagoda.mesh,
       makeTorii(true),
       makeTorii(false),
@@ -105,13 +139,14 @@ export class World {
     w.species = kinds.map((model, k) => ({ model, at: placed(at.trees[k], 13) }));
     w.rocks = rocks.map(([hi, lo], k) => ({ hi, lo, at: placed(at.rocks[k], 12) }));
     w.props = props.map((shape, k) => ({ shape, at: placed(at.props[k], 11) }));
+    w.props.push({ shape: court, at: w.props[0].at });
     return w;
   }
   /** A building into the world: its walls and floors into collision, its rooms and lamps onto the lists */
-  #build(at: Placement, p: Parts, lights: number[], rooms: number[]) {
+  #build(at: Placement, p: Omit<Parts, 'mesh'>, lights: number[], rooms: number[]) {
     for (const b of p.solids) this.collision.addWall(solidOf(at, b));
     for (const b of p.floors) this.collision.addFloor(solidOf(at, b));
-    for (const b of p.rooms) rooms.push(...toWorld(at, b.c), at.yaw, ...b.h, 1);
+    for (const b of p.rooms) rooms.push(...toWorld(at, b.c), at.yaw, ...b.h, p.paper ? 2 : 1);
     for (let i = 0; i < p.lights.length; i += 7)
       lights.push(...toWorld(at, [p.lights[i], p.lights[i + 1], p.lights[i + 2]]), ...p.lights.slice(i + 3, i + 7));
   }
@@ -126,6 +161,7 @@ export class World {
       land = this.heightAt(x, z);
     if (f && f.top >= land - 0.01) return f.floor.footing ?? 'wood';
     if (land < 0.05) return 'water';
+    if (this.#flagged(x, z)) return 'stone';
     const c = this.path.closest(x, z);
     return c.d < c.width ? 'path' : 'grass';
   }

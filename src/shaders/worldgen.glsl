@@ -230,14 +230,14 @@ MatOut evalMaterial(uint layer, vec2 uv) {
         c = mix(c, vec3(.27, .18, .13), step(0.8, fract(id * 5.3)) * 0.6);
         c *= 0.85 + 0.3 * (tfbm(uv * 40.0, vec2(40), 3, 33.0) + .5);
         m.alb = mix(vec3(.10, .08, .06), c, smoothstep(0.05, 0.3, h)); m.h = h; m.rough = 0.7; break; }
-    case MAT_BARK: {
-        vec2 q = uv + 0.05 * vec2(tfbm(uv * 4.0, vec2(4), 4, 41.0), 0);
-        float r = tridge(q * vec2(12, 3), vec2(12, 3), 5, 42.0);
-        vec3 w = worley(q * vec2(10, 3), vec2(10, 3), 43.0, 1.0);
-        float plate = smoothstep(0.02, 0.28, w.y - w.x);
-        m.h = plate * 0.62 + r * 0.38;
-        m.alb = mix(vec3(.045, .034, .026), vec3(.205, .165, .13), saturate(m.h * 1.1 - .1));
-        m.alb = mix(m.alb, vec3(.13, .15, .085), smoothstep(.1, .4, tfbm(uv * 5.0, vec2(5), 4, 44.0)) * .4); m.rough = 0.93; break; }
+    case MAT_BARK: {                                        // a cedar's: long strips of fibre that part, overlap and fray, rust brown below and weathered grey on top
+        vec2 q = uv + vec2(.022 * tfbm(uv * vec2(3, 2), vec2(3, 2), 4, 41.0) + .006 * gnoise(uv * vec2(14, 9), vec2(14, 9), 47.0), 0);
+        float a = gnoise(q * vec2(15, 1), vec2(15, 1), 42.0), b = gnoise(q * vec2(31, 3), vec2(31, 3), 43.0), fib = tfbm(q * vec2(96, 6), vec2(96, 6), 3, 45.0), hair = gnoise(q * vec2(230, 11), vec2(230, 11), 46.0);
+        float strip = 1.0 - abs(a + .45 * b) * 1.7, gap = smoothstep(.10, .0, abs(a + .35 * b)) * smoothstep(-.35, .2, gnoise(q * vec2(9, 4), vec2(9, 4), 48.0));
+        m.h = saturate(.46 + .26 * strip * .5 + .34 * fib + .10 * hair + .12 * b - .34 * gap);
+        float grey = smoothstep(.40, .78, m.h + .35 * tfbm(uv * vec2(5, 3), vec2(5, 3), 4, 49.0));
+        m.alb = mix(vec3(.105, .066, .046), vec3(.195, .150, .118), grey) * (.72 + .55 * fib + .22 * hair + .25 * (m.h - .4)) * mix(1.0, .45, gap);
+        m.alb = mix(m.alb, vec3(.12, .14, .075), smoothstep(.12, .42, tfbm(uv * 5.0, vec2(5), 4, 44.0)) * .35); m.rough = .94; break; }
     case MAT_WOOD: {                                        // neutral, tinted by vertex colour; grain along v
         float b = floor(uv.x * 6.0); float fx = fract(uv.x * 6.0);
         vec2 q = vec2(uv.x * 6.0, uv.y);
@@ -250,6 +250,24 @@ MatOut evalMaterial(uint layer, vec2 uv) {
         m.alb = vec3(v) * mix(0.35, 1.0, gapd);
         float worn = smoothstep(0.12, 0.4, tfbm(uv * vec2(8, 3), vec2(8, 3), 5, 55.0));
         m.alb *= mix(1.0, 0.72, worn); m.rough = 0.55 + 0.2 * worn + 0.12 * f; break; }
+    case MAT_TIMBER: {                                      // one old piece: grain along v that swings round knots, drying cracks that open and close, silvery ridges
+        vec2 q = uv; float bend = 0.0, knot = 0.0;
+        for (int k = 0; k < 5; k++) { vec4 r = vec4(hash12(vec2(float(k), 131.0)), hash12(vec2(float(k), 132.0)), hash12(vec2(float(k), 133.0)), hash12(vec2(float(k), 134.0)));
+            vec2 d = uv - r.xy; d -= round(d); float w = exp(-(sq(d.x / .035) + sq(d.y / .09))); bend += sign(d.x) * w * .022; knot = max(knot, smoothstep(1.0, .55, length(d / vec2(.011, .019)) + .3 * r.w)); }
+        q.x += bend + .012 * tfbm(uv * vec2(3, 2), vec2(3, 2), 3, 135.0);
+        float ring = gnoise(vec2(q.x * 46.0, uv.y * 2.0), vec2(46, 2), 136.0), fib = tfbm(vec2(q.x * 190.0, uv.y * 7.0), vec2(190, 7), 3, 137.0), fine = gnoise(vec2(q.x * 420.0, uv.y * 14.0), vec2(420, 14), 138.0);
+        float where_ = smoothstep(.02, .30, gnoise(vec2(q.x * 21.0, uv.y * 3.0), vec2(21, 3), 139.0)), line = abs(gnoise(vec2(q.x * 30.0, uv.y * 1.0), vec2(30, 1), 140.0)), crack = where_ * smoothstep(.055, .012, line);
+        m.h = saturate(.62 + .13 * ring + .20 * fib + .06 * fine - .5 * crack - .12 * knot);
+        m.alb = vec3(.62, .60, .57) * (1.0 + .24 * ring + .34 * fib + .14 * fine) * (1.0 + .22 * tfbm(uv * vec2(5, 2), vec2(5, 2), 4, 141.0)) * mix(1.0, .22, crack);
+        m.alb = mix(m.alb, vec3(.24, .17, .12), .8 * knot); m.rough = .74 + .12 * fib + .1 * crack; break; }
+    case MAT_THATCH: {                                      // reed laid down the roof, v along it: thousands of thin stalks, in tufts, greyed on top, dark between
+        float tuft = gnoise(uv * vec2(34, 7), vec2(34, 7), 151.0); vec2 q = uv + vec2(.010 * tuft + .004 * gnoise(uv * vec2(60, 24), vec2(60, 24), 152.0), 0);
+        float top = 0.0, id = 0.0;
+        for (int k = 0; k < 3; k++) {                       // three layers of stalks, each broken off somewhere along its length
+            float n = 150.0 + 40.0 * float(k); vec2 g = vec2(q.x * n, uv.y * (7.0 + 2.0 * float(k)) + 3.0 * hash12(vec2(mod(floor(q.x * n), n), float(k) + 153.0))); float c = mod(floor(g.x), n), r = hash12(vec2(c, mod(floor(g.y), 7.0 + 2.0 * float(k)) + 17.0 * float(k) + 154.0));
+            float across = sqrt(saturate(1.0 - sq((fract(g.x) - .5) * 2.1))), hh = across * (.45 + .55 * r) * smoothstep(0.0, .06, fract(g.y)); if (hh > top) { top = hh; id = r; } }
+        m.h = saturate(.15 + .62 * top + .16 * tuft); float grey = saturate(.5 + 1.4 * tfbm(uv * vec2(6, 4), vec2(6, 4), 4, 155.0));
+        m.alb = mix(vec3(.55, .43, .27), vec3(.45, .40, .32), grey) * (.62 + .75 * id) * (.22 + .92 * top); m.alb = mix(m.alb, vec3(.24, .17, .10), .5 * smoothstep(.1, .5, tfbm(uv * vec2(9, 3), vec2(9, 3), 4, 156.0))); m.rough = .92; break; }
     case MAT_TILE: {                                        // kawara roof: u across, v down the slope
         vec2 q = uv * vec2(8, 8);
         float row = floor(q.y), fx = fract(q.x), fy = fract(q.y);
@@ -318,7 +336,7 @@ MatOut evalMaterial(uint layer, vec2 uv) {
     return m;
 }
 
-const float matBump[MAT_COUNT] = float[MAT_COUNT]( 5.0, 4.0, 11.0, 2.0, 9.0, 10.0, 3.0, 9.0, 1.6, 10.0, 5.0, 4.0, 2.5 );
+const float matBump[MAT_COUNT] = float[MAT_COUNT]( 5.0, 4.0, 11.0, 2.0, 9.0, 10.0, 3.0, 9.0, 1.6, 10.0, 5.0, 4.0, 2.5, 7.0, 9.0 );
 
 #pragma kernel gen_material_color
 layout(location = 0) out vec4 o;
@@ -394,28 +412,26 @@ void main() {
     vec2 uv = (vec2(id) + 0.5) / float(U_outSize.x);
     vec2 p = uv * 2.0 - 1.0; p.y = -p.y;        // y up, branch enters from the bottom centre
     vec4 c = vec4(0.5, 0.5, 0.5, 0); vec3 n = vec3(0, 0, 1); float ao = 1.0, thick = 0.5;
-    if (U_layer == 2u) {                         // cedar spray: drooping twigs covered by needles
-        float cover = -1.0;
-        for (int b = 0; b < 15; b++) {
-            float s = float((b % 2 == 0) ? 1 : -1);
-            float y0 = -0.95 + 0.118 * float(b);
-            vec2 a = vec2(0, y0);
-            float L = b == 14 ? 0.2 : 0.92 * (1.0 - 0.052 * float(b)) * (0.8 + 0.3 * hash11(float(b) * 1.7));
-            vec2 d = b == 14 ? vec2(0, 1) : normalize(vec2(s, 0.62 + 0.25 * hash11(float(b) + 4.0)));
-            float t; float ds = sdSeg(p, a, a + d * L, t);
-            vec2 rel = p - (a + d * L * t);
-            float side = dot(rel, vec2(-d.y, d.x));
-            float nid = floor((t * L - abs(side) * 0.7) * 46.0) + (float(side > 0.0 ? 100 : 0)) + float(b * 200);
-            float nl = 0.115 * (1.0 - 0.55 * t) * (0.7 + 0.5 * hash11(nid));
-            float stripe = abs(fract((t * L - abs(side) * 0.7) * 46.0) - 0.5);
-            float cov = float((ds < 0.011) ? 1 : ((ds < nl && stripe < 0.36 * (1.0 - 0.6 * ds / nl)) ? 1 : -1));
-            if (cov > 0.0) {
-                cover = 1.0;
-                float v = ds < 0.011 ? 0.35 : 0.55 + 0.5 * hash11(nid + 9.0) * smoothstep(0.0, nl, ds) + 0.25 * t;
-                c.rgb = vec3(v); n = normalize(vec3(side > 0.0 ? 0.45 : -0.45, 0.2, 1)); ao = 0.6 + 0.4 * smoothstep(0.0, 0.07, ds);
+    if (U_layer == 2u) {                         // cedar spray: a twig with side twigs that fork again, each a slender rope of short needles that curve forward
+        float top = -1.0;
+        for (int b = 0; b < 12; b++) {
+            float hb = hash11(float(b) * 1.7 + .3), hc = hash11(float(b) + 4.0), s = (b & 1) == 0 ? 1.0 : -1.0, y0 = -.90 + .128 * float(b) + .05 * (hc - .5);
+            vec2 a = vec2(.02 * sin(y0 * 5.0), y0), d = b == 11 ? vec2(.05, 1) : normalize(vec2(s, .45 + .9 * hc + .05 * float(b)));
+            float L = b == 11 ? .40 : (.98 - .052 * float(b)) * (.50 + .55 * hb);
+            for (int k = 0; k < 5; k++) {                // the side twig itself, then its forks to both sides
+                float at = k == 0 ? 0.0 : .14 + .15 * float(k) + .05 * hash11(float(b * 7 + k)), sk = (k & 1) == 0 ? 1.0 : -1.0, lk = k == 0 ? L : L * (.50 - .06 * float(k)) * (.55 + .7 * hash11(float(b * 11 + k)));
+                float turn = k == 0 ? 0.0 : sk * (.55 + .25 * hash11(float(b * 5 + k))); vec2 dk = vec2(d.x * cos(turn) - d.y * sin(turn), d.x * sin(turn) + d.y * cos(turn)), o = a + d * L * at;
+                vec2 rel = p - o; float along = clamp(dot(rel, dk), 0.0, lk), t = along / lk; vec2 mid = o + dk * along + vec2(0, .10 * lk * t * t); rel = p - mid;   // its end turns up to the light
+                float side = dot(rel, vec2(-dk.y, dk.x)), ds = length(rel), id = float(b * 40 + k);
+                float slant = (along - abs(side) * 1.25) * 40.0, cell = floor(slant) + (side > 0.0 ? 211.0 : 0.0) + id * 97.0, hn = hash11(cell), nl = .034 * (1.0 - .45 * t) * (.65 + .7 * hn);
+                float needle = abs(fract(slant) - .5); bool on = ds < .010 * (1.0 - .6 * t) || (ds < nl && needle < .46 * (1.0 - .62 * ds / nl)); if (!on) continue;
+                float level = float(k) * .1 + hash11(id) + .3 * hn; if (level < top) continue; top = level;
+                float v = .50 + .30 * smoothstep(0.0, nl, ds) + .30 * t + .22 * (hn - .5) + .16 * (hash11(id + 3.0) - .5); c = vec4(v * .98, v, v * .92, 1);
+                n = normalize(vec3(vec2(-dk.y, dk.x) * clamp(side / .03, -1.0, 1.0) * .75, 1)); ao = .5 + .5 * smoothstep(0.0, .026, ds) * (.6 + .4 * t);
             }
         }
-        c.a = float(cover > 0.0 ? 1 : 0);
+        float ds = abs(p.x - .02 * sin(p.y * 5.0)); if (p.y < .7 && ds < .014 * (1.0 - .5 * (p.y + 1.0) * .5)) { c = vec4(.42, .33, .26, 1); thick = 0.0; n = vec3(0, 0, 1); ao = .7; }
+        if (max(abs(p.x), abs(p.y)) > .985) c.a = 0.0;
     } else {
         uint kind = U_layer == 3u ? 2u : U_layer;
         int N = kind == 0u ? 66 : (kind == 1u ? 84 : 84);

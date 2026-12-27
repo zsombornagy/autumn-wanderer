@@ -1,7 +1,6 @@
 // The world on the GPU. Generating it: the land is shaped by the worldgen kernels and its heights read back, the World (world/world.ts) is
 // built on them, and its shapes and instances are uploaded; then the textures are painted: noise, waves, cloud noise, materials, foliage.
 // The render parts draw from here, and ask the World (assets.world) what they need to know about places
-import { simplify } from '../world/simplify.js';
 import { MESH, type GPU, type Tex } from './gl.js';
 import { norm, type Nums, type Vec3 } from '../math.js';
 import { breathe } from '../breathe.js';
@@ -10,7 +9,7 @@ import { Path } from '../world/path.js';
 import { chooseSites, type Site } from '../world/village.js';
 import { PAGODA, World, type Placed } from '../world/world.js';
 import type { Kind } from '../world/nature.js';
-import type { Mesh as Shape } from '../world/mesh.js';
+import { buildInBackground, withSimpler, type Buildings, type Cells, type Shape } from '../world/builders.js';
 import type { Quality } from '../quality.js';
 
 /** A mesh on the GPU. low and shadow are simplified versions, for distance and for shadows */
@@ -48,7 +47,7 @@ export interface WorldTextures {
   fol1: Tex;
 }
 /** Material layers in matColor and matNormal (MAT in mesh.ts and worldgen.glsl) */
-export const MATERIALS = 13;
+export const MATERIALS = 15;
 const KERNELS = [
   'gen_height_base',
   'gen_height_erode',
@@ -71,10 +70,15 @@ export class Assets {
   models: Model[] = [];
   rocks: { hi: Mesh; lo: Mesh; at: Placed }[] = [];
   props: { mesh: Mesh; at: Placed }[] = [];
+  readonly #cells: Cells;
+  readonly #buildings: Promise<Buildings>;
   constructor(
     readonly gpu: GPU,
     readonly q: Quality,
   ) {
+    this.#cells = { low: q.lowCells, shadow: q.shadowCells, coarsest: q.coarsest };
+    // the page and the wanderer's body need a processor each too
+    this.#buildings = buildInBackground(this.#cells, Math.min(4, Math.max(1, (navigator.hardwareConcurrency || 4) - 2)));
     for (const k of KERNELS) gpu.program(k, { fs: k });
   }
 
@@ -97,7 +101,11 @@ export class Assets {
     t.normal = land.normal;
     t.ctrl = land.ctrl;
     await tick('Growing trees', 0.1);
-    const world = (this.world = await World.build({ h: land.h, path: land.path, sites }, (text, p) => tick(text, 0.1 + p * 0.1)));
+    const world = (this.world = await World.build(
+      { h: land.h, path: land.path, sites },
+      (text, p) => tick(text, 0.1 + p * 0.1),
+      this.#buildings,
+    ));
     this.models = world.species.map(({ model: m, at }, k) => ({
       kind: m.kind,
       w: m.size[0],
@@ -211,7 +219,7 @@ export class Assets {
   /** A shape onto the GPU. low: also build simplified versions for distance and for shadows */
   #mesh(name: string, shape: Shape, low = false): Mesh {
     const g = this.gpu.g,
-      m = shape.build(),
+      m = low ? withSimpler(shape.build(), this.#cells) : shape.build(),
       vao = g.createVertexArray();
     g.bindVertexArray(vao);
     const vb = this.gpu.buffer('ARRAY_BUFFER', m.vertices);
@@ -219,12 +227,8 @@ export class Assets {
     const ib = this.gpu.buffer('ELEMENT_ARRAY_BUFFER', m.indices),
       out: Mesh = { name, vao, vb, ib, count: m.indices.length, radius: m.radius };
     if (low)
-      for (const [k, cell, strict] of [
-        ['low', this.q.lowCells, true],
-        ['shadow', this.q.shadowCells, false],
-      ] as const) {
-        // a house brings its whole yard, so its radius is large: cells any coarser than this would swallow poles and tools, shadows and all
-        const ix = simplify(m.vertices, 10, m.indices, Math.min(m.radius / cell, this.q.coarsest), strict),
+      for (const k of ['low', 'shadow'] as const) {
+        const ix = m[k]!,
           vao = g.createVertexArray();
         g.bindVertexArray(vao);
         this.gpu.attributes(vb, 40, MESH);

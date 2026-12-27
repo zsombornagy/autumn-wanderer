@@ -164,12 +164,13 @@ export class Scenery {
 
     assets.models.forEach((m, k) => {
       // trees: two meshes up close, then impostors, with a cross-fade between each
-      const big = m.kind !== 3,
+      // young trees and bushes: as trees, but nearer by
+      const big = m.kind < 3 && m.h > 7,
         r0 = (big ? (m.kind === 2 ? 48 : 64) : 22) / zoom,
         r1 = (big ? (m.kind === 2 ? 135 : 170) : 60) / zoom,
         b0 = big ? 6 : 3,
         b1 = big ? 16 : 8,
-        rMax = big ? 1700 : 300;
+        rMax = big ? 1700 : m.h > 2 ? 260 : 300;
       const { n, inst: a, extra } = m.trees,
         D = this.dist,
         seen: number[] = [],
@@ -263,12 +264,12 @@ export class Scenery {
   draw(D: DrawLists) {
     const G = this.gpu,
       T = this.assets.tex,
-      mat = { C: T.matColor, Nn: T.matNormal, noise: T.noise2D };
+      mat = { C: T.matColor, Nn: T.matNormal, noise: T.noise2D, H: T.height };
     G.use('mesh', mat);
     this.#draw(D.mesh);
     G.use('tree', mat);
     this.#draw(D.wood);
-    G.use('leaf', { noise: T.noise2D, F0: T.fol0, F1: T.fol1 });
+    G.use('leaf', { noise: T.noise2D, F0: T.fol0, F1: T.fol1, H: T.height });
     this.#draw(D.leaf);
   }
   drawImpostors(D: DrawLists) {
@@ -289,9 +290,9 @@ export class Scenery {
       T = this.assets.tex;
     G.use('shMesh', {}, vp);
     this.#draw(D.shMesh[c]);
-    G.use('shTree', { noise: T.noise2D }, vp);
+    G.use('shTree', { noise: T.noise2D, H: T.height }, vp);
     this.#draw(D.shWood[c]);
-    G.use('shLeaf', { noise: T.noise2D, F0: T.fol0 }, vp);
+    G.use('shLeaf', { noise: T.noise2D, F0: T.fol0, H: T.height }, vp);
     this.#draw(D.shLeaf[c]);
   }
 

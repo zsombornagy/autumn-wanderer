@@ -25,7 +25,7 @@ MeshOut mesh_vs() {
     MeshVertex a = meshVertex(); Instance I = instance(); MeshOut o;
     o.op = a.p * I.posScale.w; o.on = a.n; o.wp = qrot(I.quat, o.op) + I.posScale.xyz; o.n = qrot(I.quat, o.on);
     vec3 pw = o.wp;
-    if ((a.mat & 0x4000u) != 0u) { float y = a.uv.y * I.posScale.w; pw = o.wp + flutter(o.wp, y, u.prevCamPos.w); o.wp += flutter(o.wp, y, u.camPos.w); }
+    if ((a.mat & 0x4000u) != 0u) { float y = a.uv.y * I.posScale.w; pw = o.wp + flutter(o.wp, y, u.prevCamPos.w, u.prevPlayer.xyz); o.wp += flutter(o.wp, y, u.camPos.w, u.player.xyz); }
     o.uv = a.uv; o.col = unpack4x8(a.color) * vec4(I.tint.rgb, 1); o.mat = a.mat; o.fade = I.tint.w; o.q = I.quat;
     o.pos = u.viewProj * vec4(o.wp, 1); o.cur = u.viewProjNJ * vec4(o.wp, 1); o.prev = u.prevViewProjNJ * vec4(pw, 1); return o;
 }
@@ -50,6 +50,21 @@ void paintWear(inout Surf s, inout vec3 N, vec3 G, vec3 col, vec3 p, float up, f
     vec3 wood = vec3(.36, .315, .26) * grain * (.85 + .3 * n2) * (1.0 - .35 * foot);
     s.alb = mix(paint, wood, bare); s.rough = mix(.56 + .22 * chalk, .88, bare); N = normalize(mix(G, N, mix(.45, 1.0, bare)));
 }
+// Burnt wood: the char has shrunk and cracked into small blocks, longer along the grain, black and faintly silvery on top, with ash in the cracks;
+// where the fire went out, weathered wood. q: round and along the timber, m; burnt 0..1
+void char_(inout Surf s, inout vec3 N, vec3 wp, vec2 q, float burnt) {
+    float n = vn3(wp * 7.0), k = smoothstep(.32, .62, burnt + .28 * n + .10 * vn3(wp * 31.0));
+    vec2 g = q * vec2(52.0, 27.0) + .55 * vec2(vn3(wp * 19.0), vn3(wp * 17.0 + 5.0)), c = floor(g), f = g - c; float d1 = 9.0, d2 = 9.0, id = 0.0;
+    for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) { vec2 o = vec2(i, j), h = hash22(c + o), r = o + .5 + (h - .5) * .8 - f; float d = dot(r, r); if (d < d1) { d2 = d1; d1 = d; id = h.x; } else d2 = min(d2, d); }
+    float e = sqrt(d2) - sqrt(d1), near = 1.0 - smoothstep(.25, .9, max(fwidth(g.x), fwidth(g.y))), crack = mix(.8, smoothstep(.0, .3 + .25 * n, e), near), dome = smoothstep(.0, .5, e) * near;
+    float ash = smoothstep(.45, .75, vn3(wp * 2.3 + 9.0) * .6 + .5 * max(N.y, 0.0) + .12 * n);
+    vec3 black = mix(vec3(.011, .0105, .011), vec3(.030, .0295, .031) * (.65 + .7 * id), crack); black = mix(black, vec3(.13, .127, .122) * (.7 + .3 * id), .5 * ash * mix(.9, .6, crack));
+    vec3 wood = s.alb * vec3(.46, .38, .31); wood = mix(wood, vec3(.045, .030, .020), smoothstep(.05, .45, burnt + .2 * n));
+    s.alb = mix(wood, black, k); s.rough = mix(.88, mix(.95, .58 + .25 * id, crack), k); s.ao = mix(s.ao, mix(.45, 1.0, crack), k);
+    float h = (.0022 * dome + .0016 * crack) * k * near; vec3 dx = dFdx(wp), dy = dFdy(wp), r1 = cross(dy, N), r2 = cross(N, dx); float det = dot(dx, r1);
+    N = normalize(abs(det) * N - sign(det) * (dFdx(h) * r1 + dFdy(h) * r2));
+}
+vec3 bump(vec3 N, vec3 wp, float h) { vec3 dx = dFdx(wp), dy = dFdy(wp), r1 = cross(dy, N), r2 = cross(N, dx); float det = dot(dx, r1); vec3 g = sign(det) * (dFdx(h) * r1 + dFdy(h) * r2); return normalize(abs(det) * N - g + 1e-12); }
 GBuf shadeMesh(MeshOut in_, sampler2DArray C, sampler2DArray Nn, sampler2D noise) {
     uint l = in_.mat & 0xffu; vec3 N = normalize(in_.n); Surf s; float metal = 0.0, transl = 0.0;
     if ((in_.mat & MATF_TRIPLANAR) != 0u) {
@@ -57,20 +72,34 @@ GBuf shadeMesh(MeshOut in_, sampler2DArray C, sampler2DArray Nn, sampler2D noise
         for (int k = 0; k < 3; k++) { if (w[k] < 0.02) continue; vec2 q = k == 0 ? in_.op.zy : k == 1 ? in_.op.xz : in_.op.xy; Surf t = sampleMat(C, Nn, l, q * sc);
             s.alb += t.alb * w[k]; s.h += t.h * w[k]; s.ao += t.ao * w[k]; s.rough += t.rough * w[k]; rn += w[k] * (k == 0 ? vec3(0, t.nts.y, t.nts.x) : k == 1 ? vec3(t.nts.x, 0, t.nts.y) : vec3(t.nts.x, t.nts.y, 0)); }
         N = normalize(N + qrot(in_.q, rn) * 0.9);
-    } else { s = sampleMat(C, Nn, l, in_.uv); N = perturb(N, in_.wp, in_.uv, s.nts); }
-    bool building = l == MAT_WOOD || l == MAT_PLASTER || l == MAT_TILE; vec3 G = normalize(in_.n);
+    } else { if (l == MAT_CLOTH && (in_.mat & MATF_FLUTTER) != 0u) in_.uv *= vec2(3.0, 6.0); /* uv.y is metres down from where it hangs */ s = sampleMat(C, Nn, l, in_.uv); N = perturb(N, in_.wp, in_.uv, s.nts); }
+    bool wooden = l == MAT_WOOD || l == MAT_TIMBER, building = wooden || l == MAT_PLASTER || l == MAT_TILE; vec3 G = normalize(in_.n);
     float out_ = building && u.counts.w > 0u ? 1.0 - shelter(in_.wp + G * .22).x : 1.0;
-    if ((in_.mat & MATF_PAINTED) != 0u) paintWear(s, N, G, in_.col.rgb, in_.op, G.y, out_);
+    if (l == MAT_WOOD && (in_.mat & MATF_CHARRED) != 0u) char_(s, N, in_.op, in_.uv, in_.col.r);
+    else if ((in_.mat & MATF_PAINTED) != 0u) paintWear(s, N, G, in_.col.rgb, in_.op, G.y, out_);
     else s.alb *= in_.col.rgb;
-    if (l == MAT_PLASTER) {                                          // rain running down from the eaves, earth splashed up from the ground
+    if (wooden && (in_.mat & (MATF_EMISSIVE | MATF_CHARRED | MATF_LATTICE)) == 0u) {      // edges are rubbed: pale and dry, and through the paint. They are where the surface turns sharply
+        float curv = length(fwidth(in_.n)) / max(length(fwidth(in_.wp)), 1e-5), rub = smoothstep(28.0, 75.0, curv) * smoothstep(-.35, .45, vn3(in_.op * 6.0) + .6 * vn3(in_.op * 27.0));
+        s.alb = mix(s.alb, vec3(.27, .235, .19) * (.55 + .9 * s.h), rub * mix(.45, .7, out_)); s.rough = mix(s.rough, .85, rub);
+    }
+    if (l == MAT_PLASTER && (in_.mat & MATF_CHARRED) != 0u) {        // paper: long pale fibres, clouds where it is thicker, brown rings where rain got at it
+        float cloud = vn3(in_.op * 7.0), fib = smoothstep(.35, .8, abs(vn3(in_.op * vec3(60.0, 13.0, 60.0)) - vn3(in_.op * vec3(17.0, 70.0, 17.0)))), wet = .6 * vn3(in_.op * 2.3 + 9.0) + .25 * cloud + .35 * smoothstep(1.6, .7, in_.op.y), ring = smoothstep(.05, .0, abs(wet - .42));
+        s.alb = in_.col.rgb * vec3(1.0, .95, .85) * (.62 + .09 * cloud + .06 * fib); s.alb = mix(s.alb, s.alb * vec3(.86, .76, .58), saturate(.55 * smoothstep(.30, .60, wet) + .45 * ring) * out_); s.rough = .88; s.ao = 1.0; transl = .12; N = normalize(in_.n);
+    } else if (l == MAT_PLASTER) {                                          // rain running down from the eaves, earth splashed up from the ground
         float run = smoothstep(.1, .75, vn3(vec3(in_.op.xz * 5.0, in_.op.y * .3))) * (1.0 - abs(G.y)), n = vn3(in_.op * 4.0);
         s.alb *= 1.0 - .24 * run * out_; s.alb = mix(s.alb, s.alb * vec3(.55, .47, .36), .75 * smoothstep(1.5, .5, in_.op.y + .3 * n) * out_);
+        // along the timbers (alpha, see grime() in mesh.ts) lie soot and dust, and there the coat comes off first: under it is mud mixed with straw
+        float by = 1.0 - in_.col.a, n2 = vn3(in_.op * 11.0), n3 = vn3(in_.op * 34.0); in_.col.a = 1.0 - .35 * by;
+        s.alb = mix(s.alb, s.alb * vec3(.50, .41, .31), saturate(by * 1.25 + .30 * n * by + .2 * n2 * by) * .8);
+        float off = .55 * vn3(in_.wp * .9 + 40.0) + .30 * n + .16 * n2 + .07 * n3 + .34 * by + .22 * smoothstep(2.1, 1.3, in_.op.y), aa = .02 + fwidth(off) * .5, bare = smoothstep(.56 - aa, .56 + aa, off) * out_, lip = smoothstep(.49, .56, off) * (1.0 - bare) * out_;
+        vec3 straw = vec3(.40, .32, .18) * smoothstep(.72, .86, .5 + .5 * vn3(in_.op * vec3(95.0, 22.0, 95.0) + 5.0)), mud = vec3(.215, .150, .092) * (.85 + .35 * n3 + .2 * n2);
+        s.alb = mix(s.alb * (1.0 + .06 * lip), mix(mud, straw, step(.05, straw.r) * .8), bare); s.rough = mix(s.rough, .95, bare); N = bump(N, in_.wp, (-.007 * smoothstep(.50, .60, off) + .0018 * n3 * bare) * out_);
     } else if (l == MAT_TILE && (in_.mat & MATF_METAL) == 0u) {      // tiles fired and replaced at different times, and years of grime and lichen
         vec2 t = in_.uv * 8.0; float one = hash12(floor(t) + 17.0), near = 1.0 - smoothstep(.25, .8, max(fwidth(t.x), fwidth(t.y)));
         vec4 big = texture(noise, in_.op.xz / 7.0 + in_.op.y * .05); s.alb *= mix(1.0, .62 + .8 * one + .5 * step(.94, one), near) * (.72 + .56 * big.x);
         s.alb = mix(s.alb, vec3(.105, .115, .062) * (.7 + .6 * s.h), .6 * smoothstep(.56, .74, big.w + .12 * (big.z - .5)));
     }
-    if (l == MAT_WOOD) {                                             // a wet green band where a post stands in the lake
+    if (wooden) {                                                    // a wet green band where a post stands in the lake
         float wl = smoothstep(.5, .12, in_.wp.y - WATER_LEVEL + .16 * vn3(in_.wp * 5.0)); if (wl > 0.0) { s.alb = mix(s.alb, vec3(.030, .038, .016) * (.6 + s.h), .85 * wl); s.rough = mix(s.rough, .35, wl); }
     }
     if ((in_.mat & MATF_MOSSY) != 0u) {
@@ -83,9 +112,12 @@ GBuf shadeMesh(MeshOut in_, sampler2DArray C, sampler2DArray Nn, sampler2D noise
             }
             if (l == MAT_MASONRY) s.ao = mix(1.0, s.ao, .5);
             k = smoothstep(.60, .92, damp); s.alb = mix(s.alb, s.alb * vec3(.72, .78, .55), .7 * smoothstep(.36, .66, damp));   // a green film round it
-        } else k = smoothstep(0.50, 0.80, up + (n - 0.5) * 1.1 - s.h * .22);
+        } else {                                                    // it grows in cushions, thick in some places, a thin film or bare stone in others
+            float fine = texture(noise, in_.wp.xz / .9 + in_.wp.y * .4).w, tiny = texture(noise, in_.wp.xz / .23 + in_.wp.y).x, damp = up + (n - .5) * 1.1 + (fine - .5) * 1.0 + (tiny - .5) * .35 - s.h * .22;
+            s.alb = mix(s.alb, s.alb * vec3(.70, .76, .52), .75 * smoothstep(.45, .75, damp)); k = smoothstep(.66, .92, damp + (tiny - .5) * .25); }
         Surf m = sampleMat(C, Nn, MAT_MOSS, in_.wp.xz / .9);
-        s.alb = mix(s.alb, m.alb * 1.1, k); s.rough = mix(s.rough, 0.96, k); N = normalize(mix(N, normalize(in_.n + vec3(m.nts.x, 0, m.nts.y) * .7), k));
+        float dry = smoothstep(.42, .68, texture(noise, in_.wp.xz / 1.7 + in_.wp.y * .6).w);     // green where it is damp, straw and olive where it has dried
+        s.alb = mix(s.alb, m.alb * mix(vec3(.85, .95, .8), vec3(1.2, 1.1, .9), s.h) * mix(vec3(.80, .74, .62), vec3(1.25, .80, .42), dry), k); s.rough = mix(s.rough, 0.96, k); N = normalize(mix(N, normalize(in_.n + vec3(m.nts.x, 0, m.nts.y) * .7), k));
         s.alb *= mix(0.5, 1.0, smoothstep(WATER_LEVEL - 0.05, WATER_LEVEL + 0.3, in_.wp.y)); s.rough *= mix(0.35, 1.0, smoothstep(WATER_LEVEL, WATER_LEVEL + 0.35, in_.wp.y));
     }
     if ((in_.mat & MATF_METAL) != 0u) { metal = 0.48; s.rough = 0.34 + 0.2 * s.h; s.alb = in_.col.rgb; }
@@ -94,19 +126,34 @@ GBuf shadeMesh(MeshOut in_, sampler2DArray C, sampler2DArray Nn, sampler2D noise
     // window lattice: the real bars dither out once a pixel is wider than half a bar; the glowing panel draws them with filtered coverage,
     // which settles to their average from afar instead of flickering between bar and glow
     if ((in_.mat & MATF_LATTICE) != 0u) {
-        if ((in_.mat & MATF_EMISSIVE) == 0u) lodFade(max(1.0 - smoothstep(0.03, 0.06, length(fwidth(in_.wp))), 0.001), in_.pos.xy);
-        else { float w = max(fwidth(in_.uv.x), 1e-4), hb = in_.uv.y, d = abs(fract(in_.uv.x + .5) - .5), c = saturate((hb - d) / w + .5); c = mix(c, 2.0 * hb, smoothstep(0.3, 0.9, w)); in_.col.rgb *= 1.0 - 0.95 * c; }
+        // how much a pixel covers there, m: both take over at the same distance, or bars drawn and real would show side by side from the side
+        float px = distance(u.camPos.xyz, in_.wp) * length(u.camUp.xyz) * 2.0 * u.renderSize.w, far_ = smoothstep(.018, .034, px);
+        if ((in_.mat & MATF_EMISSIVE) == 0u) lodFade(max(1.0 - far_, 0.001), in_.pos.xy);
+        else { float w = max(fwidth(in_.uv.x), 1e-4), hb = in_.uv.y, d = abs(fract(in_.uv.x + .5) - .5), c = saturate((hb - d) / w + .5); c = mix(c, 2.0 * hb, smoothstep(0.3, 0.9, w)); in_.col.rgb *= 1.0 - 0.95 * c * far_; }
     }
-    if ((in_.mat & MATF_EMISSIVE) != 0u) { metal = 1.0; s.alb = in_.col.rgb; } else weatherSurface(s.alb, s.rough, in_.wp, normalize(in_.n), l == MAT_TILE || ((in_.mat & MATF_METAL) != 0u) ? 0.4 : 0.9);
-    GBuf o; o.albedo = vec4(sqrt(saturate(s.alb)), s.ao * in_.col.a); o.normal = octEnc(N); o.mat = vec4(saturate(s.rough), transl, metal, (in_.mat & MATF_SKIN) != 0u ? SKIN_SPEC : 0.5); o.motion = motionVec(in_.cur, in_.prev); return o;
+    if ((in_.mat & MATF_EMISSIVE) != 0u) { metal = 1.0; s.alb = in_.col.rgb; if ((in_.mat & MATF_LATTICE) == 0u) s.alb *= mix(.4, 1.0, pow(saturate(abs(dot(normalize(u.camPos.xyz - in_.wp), normalize(in_.n)))), .6)); }   // light through paper: less at the rim
+    else weatherSurface(s.alb, s.rough, in_.wp, normalize(in_.n), l == MAT_TILE || ((in_.mat & MATF_METAL) != 0u) ? 0.4 : 0.9);
+    GBuf o; o.albedo = vec4(sqrt(saturate(s.alb)), s.ao * in_.col.a); o.normal = octEnc(N); o.mat = vec4(saturate(s.rough), transl, metal, (in_.mat & MATF_SKIN) != 0u ? SKIN_SPEC : l == MAT_CLOTH && metal == 0.0 ? CLOTH_SPEC : 0.5); o.motion = motionVec(in_.cur, in_.prev); return o;
+}
+/** Where something stands in the ground, earth and moss climb it and less light gets in, so it grows out of the ground instead of resting on it */
+void settle(inout GBuf o, MeshOut in_, float k, sampler2DArray C, sampler2D noise, sampler2D H) {
+    vec3 wp = in_.wp; float h = wp.y - heightAt(H, wp.xz); if (h > .5 || h < -.6) return;
+    vec4 n = texture(noise, wp.xz * 1.7 + wp.y * .9); float edge = h + (n.x - .5) * .16 + (n.w - .5) * .10, up = normalize(in_.n).y;
+    k *= 1.0 - shelter(wp + normalize(in_.n) * .22).x;
+    float dirt = k * smoothstep(.17, .01, edge), damp = k * smoothstep(.42, .08, edge);
+    vec3 a = sq(o.albedo.rgb), soil = sq(texture(C, vec3(wp.xz / 1.3 + wp.y, float(MAT_SOIL))).rgb), moss = sq(texture(C, vec3(wp.xz / .9 + wp.y * .7, float(MAT_MOSS))).rgb);
+    a *= 1.0 - .30 * damp; a = mix(a, mix(soil * .8, moss, smoothstep(.44, .60, n.y + .12 * up)), dirt * .85);
+    o.albedo = vec4(sqrt(a), o.albedo.a * mix(1.0, .45, k * smoothstep(.22, -.02, h))); o.mat.r = mix(o.mat.r, .92, dirt * (1.0 - u.weather.w));
 }
 #pragma fragment mesh_fs
+uniform sampler2D U_H;  // sLin
 uniform sampler2DArray U_C;  // sLinRep
 uniform sampler2DArray U_Nn;  // sLinRep
 uniform sampler2D U_noise;  // sLinRep
 // flags from bit 17 up are read here, not in shadeMesh: skinned meshes share that, and their bits from 16 up name the part of the body
 GBuf mesh_fs(MeshOut in_) {
     GBuf o = shadeMesh(in_, U_C, U_Nn, U_noise);
+    if ((in_.mat & (MATF_TRODDEN | MATF_EMISSIVE)) == 0u) settle(o, in_, 1.0 - .8 * smoothstep(.6, .9, normalize(in_.n).y) * 1.0, U_C, U_noise, U_H);
     if ((in_.mat & MATF_DAYLIT) != 0u) o.mat.b = .5 + .5 * .22 * (1.0 - u.skySun.w);   // stored as in a glowing surface: the glow, over .5
     return o;
 }
@@ -120,7 +167,6 @@ GBuf mesh_fade_fs(MeshOut in_) { lodFade(in_.fade, in_.pos.xy); return shadeMesh
 void main() { writeGBuf(mesh_fade_fs(receiveMeshOut())); }
 #pragma end
 float wrinkle(vec3 p, vec3 stretch, float warp) { p += warp * vec3(vn3(p * 6.0), vn3(p * 6.0 + 9.0), vn3(p * 6.0 + 21.0)); float a = 1.0 - abs(vn3(p * stretch)), b = 1.0 - abs(vn3(p * stretch * 2.1 + 5.0)); return a * a * .65 + b * b * .35; }
-vec3 bump(vec3 N, vec3 wp, float h) { vec3 dx = dFdx(wp), dy = dFdy(wp), r1 = cross(dy, N), r2 = cross(N, dx); float det = dot(dx, r1); vec3 g = sign(det) * (dFdx(h) * r1 + dFdy(h) * r2); return normalize(abs(det) * N - g + 1e-12); }
 float band(float x, float c, float w, float aa) { return smoothstep(w + aa, w - aa, abs(x - c)); }
 // two-sided cloth
 #pragma fragment cloth_fs
@@ -274,6 +320,7 @@ GBuf hero_fs(MeshOut in_) {
     } else {                                                    // scarf: soft knitted folds
         float an = atan(p.x, p.z); c = U_scarf.rgb * (.86 + .14 * sin(p.y * 900.0 + an * 8.0)); h = .0100 * wrinkle(vec3(an * .10, p.y, length(p.xz) * .7), vec3(8, 30, 20), .02); c *= .78 + .3 * smoothstep(.1, .7, h / .010); }
     in_.col.rgb = c; in_.n = bump(N, in_.wp, h); if (!skin) in_.mat &= ~MATF_SKIN; else in_.mat |= MATF_SKIN;
+    in_.mat &= 0xffffu;                                          // the bits above name the part of the body; to shadeMesh they are flags
     GBuf o = shadeMesh(in_, U_C, U_Nn, U_noise); if (rough > 0.0) o.mat.r = rough; return o;
 }
 void main() { writeGBuf(hero_fs(receiveMeshOut())); }

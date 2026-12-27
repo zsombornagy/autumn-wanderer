@@ -35,13 +35,17 @@
 #define MAT_MOSS 10u
 #define MAT_STRAW 11u
 #define MAT_PLASTER 12u
-#define MAT_COUNT 13
+#define MAT_TIMBER 13u
+#define MAT_THATCH 14u
+#define MAT_COUNT 15
 #define MATF_TRIPLANAR 0x100u
 #define MATF_MOSSY 0x200u
 #define MATF_EMISSIVE 0x400u
 // skin is told apart in the lighting by its specular scale, which only skin uses
 #define SKIN_SPEC 0.45
 bool isSkin(float specScale) { return abs(specScale - SKIN_SPEC) < 0.02; }
+#define CLOTH_SPEC 0.40
+bool isCloth(float specScale) { return abs(specScale - CLOTH_SPEC) < 0.02; }
 // A shaved head has no topknot: where the head mesh has the root of one (style 1 is shaved), it is drawn back onto the skull. k: how much
 float shavedKnot(vec3 p, float style) { return style > .5 && style < 1.5 ? (1.0 - smoothstep(-.11, -.06, p.z)) * smoothstep(1.62, 1.66, p.y) : 0.0; }
 vec3 shaveKnot(vec3 p, float style, inout vec3 n) {
@@ -52,9 +56,11 @@ vec3 shaveKnot(vec3 p, float style, inout vec3 n) {
 #define MATF_METAL 0x800u
 #define MATF_SKIN 0x1000u
 #define MATF_LATTICE 0x2000u
+#define MATF_FLUTTER 0x4000u
 #define MATF_PAINTED 0x8000u
 #define MATF_TRODDEN 0x10000u
 #define MATF_DAYLIT 0x20000u   // paper of a window seen from inside: daylight comes through it
+#define MATF_CHARRED 0x40000u
 
 // everything that changes once per frame (src/render/frame.ts)
 layout(std140) uniform FrameBlock {
@@ -94,7 +100,7 @@ layout(std140) uniform FrameBlock {
     vec4 flash;             // lightning: direction to the bolt, w brightness
     vec4 flashCol;
     vec4 roomA[MAX_ROOMS];  // the nearest rooms of buildings: centre, w yaw
-    vec4 roomB[MAX_ROOMS];  // half size, w open (the front, +z in the room's frame, is open)
+    vec4 roomB[MAX_ROOMS];  // half size, w 1 or 2 with paper windows (the front, +z in the room's frame, is open)
 } u;
 // the wanderer's bones, this frame and the last
 layout(std140) uniform SkinBlock { mat4 bones[MAX_BONES]; mat4 prevBones[MAX_BONES]; } sk;
@@ -234,28 +240,61 @@ vec2 motionVec(vec4 cur, vec4 prev) {
 }
 float linDepth(float d) { return u.params.y / max(d, 1e-7); }
 // Paper and cloth hung up (FLUTTER): pushed downwind and flapping across it, more the further below its fixing (y, m), a little even in calm air
-vec3 flutter(vec3 wp, float y, float t) {
+// and over the hat of whoever walks through: man, where the player's feet are
+vec3 flutter(vec3 wp, float y, float t, vec3 man) {
     float w = u.wind.z, ph = dot(wp.xz, vec2(1.7, 2.3)), bend = y * (0.35 + 0.65 * min(y, 1.0));
     vec2 d = u.wind.xy, push = d * w * (0.05 + 0.04 * w) * (0.7 + 0.3 * sin(t * 2.3 + ph)) * (0.8 + 0.2 * sin(t * 5.1 + ph * 1.3)),
         flap = vec2(-d.y, d.x) * sin(t * (5.0 + 2.0 * w) + ph + y * 6.0) * (0.012 + 0.03 * w);
     vec2 h = (push + flap + vec2(sin(t * 1.3 + ph), cos(t * 1.1 + ph)) * 0.008) * bend;
-    return vec3(h.x, 0.25 * dot(h, h) / max(y, 0.05), h.y);
+    vec3 o = vec3(h.x, 0.25 * dot(h, h) / max(y, 0.05), h.y);
+    vec2 from = wp.xz - man.xz; float r = length(from), over = wp.y + y - man.y;   // how high it hangs over the feet
+    if (r < .75 && over > 1.6 && over < 2.6) {
+        float hat = mix(1.93, 1.62, saturate(r / .42)), lift = min(max(hat - (wp.y - man.y), 0.0), y) * smoothstep(.72, .40, r);
+        o += vec3(from.x, 0, from.y) / max(r, .12) * lift * .75; o.y += lift;
+    }
+    return o;
 }
 /** How much of lamp i gets to a point, ly the height of the direction to it: all of a paper lamp, but of one in a stone lantern only what
  *  leaves between the ledge under the paper and the roof over it, less and less of the paper showing the steeper it is */
 float lampOpen(uint i, float ly) { return mix(1.0, .05 + .95 * smoothstep(.93, .30, ly) * smoothstep(-.78, -.10, ly), u.lightCol[i].w); }
 // Inside a building: x how far inside a room p is (0 outside, 1 more than 15 cm in), y how much of the sky reaches it, through the open front
 // For a surface, ask a little in front of it (p + normal * .22): a wall lies on the edge of its room, and only its inner face is indoors
+const float WINDOW = .22;   // how bright the paper is, as it is painted (MATF_DAYLIT, meshes.glsl)
 vec2 shelter(vec3 p) {
     vec2 r = vec2(0, 1);
     for (uint i = 0u; i < u.counts.w; i++) {
         vec3 d = p - u.roomA[i].xyz; float c = cos(u.roomA[i].w), s = sin(u.roomA[i].w); vec3 l = vec3(c * d.x - s * d.z, d.y, s * d.x + c * d.z), e = abs(l) - u.roomB[i].xyz;
         float inside = 1.0 - smoothstep(-0.15, 0.1, max(e.x, max(e.y, e.z))); if (inside <= 0.0) continue;
-        float sky = mix(0.32, 1.0, exp(-(u.roomB[i].z - l.z) / (0.9 + 0.9 * u.roomB[i].z * u.roomB[i].w * 0.35)));
-        vec3 g = exp(min(e, 0.0) / vec3(.55, .5, .55)); sky *= (1.0 - .42 * g.x) * (1.0 - .36 * g.y) * (1.0 - .42 * g.z);   // walls, and more so corners, see less of the room
+        float sky = mix(0.21, 1.0, exp(-(u.roomB[i].z - l.z) / (0.9 + 0.9 * u.roomB[i].z * min(u.roomB[i].w, 1.0) * 0.35)));
+        vec3 g = exp(min(e, 0.0) / vec3(.55, .5, .55)); sky *= (1.0 - .52 * g.x) * (1.0 - .50 * g.y) * (1.0 - .52 * g.z);   // walls, and more so corners, see less of the room
         r = vec2(max(r.x, inside), min(r.y, mix(1.0, sky, inside)));
     }
     return r;
+}
+/** Daylight that comes into a room through its paper windows (roomB.w = 2: two in each wall, a metre above the floor), at p with normal n, seen
+ *  along the mirrored ray r: the irradiance, and in spec what a polished floor mirrors of them. The paper scatters it, so each is a soft lamp as
+ *  large as itself, warmer and brighter where the sun stands on it; walls and boards hand some of it on */
+vec3 windowLight(vec3 p, vec3 n, vec3 r, float rough, out vec3 spec) {
+    vec3 sum = vec3(0); spec = vec3(0);
+    for (uint i = 0u; i < u.counts.w; i++) {
+        if (u.roomB[i].w < 1.5) continue;
+        vec3 h = u.roomB[i].xyz, d = p - u.roomA[i].xyz; float c = cos(u.roomA[i].w), s = sin(u.roomA[i].w);
+        vec3 l = vec3(c * d.x - s * d.z, d.y, s * d.x + c * d.z), e = abs(l) - h; float inside = 1.0 - smoothstep(-.05, .2, max(e.x, max(e.y, e.z))); if (inside <= 0.0) continue;
+        vec3 ln = vec3(c * n.x - s * n.z, n.y, s * n.x + c * n.z), lr = vec3(c * r.x - s * r.z, r.y, s * r.x + c * r.z), ls = vec3(c * u.skySun.x - s * u.skySun.z, u.skySun.y, s * u.skySun.x + c * u.skySun.z);
+        float y0 = 1.1 - h.y, area = .19 * h.x * h.x; vec3 light = vec3(0), all = vec3(0);
+        for (int w = 0; w < 4; w++) {
+            vec3 o = w == 0 ? vec3(0, 0, 1) : w == 1 ? vec3(0, 0, -1) : w == 2 ? vec3(1, 0, 0) : vec3(-1, 0, 0), a = vec3(o.z, 0, o.x);
+            // under the eaves the sun reaches the paper only when it is low
+            float low = saturate(dot(o, ls)) * smoothstep(.85, .35, ls.y) * smoothstep(-.02, .10, ls.y); vec3 glow = vec3(.80, .82, .80) + vec3(2.6, 1.75, .95) * low * (1.0 - .8 * u.weather.x);
+            for (float k = -1.0; k < 2.0; k += 2.0) { vec3 v = o * h.z + a * k * .72 * h.x + vec3(0, y0, 0) - l; float d2 = dot(v, v); v *= inversesqrt(d2);
+                light += glow * area * saturate(dot(ln, v) * .8 + .2) * (.15 + .85 * saturate(dot(o, v))) / (d2 + area * .5); }
+            all += glow * area / (h.x * h.x);
+            float t = (h.z - dot(o, l)) / max(dot(o, lr), 1e-3); if (dot(o, lr) > .02) { vec3 q = l + lr * t; float soft = .06 + rough * t * .5;
+                vec2 off = vec2(abs(abs(dot(a, q)) - .72 * h.x) - .23 * h.x, abs(q.y - y0) - .72); spec += glow * smoothstep(soft, -soft, off.x) * smoothstep(soft, -soft, off.y); }
+        }
+        sum = max(sum, inside * (light + all * .42)); spec *= inside;
+    }
+    float day = u.moon.w * WINDOW * (1.0 - u.skySun.w); spec *= day; return sum * day;
 }
 vec3 worldFromDepth(vec2 uv, float d) {
     vec4 p = u.invViewProj * vec4(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0, d, 1);

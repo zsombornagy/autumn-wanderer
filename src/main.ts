@@ -116,12 +116,16 @@ function setMenu(on: boolean) {
     awake = null;
   } else void stayAwake();
   if (on && document.pointerLockElement) document.exitPointerLock();
+  if (on && !touch) $('walk').focus({ preventScroll: true }); // Enter or Space walks on
 }
 /** Without a mouse lock (some browsers refuse it) dragging still turns the camera */
-function lock() {
+function lock(again = true) {
   if (touch) return;
   try {
-    (canvas.requestPointerLock() as Promise<void> | undefined)?.catch(() => {});
+    // for a second after Esc has let the mouse go, Chrome refuses to take it back: once more then
+    (canvas.requestPointerLock() as Promise<void> | undefined)?.catch(() => {
+      if (again) setTimeout(() => !menu && !document.pointerLockElement && lock(false), 1400);
+    });
   } catch {
     /* dragging works */
   }
@@ -234,6 +238,7 @@ function listen(game: Game) {
   );
   addEventListener('keydown', e => {
     if (e.code === 'Escape' && !menu) return setMenu(true);
+    if (e.code === 'Enter' && menu && !e.repeat && document.activeElement === document.body) return walk(game); // else the button in focus has it
     if (
       !menu &&
       !e.metaKey &&

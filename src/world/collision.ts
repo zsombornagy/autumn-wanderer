@@ -84,6 +84,11 @@ const SPAN = [
 /** What reaches no higher above the ground than this can be stood on, m */
 const LOW = 1.1;
 
+/** A wall at least this thick, half of it, m, stops the camera: the pagoda's heart pillar does, a house's posts do not */
+const THICK = 0.27;
+/** a slab lying overhead: the ceiling of a room that has no floor above it */
+const overhead = (o: Solid) => o.hx > 1 && o.hz > 1 && o.y1 - o.y0 <= 1.7;
+
 export class Collision implements Surface {
   /** round obstacles for walking: x, z, radius */
   private readonly posts = new Grid<Post>(CELL);
@@ -201,7 +206,8 @@ export class Collision implements Surface {
         out = Math.hypot(Math.max(dx, 0), Math.max(dy, 0), Math.max(dz, 0));
       g = Math.min(g, out > 0 ? out : Math.max(dx, dy, dz));
     };
-    for (const o of this.walls.at(p[0], p[2])) if ((o.hx >= 0.35 || o.hz >= 0.35) && o.y1 - o.y0 > 1.7) box(o, o.y0, o.y1);
+    for (const o of this.walls.at(p[0], p[2]))
+      if (((o.hx >= THICK || o.hz >= THICK) && o.y1 - o.y0 > 1.7) || (overhead(o) && o.y0 > ground + 1)) box(o, o.y0, o.y1);
     for (const o of this.floors.at(p[0], p[2])) {
       if (o.tread || o.lid) continue;
       const [, lz] = local(o, p[0], p[2]),
@@ -232,6 +238,11 @@ export class Collision implements Surface {
       if (Math.abs(lx) > f.hx || Math.abs(lz) > f.hz) continue;
       const under = topOf(f, lz) - (f.y1 - f.y0);
       if (under > y + 1.0) low = Math.min(low, under);
+    }
+    for (const o of this.walls.at(x, z)) {
+      if (!overhead(o) || o.y0 <= y + 1.0) continue;
+      const [lx, lz] = local(o, x, z);
+      if (Math.abs(lx) <= o.hx && Math.abs(lz) <= o.hz) low = Math.min(low, o.y0);
     }
     return low;
   }

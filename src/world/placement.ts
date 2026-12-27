@@ -1,5 +1,6 @@
 // Where everything stands: trees, shrubs, rocks, the buildings along the path. Also what the camera and the wanderer bump into,
 // and the tree map (shade under the crowns, and which colour of leaves lies on the ground there)
+import { COURT } from './court.js';
 import { RNG, UP, add, fbm, fromTo, lerp, mix3, mul, norm, qmul, quat, sat, sstep, type Nums, type Quat, type Vec3 } from '../math.js';
 import { heightAt, normalAt, SIZE } from './terrain.js';
 import type { Path } from './path.js';
@@ -33,7 +34,14 @@ export interface Layout {
 export const BRANCHES = 3;
 export const TORII: Vec3 = [13, 0, 44];
 
-export function place(h: Float32Array, way: Path, models: TreeModel[], pagoda: Vec3, sites: Site[] = [], village: Plan[] = []): Layout {
+export function place(
+  h: Float32Array,
+  way: Path,
+  models: TreeModel[],
+  pagoda: Vec3,
+  sites: Site[] = [],
+  village: Omit<Plan, 'mesh'>[] = [],
+): Layout {
   /** on a building's ground, or within margin of it */
   const built = (x: number, z: number, margin: number) => sites.some(s => Math.hypot(x - s.x, z - s.z) < village[s.plan].radius + margin);
   const path = way.points,
@@ -97,7 +105,7 @@ export function place(h: Float32Array, way: Path, models: TreeModel[], pagoda: V
             : mix3([0.85, 0.55, 0.06], [0.9, 0.48, 0.05], rng.f());
   };
   const ginkgo = () => mix3([0.95, 0.66, 0.06], [0.8, 0.52, 0.09], rng.f()),
-    cedar = () => mix3([0.1, 0.135, 0.05], [0.165, 0.175, 0.062], rng.f());
+    cedar = () => mix3([0.115, 0.135, 0.044], [0.185, 0.178, 0.054], rng.f());
   const shrub = (): Vec3 => {
     const t = rng.f();
     return t < 0.6 ? mix3([0.16, 0.21, 0.06], [0.26, 0.26, 0.07], rng.f()) : t < 0.85 ? [0.55, 0.13, 0.04] : [0.62, 0.36, 0.07];
@@ -368,11 +376,103 @@ export function place(h: Float32Array, way: Path, models: TreeModel[], pagoda: V
   ] as [number, number, number, number, Vec3][])
     addTree(m, pagoda[0] + dx, pagoda[2] + dz, s, tint);
 
+  // what grows between the trunks, in thickets with open ground between them: young cedars near old ones, young maples and tall bushes where more
+  // light comes in. Random numbers of their own
+  const thicket = new RNG(919),
+    YOUNG = 10; // the first of them among the species (world.ts)
+  for (let k = 0; k < 150000; k++) {
+    const a = thicket.r(0, 6.283),
+      rad = Math.sqrt(thicket.f()) * 400,
+      x = Math.cos(a) * rad,
+      z = Math.sin(a) * rad - 50,
+      luck = thicket.f(),
+      what = thicket.f(),
+      size = thicket.r(0.45, 1.25),
+      turn = thicket.r(0, 6.283),
+      hue = thicket.f(),
+      mix = thicket.f(),
+      y = ground(x, z),
+      shaded = ao[Math.trunc((z / SIZE + 0.5) * 1024) * 1024 + Math.trunc((x / SIZE + 0.5) * 1024)],
+      dense = sstep(-0.08, 0.22, fbm(x / 13, 83, z / 13, 2)) * sstep(0.1, 0.45, shaded);
+    if (y < 1.7 || y > 120 || luck > 0.75 * dense + 0.012) continue;
+    if (Math.abs(x) < 26 && z > 70 && z < 215) continue; // the opening view
+    if (normalAt(h, x, z)[1] < 0.74 || awayFromPagoda(x, z) < 21) continue;
+    // cedars where cedars are: the same slopes as in the forest above
+    const slope = fbm(x / 130, 3, z / 130, 3) > 0.12,
+      m = YOUNG + (slope ? (what < 0.42 ? 0 : what < 0.62 ? 1 : what < 0.72 ? 2 : 3) : what < 0.1 ? 0 : what < 0.55 ? 2 : 3),
+      [w, ht] = models[m].size;
+    if (way.distance(x, z) < 2.6 + w * size || built(x, z, 1.4 + w * size)) continue;
+    const tint: Vec3 =
+      m < YOUNG + 2
+        ? mix3([0.12, 0.15, 0.045], [0.21, 0.21, 0.06], mix)
+        : m === YOUNG + 2
+          ? hue < 0.55
+            ? mix3([0.62, 0.07, 0.02], [0.84, 0.24, 0.03], mix)
+            : hue < 0.8
+              ? mix3([0.85, 0.42, 0.05], [0.86, 0.56, 0.08], mix)
+              : mix3([0.26, 0.28, 0.06], [0.42, 0.33, 0.07], mix)
+          : hue < 0.72
+            ? mix3([0.11, 0.16, 0.045], [0.22, 0.24, 0.06], mix)
+            : hue < 0.9
+              ? mix3([0.4, 0.33, 0.07], [0.5, 0.3, 0.07], mix)
+              : [0.5, 0.12, 0.045];
+    placed(trees[m], [x, y - 0.05, z], size, yaw(turn), tint);
+    trees[m].push(w * size * 1.12, ht * size * 1.22);
+  }
+
+  // the path's edge: here and there a clump, a few half-buried stones with low shrubs around them, and gaps between
+  const edge = new RNG(733);
+  for (let i = 4; i + 4 < path.length; i += 4)
+    for (const side of [-1, 1]) {
+      const dx = path[i + 4] - path[i],
+        dz = path[i + 6] - path[i + 2],
+        l = Math.max(Math.hypot(dx, dz), 0.01),
+        t = edge.f(),
+        off = side * edge.r(2.5, 3.7),
+        cx = lerp(path[i], path[i + 4], t) - (dz / l) * off,
+        cz = lerp(path[i + 2], path[i + 6], t) + (dx / l) * off,
+        luck = edge.f();
+      if (luck > 0.16 + 0.75 * sstep(0.0, 0.25, fbm(cx / 13, 83, cz / 13, 2)) || awayFromPagoda(cx, cz) < 20) continue;
+      const n = 2 + pick(edge.f(), 4);
+      for (let k = 0; k < n; k++) {
+        const a = edge.r(0, 6.283),
+          d = 1.0 * Math.sqrt(edge.f()),
+          x = cx + Math.cos(a) * d,
+          z = cz + Math.sin(a) * d,
+          what = edge.f(),
+          size = edge.f(),
+          hue = edge.f(),
+          up = normalAt(h, x, z);
+        if (ground(x, z) < 1.6 || up[1] < 0.74 || built(x, z, 1)) continue;
+        if (what < 0.55) {
+          const r = 0.12 + 0.3 * size * size;
+          if (way.distance(x, z) > 2.0 + r) addRock(x, z, r, 0.42);
+        } else if (way.distance(x, z) > 2.7)
+          addTree(
+            8 + pick(edge.f(), 2),
+            x,
+            z,
+            0.28 + 0.3 * size,
+            hue < 0.7 ? mix3([0.15, 0.2, 0.055], [0.27, 0.26, 0.07], hue / 0.7) : [0.5, 0.17, 0.045],
+          );
+      }
+    }
+
   const treeMap = new Uint8Array(1024 * 1024 * 4);
   for (let i = 0; i < 1024 * 1024; i++) {
     treeMap[i * 4] = Math.trunc(Math.fround(sat(ao[i]) * 255));
     treeMap[i * 4 + 1] = Math.trunc(Math.fround(sat(kindMap[i]) * 255));
     treeMap[i * 4 + 2] = Math.round(sat(fall[i]) * 255);
+    // round the pagoda nobody sweeps: 1 where moss, leaves and grass come back, half where the ground is paved (court.ts)
+    const x = (((i % 1024) + 0.5) / 1024 - 0.5) * SIZE - pagoda[0],
+      z = ((Math.floor(i / 1024) + 0.5) / 1024 - 0.5) * SIZE - pagoda[2];
+    if (Math.abs(x) < 24 && Math.abs(z) < 24) {
+      const wild = 1 - sstep(19, 23, Math.hypot(x, z)),
+        // the terrace and its steps stand on it
+        built = sstep(12.2, 11.4, Math.max(Math.abs(x - z * PAGODA_YAW), Math.abs(z + x * PAGODA_YAW))),
+        paved = sstep(COURT.wide + 1, COURT.wide - 0.5, Math.abs(x - z * PAGODA_YAW)) * sstep(12, 13, z) * sstep(COURT.to + 1, COURT.to, z);
+      treeMap[i * 4 + 3] = Math.round(255 * wild * (1 - 0.5 * Math.max(paved, built)));
+    }
   }
   return { trees, rocks, props, lights, colliders, obstacles, treeMap, pier };
 }

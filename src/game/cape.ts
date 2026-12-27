@@ -1,5 +1,5 @@
 // Verlet cloth: 27 x 26 points, refined to 79 x 76 vertices for drawing, with a corded edge and the rope that ties it, both laid along it
-import { lerp, sstep, transform, vnoise, type Nums } from '../math.js';
+import { clamp, lerp, sstep, transform, vnoise, type Nums } from '../math.js';
 
 /** A body capsule: [ax, ay, az, bx, by, bz, radius] */
 export type Capsule = number[];
@@ -73,6 +73,9 @@ const byte = (c: Nums) => ((255 << 24) | (Math.round(c[2] * 255) << 16) | (Math.
     return [v[0] * l, v[1] * l, v[2] * l];
   };
 
+/** how much of a push out of the body is only a move, and no speed; in a roll it throws the cloth off, or the body would roll through it */
+const STILL = 0.95;
+
 export class Cape {
   /** rest shape, relative to the chest bone */
   readonly rest = new Float32Array(N * 3);
@@ -88,6 +91,11 @@ export class Cape {
   ready = false;
   readonly indices: Uint32Array;
   /** 40-byte drawing vertices, and the previous positions for motion vectors */
+  /** time not yet stepped through, s; the steps so far; the body's capsules and the hands in the last frame */
+  private debt = 0;
+  private steps = 0;
+  private capsWere: Capsule[] | null = null;
+  private heldWere: { left: Nums; right: Nums } | null = null;
   readonly vertices = new Float32Array((RW * RH + EXTRA) * 10);
   readonly previous = new Float32Array((RW * RH + EXTRA) * 4);
   private readonly mid = new Float32Array(RW * H * 3);
@@ -241,6 +249,8 @@ export class Cape {
       }
       q.set(p);
       this.ready = true;
+      this.debt = 0;
+      this.capsWere = this.heldWere = null;
     }
     if (carry > 0) {
       const m = skin,
@@ -261,10 +271,29 @@ export class Cape {
     last.set(p);
     this.chest.set(skin.subarray(co, co + 16));
     this.chest.set(skin.subarray(co + skin.length / 2, co + skin.length / 2 + 16), 16);
-    const C = this.#pack(caps);
-    const sub = Math.max(1, Math.min(this.rate / 30, Math.round(dt * this.rate))),
-      h = dt / sub,
-      drag = Math.exp(-1.9 * h),
+    // Steps of one length, however long the frame was: the cloth's stiffness depends on it, and it trembles when it changes. What a frame is
+    // longer or shorter than its steps, the cape is carried along with the wanderer, all of it alike, which the cloth does not feel
+    const h = 1 / this.rate,
+      sub = Math.max(0, Math.min(this.rate / 30, Math.round((dt + this.debt) * this.rate))),
+      over = dt - sub * h;
+    this.debt = clamp(this.debt + over, -h, h);
+    const base = p.slice(0, W * 3),
+      speed = [0, 1, 2].map(a => (this.chest[12 + a] - this.chest[28 + a]) / dt);
+    for (let a = 0; a < 3; a++) {
+      const by = speed[a] * over * (1 - carry);
+      for (let k = a; k < N * 3; k += 3) {
+        p[k] += by;
+        q[k] += by;
+      }
+      for (let k = a; k < W * 3; k += 3) base[k] += by;
+    }
+    const between = (a: Nums, b: Nums, t: number) => Array.from(b, (x, i) => a[i] + (x - a[i]) * t),
+      // where the cloth was carried along with the chest, the body it lies on starts from there too
+      were = caps.map((c, i) => (this.capsWere ? between(this.capsWere[i], c, carry) : c)),
+      heldWere = this.heldWere ?? hold;
+    this.capsWere = caps;
+    this.heldWere = hold ?? null;
+    const drag = Math.exp(-1.9 * h),
       top = 3.3 + Math.max(0, Math.hypot(wind[0], wind[1], wind[2]) - 3.4) * 0.22;
     const target = new Float32Array(W * 5 * 3);
     for (let i = 0; i < W * 5; i++) target.set(xf(i * 3), i * 3);
@@ -329,8 +358,13 @@ export class Cape {
           p[k + 1] = y + my * drag + (ny * f + ry * by - gravity) * hh;
           p[k + 2] = z + mz * drag + (nz * f + rz * by) * hh;
         }
-      const t = (s + 1) / sub;
-      for (let k = 0; k < W * 3; k++) q[k] = p[k] = last[k] + (target[k] - last[k]) * t;
+      // the body and the hands move through the frame with the steps
+      const t = (s + 1) / sub,
+        C = this.#pack(caps.map((c, i) => between(were[i], c, t) as Capsule)),
+        left = hold && heldWere && between(heldWere.left, hold.left, t),
+        right = hold && heldWere && between(heldWere.right, hold.right, t),
+        apart = ++this.steps % 2 === 0;
+      for (let k = 0; k < W * 3; k++) q[k] = p[k] = base[k] + (target[k] - base[k]) * t;
       for (let j = 1; j < 5; j++)
         for (let k = j * W * 3; k < (j + 1) * W * 3; k++) {
           const d = (target[k] - p[k]) * (0.5 - 0.1 * j);
@@ -340,9 +374,9 @@ export class Cape {
       for (let it = 0; it < 5; it++) {
         this.#constrain(p, conI, conF);
         this.#round(p);
-        if (it & 1 && s === sub - 1) this.#apart(p); // twice a frame: layers do not pass through each other in one
-        this.#collide(p, q, C, ground + 0.03);
-        if (hold) this.#hold(p, q, hold.left, hold.right, hold.k);
+        if (it === 3 && apart) this.#apart(p); // every other step: layers do not pass through each other in one
+        this.#collide(p, q, C, ground + 0.03, STILL * (1 - carry));
+        if (hold && left && right) this.#hold(p, q, left, right, hold.k);
       }
     }
   }
@@ -471,7 +505,7 @@ export class Cape {
     }
     return C;
   }
-  #collide(p: Float32Array, q: Float32Array, C: Float32Array, floor: number) {
+  #collide(p: Float32Array, q: Float32Array, C: Float32Array, floor: number, still: number) {
     for (let k = W * 3; k < N * 3; k += 3) {
       for (let o = 0; o < C.length; o += 12) {
         const sx = p[k] - C[o + 8],
@@ -496,6 +530,10 @@ export class Cape {
         p[k] += ox * m;
         p[k + 1] += oy * m;
         p[k + 2] += oz * m;
+        // moved out, not thrown out: the push itself is no speed, or the cloth would bounce on the arms and tremble
+        q[k] += ox * m * still;
+        q[k + 1] += oy * m * still;
+        q[k + 2] += oz * m * still;
         q[k] += (p[k] - q[k]) * 0.25;
         q[k + 1] += (p[k + 1] - q[k + 1]) * 0.25;
         q[k + 2] += (p[k + 2] - q[k + 2]) * 0.25;

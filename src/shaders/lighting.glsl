@@ -93,6 +93,9 @@ void main() {
     // skin: light scatters under it, so it wraps a little past where the surface turns from the sun, and the edge of the shade glows red
     const vec3 WRAP = vec3(.20, .12, .09); vec3 nlD = skinM ? saturate((dot(N, L) + WRAP) / (1.0 + WRAP)) : vec3(nl);
     vec3 c = sunL * (nlD * dif / PI * (1.0 - F) + nl * F * D_GGX(nh, a) * V_Smith(nv, nl, a));
+    // woven cloth: loose fibres stand out from it and catch the light where it is seen at a slant, so its edges are soft and light, never shiny
+    bool cloth = isCloth(g2.a); vec3 fuzz = cloth ? mix(alb, vec3(luma(alb)), .4) * .7 + .035 : vec3(0);
+    if (cloth) c += sunL * nl * fuzz * (4.2 * pow(max(1.0 - nh * nh, 1e-4), 1.1) / (2.0 * PI)) / (4.0 * (nl + nv - nl * nv) + .05);
     if (tr > 0.01) {                                        // light through leaves, blades and petals
         float back = saturate(dot(-N, L)) * 0.55 + 0.28; float vl = pow(saturate(dot(-V, L)), 5.0); vec3 tc = skinM ? dif * vec3(.62, .30, .22) : pow(max(dif, 1e-4), vec3(0.82, 0.88, 1.0)) * vec3(1.28, 1.12, 0.62);
         c += sunL * tc * tr * (back * 0.55 + vl * 1.45) / PI * mix(0.45, 1.0, g0.a); }
@@ -103,7 +106,7 @@ void main() {
     // it stands out, as shafts and bright patches
     float canopy = underCanopy(P, U_treeT, U_H);
     irr *= mix(1.0, 0.36, canopy);
-    c += dif / PI * irr * aoC * 1.35 * sky;             // indoors (sky < 1), only what comes in through the door
+    c += dif / PI * irr * aoC * 1.35 * sky; if (cloth) c += fuzz * irr / PI * pow(1.0 - min(nv, 1.0), 3.0) * 1.6 * aoT * sky;             // indoors (sky < 1), only what comes in through the door
     vec3 R = reflect(-V, N); float hor = saturate(1.0 + R.y * 1.6); vec3 spec = mix(skyWithClouds(vec3(R.x, abs(R.y) * .9 + .04, R.z), U_Sky, U_Cl, false), shIrradiance(U_sh, R) / PI, smoothstep(0.12, 0.6, rough)) * hor;
     // puddles and wet ground mirror what stands behind them, not only the sky: a short march on the screen finds it, and it is lit roughly anew
     float mirror = u.weather.w * smoothstep(0.45, 0.2, rough) * smoothstep(0.6, 0.9, N.y) * (1.0 - metal) * smoothstep(160.0, 110.0, z);
@@ -114,6 +117,8 @@ void main() {
                 vec3 seen = ha / PI * (shIrradiance(U_sh, hn) * 0.8 + u.sunColor.rgb * terrainSun(P, U_SH) * (saturate(dot(hn, L)) * 0.5 + 0.12)); spec = mix(spec, seen, mirror * ed.x * ed.y); break; }
             tt = tt * 1.3 + 0.1; } }
     vec3 ks = F0 + (max(vec3(1.0 - rough) * f90, F0) - F0) * pow(1.0 - nv, 5.0); vec2 ab = vec2(-1.04, 1.04) * (min(sq(1.0 - rough), exp2(-9.28 * nv)) * (1.0 - rough) + rough * 0.0 + (0.0425 - 0.0275 * rough)) + vec2(1.0 - rough * .5, 0) ; c += spec * ks * aoT * saturate(1.15 - 0.65 * rough) * sky * mix(1.0, 0.5, canopy);
+    if (sky < .999 && u.counts.w > 0u && u.skySun.w < .99) { vec3 mirrored, day = windowLight(P + N * .05, N, R, rough, mirrored);
+        c += dif / PI * day * aoC * 1.6 + mirrored * (F0 + .25 * pow(1.0 - nv, 4.0)) * (1.0 - .6 * rough) * aoT; if (cloth) c += fuzz * day / PI * pow(1.0 - min(nv, 1.0), 3.0) * 1.6 * aoT; }
     // lamps: the falloff is soft near the flame, so a lamp can light far without burning out close by
     // the lamp that lights a point the most also casts a short shadow there, traced on the screen: grass, posts and feet stand in its light
     vec3 best = vec3(0), bestL = vec3(0); float bestY = 0.0, bestD = 0.0;

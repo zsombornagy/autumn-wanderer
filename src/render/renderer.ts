@@ -280,7 +280,8 @@ export class Renderer {
     this.terrain.draw();
     scenery.drawImpostors(D);
     G.use('particles', { H: T.height });
-    G.quads(900);
+    G.g.bindVertexArray(G.emptyVAO);
+    G.g.drawArraysInstanced(G.g.TRIANGLES, 0, 12, 900);
     this.onMark?.('g-buffer terrain');
 
     // lighting and fog

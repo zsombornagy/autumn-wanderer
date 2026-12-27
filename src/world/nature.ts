@@ -53,11 +53,13 @@ interface Card {
   s: number;
   shade: number;
   ao: number;
+  /** the middle of the clump it belongs to, which it is lit as a part of */
+  c?: Vec3;
 }
 function emitCards(cards: Card[], kind: Kind, crown: Vec3, crownR: Vec3, every: number, scale: number, seed: number) {
   const m = new Mesh(),
     r = new RNG(seed),
-    droop = kind === 2 ? 0.16 : 0.1;
+    droop = kind === 2 ? 0.24 : 0.1;
   for (let k = 0; k < cards.length; k += every) {
     const c = cards[k],
       d = norm(c.d);
@@ -68,51 +70,105 @@ function emitCards(cards: Card[], kind: Kind, crown: Vec3, crownR: Vec3, every: 
       s = c.s * scale,
       col = rgba([c.shade, c.shade * r.r(0.86, 1.06), c.shade], c.ao),
       flip = r.f() < 0.5,
-      ids: number[] = [];
-    for (const [x, y] of [
-      [-0.5, 0],
-      [0.5, 0],
-      [0.5, 1],
-      [-0.5, 1],
-    ]) {
-      const p = add(add(add(mad(c.p, sd, x * s), mul(d, y * s - s * 0.08)), mul(UP, -y * y * s * droop)), mul(n, Math.abs(x) * -0.12 * s));
+      ids: number[] = [],
+      // near by a cedar's spray bends over along its length, in three pieces
+      rows = kind === 2 && every === 1 ? [0, 0.4, 0.72, 1] : [0, 1];
+    for (const [x, y] of rows.flatMap(y => [
+      [-0.5, y],
+      [0.5, y],
+    ])) {
+      const p = add(
+        add(add(mad(c.p, sd, x * s * (kind === 2 ? 0.78 : 1)), mul(d, y * s - s * 0.08)), mul(UP, -y * y * s * droop)),
+        mul(n, Math.abs(x) * -0.12 * s),
+      );
       const rel = sub(p, crown),
         o = norm([rel[0] / crownR[0], rel[1] / crownR[1], rel[2] / crownR[2]]);
-      const bn = norm(add(add(mul(o, kind === 2 ? 0.65 : 0.85), mul(n, dot(n, o) < 0 ? -0.35 : 0.35)), mul(UP, 0.12)));
+      const puff = c.c && norm(sub(p, c.c));
+      const bn = puff
+        ? norm(add(add(mul(puff, 0.75), mul(o, 0.4)), mul(UP, 0.12)))
+        : norm(add(add(mul(o, kind === 2 ? 0.65 : 0.85), mul(n, dot(n, o) < 0 ? -0.35 : 0.35)), mul(UP, 0.12)));
       ids.push(m.add(p, bn, [flip ? 0.5 - x : 0.5 + x, 1 - y], col, kind | LEAF));
     }
-    m.quad(ids[0], ids[1], ids[2], ids[3]);
+    for (let k = 0; k + 1 < rows.length; k++) m.quad(ids[2 * k], ids[2 * k + 1], ids[2 * k + 3], ids[2 * k + 2]);
   }
   return m;
 }
 const lods = () => [new Mesh(), new Mesh(), new Mesh()];
 
-/** Roots that show round the foot of a trunk of radius rad, running out and down into the ground. A random sequence of their own, so that
- *  the tree above stays as it was */
-function roots(wood: Mesh[], seed: number, rad: number, color: Vec3) {
+/** The foot of a trunk of radius rad: it swells and splits into ridges that run out as roots, twist, fork and dive into the ground. One
+ *  surface, so no root looks stuck on; thinner roots go on from the ends of the ridges. A random sequence of their own, so that the tree
+ *  above stays as it was */
+function roots(wood: Mesh[], seed: number, rad: number, color: Vec3, mat: number) {
   const r = new RNG(seed + 500),
-    n = 5 + pick(r.f(), 3),
-    turn = r.r(0, 6.28);
-  for (let k = 0; k < n; k++) {
-    let a = turn + ((k + r.r(-0.3, 0.3)) / n) * 6.283;
-    const L = rad * r.r(3.2, 5.5),
-      thick = rad * r.r(0.2, 0.34),
-      bend = r.r(-0.35, 0.35),
-      pts: Vec3[] = [],
-      rr: number[] = [];
-    let x = Math.cos(a) * rad * 0.3,
-      z = Math.sin(a) * rad * 0.3;
-    for (let i = 0; i <= 6; i++) {
-      const t = i / 6;
-      // off the trunk in a steep curve, then along the ground, in and out of it
-      pts.push([x, rad * 1.7 * Math.exp(-t * 6.5) + thick * 0.35 * Math.sin(t * 7 + k) - t * t * thick * 1.7 + 0.03, z]);
-      rr.push(thick * (1 - 0.72 * t) * (i ? 1 : 0.4)); // its end hidden in the trunk
-      a += bend * 0.3 + r.r(-0.16, 0.16);
-      x += (Math.cos(a) * L) / 6;
-      z += (Math.sin(a) * L) / 6;
+    n = 6 + pick(r.f(), 4),
+    turn = r.r(0, 6.28),
+    ridges = Array.from({ length: n }, (_, k) => ({
+      a: turn + ((k + r.r(-0.36, 0.36)) / n) * 6.283,
+      long: rad * r.r(0.9, 3),
+      wide: r.r(0.16, 0.3),
+      bend: r.r(-0.35, 0.35),
+      high: r.r(0.75, 1.3),
+    })),
+    top = rad * 2.6,
+    shape = (a: number, v: number): Vec3 => {
+      let out = 0,
+        lift = 0;
+      for (const q of ridges) {
+        const off = Math.atan2(Math.sin(a - q.a - q.bend * v * v), Math.cos(a - q.a - q.bend * v * v)),
+          w = q.wide * lerp(1.5, 0.62, v),
+          k = Math.exp(-((off / w) ** 2));
+        out = Math.max(out, k * q.long * Math.pow(v, 2.8) + k * rad * 0.2 * sstep(0.05, 0.5, v));
+        lift = Math.max(lift, k * q.high);
+      }
+      const R = rad * (0.56 + 0.34 * Math.pow(v, 1.4)) + out,
+        lump = 1 + 0.1 * v * (vnoise(Math.cos(a) * 2.3 + seed, v * 3.1, Math.sin(a) * 2.3) * 2 - 1),
+        // between the ridges the wood goes under sooner than along them
+        y = top * Math.pow(1 - v, 1.9) * (0.72 + 0.28 * lift) + rad * (0.2 * lift - 0.34 * v);
+      return [Math.cos(a) * R * lump, y, Math.sin(a) * R * lump];
+    },
+    skirt = (m: Mesh, around: number, down: number) => {
+      const base = m.count,
+        col = rgba(color),
+        flags = mat | TRIPLANAR | MOSSY;
+      for (let j = 0; j <= down; j++)
+        for (let i = 0; i <= around; i++) {
+          const a = (i / around) * 2 * Math.PI,
+            v = j / down,
+            e = 0.012,
+            p = shape(a, v),
+            du = sub(shape(a + e * 3, v), shape(a - e * 3, v)),
+            dv = sub(shape(a, Math.min(v + e, 1)), shape(a, Math.max(v - e, 0)));
+          m.add(p, norm(cross(du, dv)), [i / 8, p[1]], col, flags);
+        }
+      for (let j = 0; j < down; j++)
+        for (let i = 0; i < around; i++) {
+          const a = base + j * (around + 1) + i;
+          m.quad(a, a + 1, a + around + 2, a + around + 1);
+        }
+    };
+  skirt(wood[0], 72, 14);
+  skirt(wood[1], 26, 5);
+  const run = (a: number, x: number, z: number, L: number, thick: number, fork: boolean) => {
+    const pts: Vec3[] = [],
+      rr: number[] = [],
+      N = 9,
+      wave = r.r(0, 6.28);
+    for (let i = 0; i <= N; i++) {
+      const t = i / N;
+      pts.push([x, thick * (0.45 + 0.55 * Math.sin(t * 8 + wave) * (0.4 + t)) - t * t * thick * 2.2, z]);
+      rr.push(thick * (1 - 0.75 * t) * r.r(0.78, 1.2));
+      if (fork && (i === 3 || i === 5) && r.f() < 0.6)
+        run(a + (r.f() < 0.5 ? 1 : -1) * r.r(0.5, 1), x, z, L * r.r(0.4, 0.6), thick * (0.75 - 0.5 * t), false);
+      a += r.r(-0.34, 0.34);
+      x += (Math.cos(a) * L) / N;
+      z += (Math.sin(a) * L) / N;
     }
-    wood[0].tube(pts, rr, 7, { color, mat: MAT.BARK, uv: [1, 0.5] });
-    wood[1].tube([pts[0], pts[2], pts[4]], [rr[0], rr[2], rr[4]], 4, { color, mat: MAT.BARK, uv: [1, 0.5] });
+    wood[0].tube(pts, rr, 7, { color, mat: mat | MOSSY, uv: [1, 0.9] });
+  };
+  for (const q of ridges) {
+    const a = q.a + q.bend * 0.7,
+      R = rad * 1.05 + q.long * 0.62;
+    run(a, Math.cos(a) * R, Math.sin(a) * R, rad * r.r(2, 4.2), rad * r.r(0.1, 0.19), true);
   }
 }
 /** A branch brought down by the wind, lying along x: bare, forked, broken off at the thick end, mossy above */
@@ -190,7 +246,7 @@ export function makeBroadleaf(seed: number, kind: 0 | 1, H: number, spread: numb
     }
   }
   grow([0, -0.3, 0], norm([r.r(-0.12, 0.12), 1, r.r(-0.12, 0.12)]), H * 0.026, H * 0.58, 0);
-  roots(wood, seed, H * 0.026 * 1.55, color);
+  roots(wood, seed, H * 0.026 * 1.55, color, MAT.BARK);
   const lo: Vec3 = [1e9, 1e9, 1e9],
     hi: Vec3 = [-1e9, -1e9, -1e9];
   for (const [e] of ends)
@@ -223,7 +279,8 @@ export function makeBroadleaf(seed: number, kind: 0 | 1, H: number, spread: numb
   };
 }
 
-/** Cedar: a straight trunk with drooping branches in a spiral, covered in needle sprays */
+/** Cedar (sugi): a straight trunk, bare below but for the stubs of dead branches, and a full, rounded crown: branches that sink and turn up at
+ *  their ends, each with a few thick clumps of sprays like foxtails, close enough to hide the trunk */
 export function makeCedar(seed: number, H: number): TreeModel {
   const r = new RNG(seed),
     wood = lods(),
@@ -237,63 +294,199 @@ export function makeCedar(seed: number, H: number): TreeModel {
   for (let k = 0; k <= 12; k++) {
     const t = k / 12;
     pts.push(p);
-    rr.push(H * 0.0165 * (1 - t * 0.95) + H * 0.011 * Math.exp(-t * 20));
+    rr.push(H * 0.0145 * (1 - t * 0.95) + H * 0.009 * Math.exp(-t * 20));
     d = norm(add(mad(d, r.dir(), 0.022), mul(UP, 0.1)));
     p = mad(p, d, H / 12);
   }
   wood[0].tube(pts, rr, 12, { color, mat, uv: [2, 0.28] });
   wood[1].tube(pts, rr, 6, { color, mat, uv: [1, 0.28] });
   wood[2].tube([pts[0], pts[6], pts[12]], [rr[0], rr[6], rr[12]], 3, { color, mat });
-  roots(wood, seed, H * 0.0275, color);
+  roots(wood, seed, H * 0.0235, color, MAT.BARK);
   const at = (t: number) => {
     const x = t * 12,
       k = Math.min(Math.floor(x), 11);
     return mix3(pts[k], pts[k + 1], x - k);
   };
-  let t = r.r(0.15, 0.24),
-    az = 0;
-  const t0 = t,
-    wide = H * r.r(0.17, 0.215);
-  while (t < 0.985) {
+  const t0 = r.r(0.24, 0.34),
+    wide = H * r.r(0.145, 0.175),
+    /** how wide the crown is at u, from its foot to its tip: fullest low down, round above, never a spike */
+    girth = (u: number) => wide * (0.62 + 0.38 * sstep(0, 0.22, u)) * Math.pow(Math.max(0, 1 - Math.pow(u, 1.45)), 0.8);
+  // dead stubs below the crown
+  for (let k = 0; k < 11; k++) {
+    const t = r.r(0.1, t0 + 0.05),
+      a = r.r(0, 6.283),
+      L = r.r(0.25, 1.5),
+      b = at(t),
+      o: Vec3 = [Math.cos(a), r.r(-0.35, 0.1), Math.sin(a)];
+    wood[0].tube([b, mad(b, o, L * 0.6), add(mad(b, o, L), [0, -0.12 * L, 0])], [0.028, 0.017, 0.006], 4, {
+      color: [0.75, 0.68, 0.6],
+      mat,
+    });
+  }
+  /** a clump of sprays round c, R across, that points along dir: a ball of them, denser towards the light */
+  const clump = (c: Vec3, dir: Vec3, R: number, n: number, dark: number) => {
+    const tone = r.r(0.72, 1.06);
+    for (let k = 0; k < n; k++) {
+      const y = 1 - (1.72 * (k + 0.5)) / n, // from the top round to well under the middle
+        a = k * 2.4 + r.r(-0.3, 0.3),
+        w = Math.sqrt(Math.max(0, 1 - y * y)),
+        o = norm(add([Math.cos(a) * w, y * 0.9 + 0.1, Math.sin(a) * w], mul(dir, 0.55))),
+        from: Vec3 = add(mad(c, o, R * 0.12), mul(dir, -R * 0.2)),
+        grows = norm(add(add(add(mul(o, 0.8), mul(dir, 0.5)), mul(UP, 0.3)), mul(r.dir(), 0.22))),
+        side = norm(cross(grows, Math.abs(grows[1]) > 0.85 ? dir : UP));
+      cards.push({
+        p: from,
+        d: grows,
+        n: norm(add(cross(side, grows), mul(r.dir(), 0.5))),
+        s: R * r.r(1.05, 1.45),
+        shade: tone * r.r(0.85, 1.12) * lerp(0.72, 1.08, sstep(-0.6, 0.8, y)),
+        ao: dark * lerp(0.4, 1, sstep(-0.7, 0.65, y)),
+        c: mad(c, UP, -R * 0.25),
+      });
+    }
+  };
+  let t = t0,
+    az = r.r(0, 6.28);
+  while (t < 0.965) {
     const u = (t - t0) / (1 - t0),
-      L = wide * (Math.pow(1 - u, 0.8) * 0.94 + 0.06) * (0.55 + 0.45 * sstep(0, 0.14, u)) * r.r(0.72, 1.12);
-    az += 2.4 + r.r(-0.35, 0.35);
+      L = girth(u) * r.r(0.74, 1.14);
+    az += 2.4 + r.r(-0.4, 0.4);
     const o: Vec3 = [Math.cos(az), 0, Math.sin(az)],
       b = at(t),
       q: Vec3[] = [],
       qr: number[] = [],
-      rise = lerp(-0.22, 0.55, u);
-    for (let k = 0; k <= 4; k++) {
-      const s = k / 4;
-      q.push(add(mad(b, o, L * s), [0, L * (rise * s - 0.3 * s * s + 0.12 * s * s * s), 0]));
-      qr.push(Math.max(0.012, L * 0.014 * (1 - s * 0.85)));
+      rise = lerp(-0.3, 0.5, u);
+    for (let k = 0; k <= 5; k++) {
+      const s = k / 5;
+      q.push(add(mad(b, o, L * s), [0, L * (rise * s - 0.42 * s * s + 0.46 * s * s * s), 0]));
+      qr.push(Math.max(0.01, L * 0.015 * (1 - s * 0.85)));
     }
-    wood[0].tube(q, qr, 4, { color: mul(color, 0.8), mat });
-    const n = Math.max(4, Math.floor(Math.fround(L * 3.6)));
+    wood[0].tube(q, qr, 4, { color: mul(color, 0.7), mat });
+    // the clumps: the largest at the end, smaller ones behind it to both sides
+    const big = (0.6 + 0.13 * L) * r.r(0.85, 1.15),
+      n = Math.max(1, Math.round(L / 1.05)),
+      side: Vec3 = [-o[2], 0, o[0]];
     for (let k = 0; k < n; k++) {
-      const s = (k + 0.55) / n,
-        kk = Math.min(Math.floor(s * 4), 3),
-        pp = mix3(q[kk], q[kk + 1], s * 4 - kk),
-        dd = norm(sub(q[kk + 1], q[kk])),
-        sd = mul(norm(cross(dd, UP)), k % 2 === 0 ? 1 : -1);
-      for (let j = 0; j < 2; j++) {
-        const a = r.r(0.5, 1.0),
-          b2 = r.r(0.15, 0.85) * (j === 0 ? 1 : -0.6),
-          c = r.r(-0.32, 0.12),
-          dr = norm(add(add(mul(dd, a), mul(sd, b2)), mul(UP, c)));
-        const nn = norm(mad(UP, r.dir(), 0.55)),
-          size = (r.r(0.85, 1.3) * (0.62 + 0.38 * (1 - u)) * H) / 20,
-          shade = r.r(0.62, 1.0);
-        cards.push({ p: pp, d: dr, n: nn, s: size, shade, ao: lerp(0.26, 1, sstep(0.1, 0.95, s)) });
+      const s = 1 - (k / n) * 0.8,
+        i = Math.min(Math.floor(s * 5), 4),
+        on = mix3(q[i], q[i + 1], s * 5 - i),
+        dir = norm(sub(q[i + 1], q[i])),
+        out = k ? (k % 2 ? 1 : -1) * L * r.r(0.1, 0.26) * s : 0,
+        R = big * (k ? r.r(0.72, 0.95) : 1);
+      clump(
+        add(on, add(mul(side, out), [0, R * 0.12, 0])),
+        norm(add(dir, mul(side, out * 0.6))),
+        R,
+        k ? 13 : 19,
+        lerp(0.36, 1, sstep(0.3, 0.95, s)),
+      );
+    }
+    t += r.r(0.007, 0.0125) * (25 / H) * (1 + 0.35 * u);
+  }
+  // the top: a blunt dome of upright clumps, not a spike
+  for (let k = 0; k < 5; k++) {
+    const a = k * 2.4;
+    clump(add(at(0.955 + 0.012 * k), [Math.cos(a) * 0.28, 0, Math.sin(a) * 0.28]), [0, 1, 0], H * 0.024, 9, 1);
+  }
+  shuffle(cards, r);
+  const e = (every: number, scale: number) => emitCards(cards, 2, [0, H * 0.55, 0], [wide, H * 0.5, wide], every, scale, seed);
+  return { wood, leaf: [e(1, 1), e(2, 1.25), e(6, 1.95)], kind: 2, size: [wide * 1.3, H + 0.9] };
+}
+
+/** A young cedar in the shade of the old ones: a thin stem with whorls of drooping sprays down to the ground */
+export function makeSapling(seed: number, H: number): TreeModel {
+  const r = new RNG(seed),
+    wood = lods(),
+    cards: Card[] = [],
+    lean: Vec3 = [r.r(-0.06, 0.06), 1, r.r(-0.06, 0.06)],
+    wide = H * 0.3;
+  wood.forEach((w, l) =>
+    w.tube([[0, -0.15, 0], mul(lean, H * 0.5), mul(lean, H)], [H * 0.011, H * 0.007, 0.004], l ? 3 : 6, {
+      color: [1.0, 0.75, 0.6],
+      mat: MAT.BARK,
+    }),
+  );
+  let az = 0;
+  for (let t = 0.07; t < 0.96; t += r.r(0.035, 0.06)) {
+    const n = 4,
+      L = wide * (1 - t) ** 0.8 * (0.6 + 0.4 * sstep(0, 0.25, t)) + 0.08;
+    for (let k = 0; k < n; k++) {
+      az += (2 * Math.PI) / n + r.r(-0.35, 0.35);
+      const o: Vec3 = [Math.cos(az), 0, Math.sin(az)],
+        b = mul(lean, H * t),
+        l = L * r.r(0.65, 1.2),
+        shade = r.r(0.7, 1.05);
+      if (r.f() < 0.5)
+        wood[0].tube([b, add(mad(b, o, l * 0.8), [0, -0.12 * l, 0])], [0.008, 0.003], 3, { color: [0.7, 0.55, 0.42], mat: MAT.BARK });
+      for (const s of [0.15, 0.5]) {
+        const d = norm(add(o, [r.r(-0.35, 0.35), lerp(-0.25, 0.5, t) + r.r(-0.2, 0.2), r.r(-0.35, 0.35)]));
+        cards.push({
+          p: add(mad(b, o, l * s), [0, -0.1 * l * s, 0]),
+          d,
+          n: norm(mad(UP, r.dir(), 0.55)),
+          s: l * r.r(0.75, 1.05) + 0.1,
+          shade: shade * lerp(0.8, 1.05, t),
+          ao: lerp(0.5, 1, sat(s + t * 0.4)),
+        });
       }
     }
-    t += r.r(0.0065, 0.0125) * (1 + 0.25 * (1 - u));
   }
-  for (let k = 0; k < 6; k++)
-    cards.push({ p: at(0.97), d: norm(mad(UP, r.dir(), 0.25)), n: [Math.cos(k), 0, Math.sin(k)], s: H * 0.055, shade: 0.95, ao: 1 });
+  for (let k = 0; k < 4; k++)
+    cards.push({ p: mul(lean, H * 0.9), d: norm(mad(UP, r.dir(), 0.3)), n: [Math.cos(k), 0, Math.sin(k)], s: H * 0.14, shade: 1, ao: 1 });
   shuffle(cards, r);
-  const e = (every: number, scale: number) => emitCards(cards, 2, [0, H * 0.42, 0], [wide, H * 0.75, wide], every, scale, seed);
-  return { wood, leaf: [e(1, 1), e(4, 1.8), e(13, 3.0)], kind: 2, size: [wide * 1.2, H + 0.9] };
+  const e = (every: number, scale: number) => emitCards(cards, 2, [0, H * 0.4, 0], [wide, H * 0.6, wide], every, scale, seed);
+  return { wood, leaf: [e(1, 1), e(2, 1.3), e(5, 1.9)], kind: 2, size: [wide * 1.3, H * 1.05] };
+}
+/** What grows between the trunks: thin stems from one foot that lean out and arch over, their leaves lying in tiers towards the light.
+ *  kind 0: a young maple; 3: a bush as tall as a person */
+export function makeUndergrowth(seed: number, kind: 0 | 3, H: number): TreeModel {
+  const r = new RNG(seed),
+    wood = lods(),
+    cards: Card[] = [],
+    stems = kind === 0 ? 4 : 8,
+    look = { color: (kind === 0 ? [0.72, 0.62, 0.52] : [0.6, 0.52, 0.42]) as Vec3, mat: MAT.BARK },
+    cc: Vec3 = [0, H * 0.6, 0],
+    R = H * (kind === 0 ? 0.55 : 0.6);
+  for (let k = 0; k < stems; k++) {
+    const az = (k / stems) * 6.283 + r.r(-0.5, 0.5),
+      o: Vec3 = [Math.cos(az), 0, Math.sin(az)],
+      tall = H * r.r(0.65, 1),
+      out = tall * r.r(0.22, 0.6),
+      at = (t: number): Vec3 => add(mul(o, out * t ** 1.5), [0, tall * (t - 0.14 * t ** 4) - 0.1, 0]),
+      line = [0, 0.25, 0.5, 0.75, 1].map(at);
+    wood[0].tube(
+      line,
+      [0.02, 0.016, 0.012, 0.008, 0.004].map(w => (w * H) / 2.4),
+      5,
+      look,
+    );
+    for (const l of [1, 2]) wood[l].tube([line[0], line[2], line[4]], [0.018, 0.012, 0.005], 3, look);
+    for (let j = 0; j < (kind === 0 ? 7 : 5); j++) {
+      const t = r.r(kind === 0 ? 0.35 : 0.22, 1),
+        b = at(t),
+        a = az + r.r(-1.9, 1.9),
+        w: Vec3 = [Math.cos(a), r.r(0, 0.35), Math.sin(a)],
+        l = H * r.r(0.12, 0.3),
+        end = mad(b, w, l),
+        shade = r.r(0.68, 1.05);
+      wood[0].tube([b, mad(b, w, l * 0.5), add(end, [0, -0.04, 0])], [0.007, 0.005, 0.002], 3, look);
+      for (let i = 0; i < (kind === 0 ? 9 : 8); i++) {
+        const s = r.r(0.25, 1.1),
+          p = add(mad(b, w, l * s), [r.r(-0.14, 0.14), r.r(-0.05, 0.07), r.r(-0.14, 0.14)]);
+        cards.push({
+          p,
+          d: norm(add(w, [r.r(-0.8, 0.8), r.r(-0.3, 0.15), r.r(-0.8, 0.8)])),
+          n: norm(mad(UP, r.dir(), kind === 0 ? 0.35 : 0.6)),
+          s: r.r(0.26, 0.42) * (H / 2.4) * (kind === 0 ? 0.9 : 1),
+          shade: shade * r.r(0.85, 1.1),
+          ao: lerp(0.5, 1, sat(p[1] / H)),
+        });
+      }
+    }
+  }
+  shuffle(cards, r);
+  const e = (every: number, scale: number) => emitCards(cards, kind, cc, [R, H * 0.6, R], every, scale, seed);
+  return { wood, leaf: [e(1, 1), e(2, 1.35), e(5, 2)], kind, size: [R * 1.4, H * 1.1] };
 }
 
 /** A round shrub: a few twigs inside a ball of leaves */
