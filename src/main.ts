@@ -5,6 +5,8 @@ import { touchControls } from './touch.js';
 import type { Action } from './game/input.js';
 import { Soundscape } from './audio/soundscape.js';
 import { TunePanel } from './tune.js';
+import { Frames, Pace } from './pace.js';
+import { PacePanel } from './pace-panel.js';
 import { SoundPanel } from './audio/panel.js';
 import { landmarks } from './game/landmarks.js';
 import { Places } from './places.js';
@@ -19,7 +21,7 @@ const canvas = $<HTMLCanvasElement>('view'),
   phone = matchMedia('(pointer: coarse)').matches;
 const SCALES = [0.34, 0.42, 0.5, 0.6, 0.72, 0.85, 1];
 /** Keys by position, so that any layout works. Fullscreen and hiding the text belong to the page, the rest to the game */
-const KEYS: Record<string, Action | 'fullscreen' | 'hideText' | 'sound' | 'soundCheck' | 'places' | 'tune'> = {
+const KEYS: Record<string, Action | 'fullscreen' | 'hideText' | 'sound' | 'soundCheck' | 'places' | 'tune' | 'pace'> = {
   KeyW: 'forward',
   ArrowUp: 'forward',
   KeyS: 'back',
@@ -48,13 +50,18 @@ const KEYS: Record<string, Action | 'fullscreen' | 'hideText' | 'sound' | 'sound
   KeyB: 'soundCheck',
   KeyG: 'places',
   KeyK: 'tune',
+  KeyX: 'pace',
   Space: 'jump',
 };
 // the published site keeps the code in v/<commit>/, so a page never mixes old and new files
 const VERSION = import.meta.url.match(/\/v\/(\w+)\//)?.[1] ?? 'dev';
 const sound = new Soundscape(),
   panel = new SoundPanel($('parts'), sound),
-  tune = new TunePanel($('look'));
+  tune = new TunePanel($('look')),
+  pace = new Pace(),
+  frames = new Frames();
+// 60 a second, at a lower resolution if need be; slower only when that does not help (see governor)
+pace.aim = pace.slowest = 1000 / 60;
 let game: Game | null = null,
   touch = phone,
   letGo = () => {},
@@ -188,6 +195,7 @@ function listen(game: Game) {
     sound.start();
     places.toggle(false);
     tune.toggle(false);
+    rate.toggle(false);
     panel.toggle();
   };
   addEventListener('pointerdown', e => useTouch(e.pointerType === 'touch'), true);
@@ -238,7 +246,7 @@ function listen(game: Game) {
       !e.ctrlKey &&
       !e.altKey &&
       !(e.repeat && e.code.startsWith('Digit')) &&
-      (panel.key(e.code) || tune.key(e.code) || places.key(e.code))
+      (panel.key(e.code) || tune.key(e.code) || rate.key(e.code) || places.key(e.code))
     )
       return e.preventDefault();
     const k = e.code === 'KeyV' && e.shiftKey ? 'viewBack' : KEYS[e.code];
@@ -257,11 +265,18 @@ function listen(game: Game) {
     else if (k === 'places') {
       panel.toggle(false);
       tune.toggle(false);
+      rate.toggle(false);
       places.toggle();
     } else if (k === 'tune') {
       panel.toggle(false);
       places.toggle(false);
+      rate.toggle(false);
       tune.toggle();
+    } else if (k === 'pace') {
+      panel.toggle(false);
+      places.toggle(false);
+      tune.toggle(false);
+      rate.toggle();
     } else {
       game.held.add(k);
       game.press(k);
@@ -269,7 +284,16 @@ function listen(game: Game) {
   });
   addEventListener('keyup', e => {
     const k = KEYS[e.code];
-    if (k && k !== 'fullscreen' && k !== 'hideText' && k !== 'sound' && k !== 'soundCheck' && k !== 'places' && k !== 'tune')
+    if (
+      k &&
+      k !== 'fullscreen' &&
+      k !== 'hideText' &&
+      k !== 'sound' &&
+      k !== 'soundCheck' &&
+      k !== 'places' &&
+      k !== 'tune' &&
+      k !== 'pace'
+    )
       game.held.delete(k);
   });
   addEventListener('blur', () => {
@@ -284,7 +308,8 @@ function listen(game: Game) {
 }
 
 /** Lowers the internal resolution after 30 slow frames. Raises it only with time to spare, and never back to a step that failed.
- *  Computers aim for 60 fps. If two steps down change nothing, something else sets the pace: it goes back up and accepts that.
+ *  Computers aim for 60 fps. If two steps down change nothing, something else sets the pace: it goes back up and accepts that,
+ *  and the frames come more slowly, but evenly.
  *  Phones aim for a steady 30 fps. After some seconds of drawing, iOS slows the whole chip down to about half speed, and resting does not
  *  reliably bring it back, so when that happens they settle for good at a steady 20 fps with the resolution one step lower. Only if that is
  *  still too slow do they step down further, and never far */
@@ -299,15 +324,38 @@ const governor = {
   limit: phone ? 39 : 20,
   before: null as { i: number; mean: number } | null,
   gap: phone ? 28 : 0,
-  update(ms: number, gpuMs: number) {
+  /** ms a frame may take, and the step chosen by hand */
+  goal: 1000 / 60,
+  fixed: null as number | null,
+  /** late now and then even at a low resolution: that is accepted */
+  tried: false,
+  /** 60 cannot be held: down to 30 a second, even and sharper */
+  halved: false,
+  update(ms: number, gpuMs: number, goal?: number) {
+    if (goal && Math.abs(goal - this.goal) > 1) {
+      // another limit: begin again from here
+      this.limit = goal * 1.2;
+      this.ceiling = 5;
+      this.slow = this.slowMs = this.fast = 0;
+      this.before = null;
+      this.avg = goal;
+      this.goal = goal;
+      this.tried = false;
+      pace.slowest = goal;
+      this.halved = false;
+    }
+    if (this.fixed !== null) return SCALES[(this.i = this.fixed)];
     this.avg += (Math.min(ms, 100) - this.avg) * 0.06;
-    if (this.avg > this.limit) {
+    if (this.avg > this.limit || (!phone && !this.tried && pace.struggles)) {
       this.slow++;
       this.slowMs += Math.min(ms, 100);
     } else this.slow = this.slowMs = 0;
-    this.fast = (gpuMs > 0 ? gpuMs < 8 : this.avg < (phone ? 34.5 : 17.5)) ? this.fast + 1 : 0;
+    this.fast = (gpuMs > 0 ? gpuMs < this.goal * 0.48 : this.avg < (phone ? 34.5 : this.goal * 1.05)) ? this.fast + 1 : 0;
     if (this.slow > 30) {
+      pace.changed();
       const mean = this.slowMs / this.slow;
+      // late only now and then: the mean cannot tell whether a step helped, so it goes on down, but not to a blur
+      const nearly = !phone && mean <= this.limit;
       if (!this.before || mean < this.before.mean * 0.85) this.before = { i: this.i, mean };
       if (phone) {
         if (this.gap === 28) {
@@ -315,9 +363,20 @@ const governor = {
           this.limit = 58;
           if (this.i > 2) this.ceiling = this.i = 2;
         } else if (this.i > 1) this.ceiling = --this.i;
+      } else if (nearly) {
+        if (this.i > 1) this.ceiling = --this.i;
+        else if (this.halved || pace.limit !== 'auto') this.tried = true;
+        else {
+          this.halved = true;
+          this.limit = 36;
+          pace.slowest = 34;
+          this.ceiling = this.i = 3;
+        }
       } else if (this.before && (this.before.i - this.i >= 2 || this.i === 0)) {
         if (this.before.i > this.i) this.i = this.before.i;
-        this.limit = mean * 1.25;
+        // fewer frames then, but evenly spaced
+        this.limit = Math.max(mean * 1.25, 36);
+        pace.slowest = 34;
         this.before = null;
         this.ceiling = this.i;
       } else this.ceiling = --this.i;
@@ -330,6 +389,19 @@ const governor = {
     return SCALES[this.i];
   },
 };
+/** The frame rate's panel, with what it can change here */
+const rate = new PacePanel($('pace'), pace, frames, {
+  scales: SCALES,
+  get scale() {
+    return governor.fixed === null ? null : SCALES[governor.fixed];
+  },
+  set scale(s) {
+    governor.fixed = s === null ? null : SCALES.indexOf(s);
+  },
+  get now() {
+    return SCALES[governor.i];
+  },
+});
 /** Stops the frame loop for good */
 let stopped = false;
 const stop = () => {
@@ -348,7 +420,10 @@ function run(game: Game) {
     requestAnimationFrame(frame);
     if (phone && now - last < governor.gap) return;
     const ms = now - last,
-      dt = Math.min(Math.max(ms, 0) / 1000, 0.1);
+      // how far the world moves on: whole refreshes of the screen, evenly, and none while it is not time for a frame yet
+      step = phone ? ms : pace.tick(now, game.renderer.pending),
+      dt = Math.min(Math.max(step, 0) / 1000, 0.1);
+    if (!step) return;
     last = now;
     if (ms < 1) return;
     const r = game.renderer,
@@ -366,18 +441,22 @@ function run(game: Game) {
     }
     const w = canvas.width,
       h = canvas.height;
-    r.resize(w, h, governor.update(ms, r.gpuMs));
+    r.resize(w, h, governor.update(ms, r.gpuMs, phone ? undefined : pace.goal));
     const t0 = performance.now();
     game.update(dt);
     sound.update(dt, game);
     panel.update(dt);
     r.render(framed(game.camera, w / h), dt);
-    fps += (1000 / ms - fps) * 0.05;
-    cpu += (performance.now() - t0 - cpu) * 0.05;
+    const js = performance.now() - t0,
+      kept = frames.add(ms, js);
+    if (!phone) r.mark(() => (kept.card = performance.now() - t0));
+    cpu += (js - cpu) * 0.05;
+    rate.update(now);
     document.body.classList.toggle('touring', game.touring);
     passPanel(r.debugView);
     if (now - shown > 300 && showText && !menu) {
       shown = now;
+      fps = frames.sum.fps;
       $('hud').textContent =
         `${game.env.clock}  ${game.env.now.name}  ${Math.round(fps)} fps  ${r.rw}×${r.rh} → ${w}×${h}${touch ? `  js ${cpu.toFixed(0)} ms  ${VERSION}` : game.touring ? '  C to walk' : '  Esc for controls'}`;
     }

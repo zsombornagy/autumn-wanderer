@@ -132,6 +132,7 @@ export class Renderer {
   sinceCut = 0;
   /** GPU time of a recent frame, where the browser can measure it */
   gpuMs = 0;
+  private marks: { fence: WebGLSync; done: () => void }[] = [];
   outW = 0;
   outH = 0;
   rw = 0;
@@ -440,6 +441,23 @@ export class Renderer {
     }
     this.query = g.createQuery();
     g.beginQuery(t.TIME_ELAPSED_EXT, this.query);
+  }
+  /** After a frame: done is called once the card has finished all of it, by a later look at `pending` */
+  mark(done: () => void) {
+    const { g } = this.gpu,
+      fence = g.fenceSync(g.SYNC_GPU_COMMANDS_COMPLETE, 0);
+    if (fence) this.marks.push({ fence, done });
+    g.flush(); // or it would only be sent off with the next frame
+  }
+  /** How many of the marked frames the card has not finished yet */
+  get pending() {
+    const { g } = this.gpu;
+    while (this.marks.length && g.getSyncParameter(this.marks[0].fence, g.SYNC_STATUS) !== g.UNSIGNALED) {
+      const { fence, done } = this.marks.shift()!;
+      g.deleteSync(fence);
+      done();
+    }
+    return this.marks.length;
   }
   #endTimer() {
     const t = this.gpu.timer,
