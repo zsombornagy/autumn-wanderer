@@ -24,7 +24,7 @@ import {
   vnoise,
 } from '../math.js';
 import { B, GRIP, HAT, REST } from './body.js';
-import { GLIDE_TILT, LIFT, LIFT_RUN, ROLL, stride } from './motion.js';
+import { GLIDE_TILT, LIFT, LIFT_RUN, stride } from './motion.js';
 import type { Character } from './character.js';
 import type { Quat, Vec3 } from '../math.js';
 
@@ -180,19 +180,6 @@ export function pose(c: Character, v: number, brace: number) {
       f.p = mix3(f.p, [s * 0.1, lerp(-0.12, 0.08, flare), lerp(-0.2, 0.16, flare)], glide);
       f.pitch = lerp(f.pitch, lerp(0.9, 0, flare), glide);
     }
-  // rolling: curl into a ball (curl) and turn over once forward (spin), about a point at the middle of the ball
-  const r = c.rollT < 0 ? 1 : c.rollT / ROLL,
-    curl = sstep(0, 0.22, r) * (1 - sstep(0.7, 1, r)),
-    spin = TAU * sstep(0.1, 0.84, r);
-  if (curl > 0.001)
-    for (const [f, s] of [
-      [fL, 1],
-      [fR, -1],
-    ] as const) {
-      f.p = mix3(f.p, [s * 0.11, 0.14, 0.16], curl);
-      f.pitch = lerp(f.pitch, 0.7, curl);
-      f.planted *= 1 - curl;
-    }
   [fL, fR].forEach((f, i) => {
     c.planted[i] = f.planted > 0.5 && amp > 0.4;
   });
@@ -211,7 +198,6 @@ export function pose(c: Character, v: number, brace: number) {
     side1 * lerp(0.026, 0.012, run) * amp * ground + shift * 0.028,
     0.98 -
       crouch * 0.24 -
-      curl * 0.42 +
       lerp(bobW, bobR, run) * amp * ground -
       0.01 * amp * (1 - run) * ground - // the knees a little soft, but the leg nearly straight over the planted foot: lower, and the walk looks crouched
       idle * 0.012 +
@@ -229,8 +215,7 @@ export function pose(c: Character, v: number, brace: number) {
         brace +
         crouch * lerp(0.3, 0.12, run) +
         air * lerp(0.12 * tuck, 0.08, leap)) *
-        (1 - 0.7 * c.glide) +
-      curl * 1.05,
+      (1 - 0.7 * c.glide),
     roll = clamp(-turn * lerp(0.03, 0.06, run) * amp, -0.2, 0.2) - c.side;
   // no two steps alike: the swing of hips, shoulders and arms wanders a little from step to step, and now and then a walker glances
   // aside; a body moving like a metronome reads as a machine
@@ -247,8 +232,7 @@ export function pose(c: Character, v: number, brace: number) {
   const qN = qchain(
     ry(facing),
     rx(
-      0.05 +
-        curl * 0.55 -
+      0.05 -
         tilt * GLIDE_TILT * 0.75 +
         lean * 0.3 +
         c.bow +
@@ -333,10 +317,10 @@ export function pose(c: Character, v: number, brace: number) {
         crouch * 0.9 * (1 - air);
     // in the air: both arms come up from a standing jump, a leap swings them against the legs
     const swingA = lerp(1.15 - 0.35 * tuck, s === lead ? -0.7 : 1.0, leap),
-      swing = lerp(lerp(lerp(swingG, swingA, air), 0.25, glide), 0.75, curl),
-      el = lerp(lerp(lerp(0.16 + 0.1 * amp, 1.5, run) + lerp(0.2, 0.28, run) * lag * amp, lerp(0.5, 1.1, leap), air), 1.25, curl),
+      swing = lerp(lerp(swingG, swingA, air), 0.25, glide),
+      el = lerp(lerp(0.16 + 0.1 * amp, 1.5, run) + lerp(0.2, 0.28, run) * lag * amp, lerp(0.5, 1.1, leap), air),
       spread = s * 1.2 * glide; // gliding: arms out to the sides, holding the cape open
-    const qu = qchain(qC, rx(-swing), rz(s * (-0.035 + 0.085 * run) * (1 - glide) * (1 - curl) + spread + s * 0.18 * curl)),
+    const qu = qchain(qC, rx(-swing), rz(s * (-0.035 + 0.085 * run) * (1 - glide) + spread)),
       qf = qchain(qu, rx(-max(0.08, lerp(el, 0.12, glide))), rz(-s * (0.03 + 0.47 * run) * (1 - glide))); // walking, the hands hang by the thighs
     P[u] = child(u, 2, qC);
     P[u][1] += 0.004 * breath * idle;
@@ -346,7 +330,7 @@ export function pose(c: Character, v: number, brace: number) {
     Q[u + 1] = qf;
     Q[u + 2] = qmul(qf, rx(-0.06 * lag * amp));
     // running or walking, the hand stays where it is on the hat while the rest of the body bobs
-    const k = s < 0 ? c.hatHold * (1 - glide) * (1 - curl) : 0;
+    const k = s < 0 ? c.hatHold * (1 - glide) : 0;
     if (s < 0) curlFingers(P, Q, k);
     if (k < 0.001) continue;
     const hold = onBrim(P[3], qN, facing),
@@ -380,14 +364,9 @@ export function pose(c: Character, v: number, brace: number) {
     P[u + 2] = e;
     curlFingers(P, Q, k);
   }
-  // gliding tips the whole body forward about the chest, and banks it into turns; a roll turns it over about the middle of the ball.
-  // Rolling, the lowest joint is kept a hand's width above the ground, so the back and shoulders roll along it, and the hat's crown just above it
-  const qT = qmul(rz(clamp(-turn * 0.3, -0.5, 0.5) * tilt), rx(tilt * GLIDE_TILT + spin)),
-    pivot: Vec3 = c.rollT >= 0 ? [0, 0.52, 0.08] : [0, 1.05, 0];
-  const at = P.map(p => add(pivot, qrot(qT, sub(p, pivot)))),
-    hat = add(pivot, qrot(qT, sub(add(P[3], qrot(Q[3], [0, 0.3, 0.04])), pivot))),
-    rest =
-      Math.max(0.11 - Math.min(...at.slice(0, B.fingersR).map(p => p[1])), 0.03 - hat[1]) * sstep(0, 0.18, r) * (1 - sstep(0.82, 1, r));
+  // gliding tips the whole body forward about the chest, and banks it into turns
+  const qT = qmul(rz(clamp(-turn * 0.3, -0.5, 0.5) * tilt), rx(tilt * GLIDE_TILT)),
+    pivot: Vec3 = [0, 1.05, 0];
   for (let b = 0; b < P.length; b++)
-    writeRigid(c.skin, b * 16, qmul(qH, qmul(qT, Q[b])), add(pos, qrot(qH, add(at[b], [0, rest, 0]))), REST[b]);
+    writeRigid(c.skin, b * 16, qmul(qH, qmul(qT, Q[b])), add(pos, qrot(qH, add(pivot, qrot(qT, sub(P[b], pivot))))), REST[b]);
 }

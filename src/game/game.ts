@@ -105,9 +105,6 @@ export class Game {
       case 'jump':
         if (!this.touring) this.hero.jump();
         break;
-      case 'roll':
-        if (!this.touring) this.hero.roll();
-        break;
     }
   }
   update(dt: number) {

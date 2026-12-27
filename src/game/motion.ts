@@ -1,4 +1,4 @@
-// How the characters move: gait, jumping, gliding and rolling. Shared by the movement (character.ts) and the animation (pose.ts)
+// How the characters move: gait, jumping and gliding. Shared by the movement (character.ts) and the animation (pose.ts)
 import { lerp, sat } from '../math.js';
 
 /** Walking and running speed of the wanderer, m/s */
@@ -14,10 +14,7 @@ export const GRAVITY = 17,
   CROUCH_RUN = 0.04;
 /** From the feet to the top of the head (with the hat), m: how close a jump can come to a ceiling */
 export const HEAD = 1.75;
-/** Gliding on the cape: steady sink rate and forward speed, m/s, and how far the body tips forward, radians */
+/** Gliding on the cloak: steady sink rate and forward speed, m/s, and how far the body tips forward, radians */
 export const SINK = 1.7,
   GLIDE = 7.5,
   GLIDE_TILT = 1.2;
-/** Rolling: how long a forward roll takes, s, and its speed, m/s */
-export const ROLL = 0.72,
-  ROLL_SPEED = 5.2;

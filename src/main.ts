@@ -48,7 +48,6 @@ const KEYS: Record<string, Action | 'fullscreen' | 'hideText' | 'sound' | 'sound
   KeyB: 'soundCheck',
   KeyG: 'places',
   KeyK: 'tune',
-  KeyX: 'roll',
   Space: 'jump',
 };
 // the published site keeps the code in v/<commit>/, so a page never mixes old and new files
@@ -74,7 +73,6 @@ function fail(message: string) {
   $('actions').hidden = true;
   $('pad').hidden = true;
   $('jump').hidden = true;
-  $('roll').hidden = true;
   document.body.classList.remove('ready');
   $('loading').hidden = false;
 }
@@ -108,7 +106,6 @@ function setMenu(on: boolean) {
   $('hud').hidden = on || !showText;
   $('pad').hidden = on;
   $('jump').hidden = on;
-  $('roll').hidden = on;
   game?.held.clear();
   letGo();
   if (on) {
@@ -212,10 +209,6 @@ function listen(game: Game) {
     game.press('jump');
   });
   for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) jumpButton.addEventListener(t, () => game.held.delete('jump'));
-  $('roll').addEventListener('pointerdown', e => {
-    e.preventDefault();
-    game.press('roll');
-  });
   $('padWalk').onclick = () => walk(game);
   $('padMenu').onclick = () => setMenu(true);
   $('walk').onclick = () => walk(game);

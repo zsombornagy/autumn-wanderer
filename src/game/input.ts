@@ -2,7 +2,7 @@
 import { lerp, sstep, type Vec2 } from '../math.js';
 import { RUN, WALK } from './motion.js';
 
-/** Held down: moving, running, gliding (jump), turning the clock (earlier, later). Pressed once: the rest, and jump and roll */
+/** Held down: moving, running, gliding (jump), turning the clock (earlier, later). Pressed once: the rest, and jump */
 export type Action =
   | 'forward'
   | 'back'
@@ -10,7 +10,6 @@ export type Action =
   | 'right'
   | 'run'
   | 'jump'
-  | 'roll'
   | 'earlier'
   | 'later'
   | 'nextTime'

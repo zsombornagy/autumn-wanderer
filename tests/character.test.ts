@@ -40,14 +40,6 @@ test('a jump leaves the ground and comes back down', () => {
   assert.equal(c.flying, false);
   assert.equal(c.pos[1], 2);
 });
-test('a roll goes forward and ends upright', () => {
-  const c = new Character(world());
-  c.teleport(0, 0, 0);
-  c.roll();
-  run(c, 1, [0, 0]);
-  assert.equal(c.rollT, -1);
-  assert.ok(c.pos[2] > 2, `rolled ${c.pos[2]} m`);
-});
 test('walls stop it', () => {
   const w = world();
   w.addWall(solidOf({ x: 0, y: 2, z: 3, yaw: 0 }, { c: [0, 1.5, 0], h: [3, 1.5, 0.1] }));
