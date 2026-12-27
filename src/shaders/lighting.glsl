@@ -35,10 +35,12 @@ void main() {
     float rad = 1.15 + z * 0.03; vec2 rs = rad / z / vec2(length(u.camRight.xyz), length(u.camUp.xyz)) * 0.5; rs = min(rs, 0.16); float rnd = ign(vec2(id), u.params.x), rnd2 = fract(rnd * 7.13 + 0.37); float occ = 0.0;
     // The horizon in each direction rises towards what a sample finds and sinks again when the ones beyond it find less: what is solid shades fully,
     // while a small thing hanging in front of a wall, which a few samples hit or miss by chance, no longer makes the wall behind it boil
-    const int DIRS = 3, STEPS = 4;
+    // Close to the camera, a face under the brim of a hat, chance would still show as flicker: more samples there, always at the same distances;
+    // each then moves the horizon less, so that it shades as much as the few do
+    bool near = z < 4.0; int DIRS = near ? 8 : 3, STEPS = near ? 8 : 4; vec2 follow = near ? vec2(.33, .225) : vec2(.55, .4); if (near) rnd2 = 0.45;
     for (int i = 0; i < DIRS; i++) { float a = (float(i) + rnd) * PI / float(DIRS); vec2 dir = vec2(cos(a), sin(a)) * rs;
         for (int s = -1; s <= 1; s += 2) { float best = 0.0;
-            for (int k = 0; k < STEPS; k++) { float t = (float(k) + rnd2 * .9 + .1) / float(STEPS); t *= t; vec2 q = uv + dir * t * float(s); if (any(lessThan(q, vec2(0))) || any(greaterThan(q, vec2(1)))) break; float dd = textureLod(U_D, q, 0.0).x; if (dd <= 0.0) continue; vec3 v = worldFromDepth(q, dd) - P; float l = length(v); float h = dot(v / max(l, 1e-4), N); h *= saturate(1.0 - l / rad); best = mix(best, max(h, 0.0), h > best ? .55 : .4); }
+            for (int k = 0; k < STEPS; k++) { float t = (float(k) + rnd2 * .9 + .1) / float(STEPS); t *= t; vec2 q = uv + dir * t * float(s); if (any(lessThan(q, vec2(0))) || any(greaterThan(q, vec2(1)))) break; float dd = textureLod(U_D, q, 0.0).x; if (dd <= 0.0) continue; vec3 v = worldFromDepth(q, dd) - P; float l = length(v); float h = dot(v / max(l, 1e-4), N); h *= saturate(1.0 - l / rad); best = mix(best, max(h, 0.0), h > best ? follow.x : follow.y); }
             occ += best; } }
     occ /= float(DIRS * 2); o = vec4(saturate(1.0 - occ * 2.9), z, 0, 0);
 }
