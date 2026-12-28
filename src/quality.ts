@@ -55,7 +55,8 @@ export interface Quality {
 }
 
 export function quality(gpu: GPU): Quality {
-  const light = gpu.light;
+  const light = gpu.light,
+    coarse = typeof location !== 'undefined' && new URLSearchParams(location.search).has('coarse'); // ?coarse: much lighter buildings, for tests
   return {
     light,
     shadowSize: light ? 1024 : 2048,
@@ -73,7 +74,7 @@ export function quality(gpu: GPU): Quality {
     plainShadows: light,
     grassDensity: light ? 0.68 : 1,
     capeRate: light ? 90 : 240,
-    propCell: light ? 0.03 : 0,
+    propCell: coarse ? 0.12 : light ? 0.03 : 0,
     lowCells: light ? 60 : 90,
     shadowCells: light ? 50 : 100,
     coarsest: light ? 0.05 : 0.03,

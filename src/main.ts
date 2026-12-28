@@ -424,6 +424,9 @@ function run(game: Game) {
     if (stopped) return;
     requestAnimationFrame(frame);
     if (phone && now - last < governor.gap) return;
+    // no more than two pictures wait for a phone's graphics chip: each holds memory of its own until it is drawn, and the first take long.
+    // After two seconds one is sent all the same, in case the browser never says that it is done
+    if (phone && now - last < 2000 && game.renderer.pending > 1) return;
     const ms = now - last,
       // how far the world moves on: whole refreshes of the screen, evenly, and none while it is not time for a frame yet
       step = phone ? ms : pace.tick(now, game.renderer.pending),
@@ -454,7 +457,7 @@ function run(game: Game) {
     r.render(framed(game.camera, w / h), dt);
     const js = performance.now() - t0,
       kept = frames.add(ms, js);
-    if (!phone) r.mark(() => (kept.card = performance.now() - t0));
+    r.mark(() => (kept.card = performance.now() - t0));
     cpu += (js - cpu) * 0.05;
     rate.update(now);
     trace.running(now, () => `${r.rw}×${r.rh} → ${w}×${h}, ${Math.round(frames.sum.fps)} fps, ${game.env.now.name}`);

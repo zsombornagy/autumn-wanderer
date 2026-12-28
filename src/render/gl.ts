@@ -65,6 +65,8 @@ export class GPU {
   readonly g: WebGL2RenderingContext;
   /** phone mode: fewer blades, smaller textures, less work per frame */
   readonly light: boolean;
+  /** ?plain: buildings in a simple shader, to find out what a device cannot take */
+  readonly plain: boolean;
   /** 32-bit float textures can be filtered */
   readonly linear: boolean;
   /** render targets a pass can write at once */
@@ -84,6 +86,7 @@ export class GPU {
   constructor(canvas: HTMLCanvasElement, { light = false } = {}) {
     const q = new URLSearchParams(location.search);
     this.light = light || q.has('light');
+    this.plain = q.has('plain');
     const g = canvas.getContext('webgl2', {
       antialias: false,
       alpha: false,
@@ -101,6 +104,15 @@ export class GPU {
     this.aniso = g.getExtension('EXT_texture_filter_anisotropic');
     this.clip = q.has('noclip') ? null : (g.getExtension('EXT_clip_control') as EXT_clip_control | null); // ?noclip tests the fallback
     if (this.clip) this.clip.clipControlEXT(this.clip.LOWER_LEFT_EXT, this.clip.ZERO_TO_ONE_EXT);
+    // `flat` values of a triangle from its first corner, as Metal and Direct3D have it. From the last, WebGL's own rule, Safari writes the whole
+    // index list anew for every draw: some MB a frame for the buildings. All corners have the same value here, so nothing else changes
+    if (!q.has('lastvertex')) {
+      const pv = g.getExtension('WEBGL_provoking_vertex') as {
+        provokingVertexWEBGL(mode: number): void;
+        FIRST_VERTEX_CONVENTION_WEBGL: number;
+      } | null;
+      pv?.provokingVertexWEBGL(pv.FIRST_VERTEX_CONVENTION_WEBGL);
+    }
     this.timer = g.getExtension('EXT_disjoint_timer_query_webgl2') as EXT_disjoint_timer_query_webgl2 | null;
     this.emptyVAO = g.createVertexArray();
     this.samplers = this.makeSamplers();
@@ -152,7 +164,7 @@ export class GPU {
   program(key: string, { vs, fs, feedback, defines = {} }: ProgramSpec) {
     const g = this.g,
       p = g.createProgram(),
-      all = { NO_CLIP_CONTROL: !this.clip, NO_FLOAT_FILTER: !this.linear, ...defines };
+      all = { NO_CLIP_CONTROL: !this.clip, NO_FLOAT_FILTER: !this.linear, PLAIN: this.plain, ...defines };
     const V = vs ? shader(vs, all) : undefined,
       F = fs ? shader(fs, all) : undefined;
     const parts = (
