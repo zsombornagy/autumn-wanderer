@@ -83,6 +83,10 @@ export class Assets {
     for (const k of KERNELS) gpu.program(k, { fs: k });
   }
 
+  /** Once all the buildings are made */
+  async built() {
+    await this.#buildings;
+  }
   /** Call after the shaders are compiled. sunDir: the terrain opens towards the evening sun */
   async generate(sunDir: Vec3, onProgress?: (text: string, part: number) => void): Promise<World> {
     const G = this.gpu,
@@ -108,16 +112,28 @@ export class Assets {
       this.#buildings,
     ));
     this.#buildings = undefined;
-    this.models = world.species.map(({ model: m, at }, k) => ({
-      kind: m.kind,
-      w: m.size[0],
-      h: m.size[1],
-      wood: m.wood.map((x, l) => this.#mesh(`wood${k}.${l}`, x)),
-      leaf: m.leaf.map((x, l) => this.#mesh(`leaf${k}.${l}`, x)),
-      trees: at,
-    }));
-    this.rocks = world.rocks.map(({ hi, lo, at }, k) => ({ hi: this.#mesh(`rockHi${k}`, hi), lo: this.#mesh(`rockLo${k}`, lo), at }));
-    this.props = world.props.map(({ shape, at }, k) => ({ mesh: this.#mesh(`prop${k}`, shape, true), at }));
+    // each is let go before the next goes up. Phones wait in between: the browser keeps a copy of whatever the card has not taken yet
+    const pause = async () => {
+      if (this.q.oneByOne) await G.settled();
+    };
+    for (let k = 0, s; (s = world.species.shift()); k++) {
+      const { model: m, at } = s;
+      this.models.push({
+        kind: m.kind,
+        w: m.size[0],
+        h: m.size[1],
+        wood: m.wood.map((x, l) => this.#mesh(`wood${k}.${l}`, x)),
+        leaf: m.leaf.map((x, l) => this.#mesh(`leaf${k}.${l}`, x)),
+        trees: at,
+      });
+      await pause();
+    }
+    for (let k = 0, r; (r = world.rocks.shift()); k++)
+      this.rocks.push({ hi: this.#mesh(`rockHi${k}`, r.hi), lo: this.#mesh(`rockLo${k}`, r.lo), at: r.at });
+    for (let k = 0, p; (p = world.props.shift()); k++) {
+      this.props.push({ mesh: this.#mesh(`prop${k}`, p.shape, true), at: p.at });
+      await pause();
+    }
     world.forget();
     G.upload((t.treeMap = G.tex('RGBA8', 1024, 1024)), 'RGBA', 'UNSIGNED_BYTE', world.treeMap);
     await tick('Painting stone, bark and leaves', 0.25);
@@ -150,8 +166,10 @@ export class Assets {
     G.mipmaps(matColor);
     G.mipmaps(matNormal);
 
-    const fol0 = (t.fol0 = G.tex('RGBA8', 1024, 1024, { layers: 4, mips: 8 })),
-      fol1 = (t.fol1 = G.tex('RGBA8', 1024, 1024, { layers: 4, mips: 8 }));
+    const ls = this.q.leafSize,
+      lm = { layers: 4, mips: this.q.leafMips },
+      fol0 = (t.fol0 = G.tex('RGBA8', ls, ls, lm)),
+      fol1 = (t.fol1 = G.tex('RGBA8', ls, ls, lm));
     for (let l = 0; l < 4; l++) {
       G.pass(
         'gen_foliage',
@@ -166,6 +184,7 @@ export class Assets {
     }
     G.mipmaps(fol1);
     this.#foliageMips(fol0);
+    await pause();
     this.tex = t as WorldTextures;
     await tick('Painting stone, bark and leaves', 1);
     return world;

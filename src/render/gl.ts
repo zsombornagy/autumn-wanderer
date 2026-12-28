@@ -384,6 +384,14 @@ export class GPU {
       offset += n * 4;
     }
   }
+  /** Until the card has done all it was given: only then does the browser let go of its copies of what was uploaded */
+  async settled() {
+    const g = this.g,
+      s = g.fenceSync(g.SYNC_GPU_COMMANDS_COMPLETE, 0);
+    g.flush();
+    for (let k = 0; s && k < 100 && g.getSyncParameter(s, g.SYNC_STATUS) === g.UNSIGNALED; k++) await new Promise(r => setTimeout(r, 20));
+    if (s) g.deleteSync(s);
+  }
   buffer(target: GLName, data: AllowSharedBufferSource | number, usage: GLName = 'STATIC_DRAW') {
     const g = this.g,
       b = g.createBuffer();

@@ -10,6 +10,7 @@ export class Trace {
   private more = '';
   private readonly t0 = performance.now();
   private kept = 0;
+  private count = 0;
   constructor(private readonly version: string) {
     try {
       this.found = localStorage.getItem(KEY);
@@ -25,9 +26,9 @@ export class Trace {
     this.step = step;
     this.#keep();
   }
-  /** While it runs: about once a second. more: what might explain an end */
+  /** While it runs: the first frames one by one, then about once a second. more: what might explain an end */
   running(now: number, more: () => string) {
-    if (now - this.kept < 1000 || document.hidden) return;
+    if ((now - this.kept < 1000 && ++this.count > 40) || document.hidden) return;
     this.kept = now;
     this.more = more();
     this.#keep();
@@ -35,7 +36,10 @@ export class Trace {
   #keep() {
     try {
       const s = ((performance.now() - this.t0) / 1000).toFixed(0);
-      localStorage.setItem(KEY, `${this.step}, ${s} s after opening, version ${this.version}${this.more && `, ${this.more}`}`);
+      localStorage.setItem(
+        KEY,
+        `${this.step}, ${s} s after opening${this.count ? `, picture ${this.count > 40 ? 'over 40' : this.count}` : ''}, version ${this.version}${this.more && `, ${this.more}`}`,
+      );
     } catch {} // as above
   }
   #drop() {

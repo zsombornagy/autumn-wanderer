@@ -20,6 +20,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
       - uses: actions/setup-node@v6
         with:
           node-version: 24
@@ -29,12 +31,22 @@ jobs:
       - run: |
           v="v/${GITHUB_SHA::7}"
           mkdir -p "site/$v"
-          cp index.html test.html bench.html preview.jpg site/
+          cp index.html test.html bench.html try.html preview.jpg site/
           cp -r js style.css "site/$v/"
           rm site/$v/js/*.map
           sed -i -e "s#\(src\|href\)=\"\(js/main.js\|style.css\)\"#\1=\"$v/\2\"#" -e "s#'\./js/#'./$v/js/#g" site/index.html site/test.html site/bench.html
           sed -i "s#<html lang=\"en\">#<html lang=\"en\" data-released=\"$(git show -s --format=%cI HEAD)\">#" site/index.html
           grep -q data-released site/index.html && grep -q "$v/js/main.js" site/index.html && grep -q "$v/style.css" site/index.html && grep -q "$v/js/kit.js" site/bench.html && grep -q "$v/js/kit.js" site/test.html
+      # older versions for try.html, to find out which of them a phone can run
+      - run: |
+          for c in 9c872e0 383edec c561e94; do
+            mkdir -p "old/$c" "site/old/$c"
+            git archive "$c" | tar -x -C "old/$c"
+            ln -s "$PWD/node_modules" "old/$c/node_modules"
+            (cd "old/$c" && npm run build)
+            cp -r "old/$c/index.html" "old/$c/style.css" "old/$c/js" "site/old/$c/"
+            rm -f "site/old/$c"/js/*.map
+          done
       - uses: actions/configure-pages@v6
       - uses: actions/upload-pages-artifact@v5
         with:

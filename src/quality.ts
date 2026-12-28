@@ -39,6 +39,11 @@ export interface Quality {
   coarsest: number;
   /** how many buildings are made at once: each worker needs up to some hundred MB for a while */
   hands: number;
+  /** first the buildings, then everything else: slower, but the two never need their memory at the same time */
+  oneByOne: boolean;
+  /** size and mip levels of the pictures of leaves */
+  leafSize: number;
+  leafMips: number;
   /** pixels across a tree's picture for the distance */
   impostor: number;
   /** the character's body is simplified to cells of this many metres (0: full mesh), its shadow to these */
@@ -69,6 +74,9 @@ export function quality(gpu: GPU): Quality {
     shadowCells: light ? 50 : 100,
     coarsest: light ? 0.05 : 0.03,
     hands: light ? 1 : 4,
+    oneByOne: light,
+    leafSize: light ? 512 : 1024,
+    leafMips: light ? 7 : 8,
     impostor: light ? 128 : 256,
     heroCell: light ? 0.013 : 0,
     heroShadowCell: light ? 0.02 : 0.01,

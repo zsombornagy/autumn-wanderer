@@ -70,6 +70,7 @@ export class World {
   /** where trees stand, 1024 x 1024 RG bytes, for the grass and the terrain */
   treeMap: Uint8Array = new Uint8Array(0);
 
+  readonly #court = new Mesh();
   /** whether there is a flagstone of the pagoda's court at x, z */
   #flagged: (x: number, z: number) => boolean = () => false;
 
@@ -85,7 +86,7 @@ export class World {
       rocks = ROCK_FLATNESS.map((f, k) => [makeRock(100 + k * 7, 5, f), makeRock(100 + k * 7, 3, f)]);
     const { pagoda, plans: village } = buildings ? await buildings : buildHere(),
       pier = makePier(),
-      court = new Mesh();
+      court = w.#court;
     w.plans = village.map(({ mesh: _, ...p }) => p);
     {
       // the ground before it, in its frame
@@ -144,6 +145,7 @@ export class World {
   }
   /** Lets the models go once they are on the graphics card: together some hundred MB, more than a phone allows a page */
   forget() {
+    this.#court.clear();
     this.species = [];
     this.rocks = [];
     this.props = [];

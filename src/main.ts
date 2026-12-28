@@ -320,7 +320,8 @@ function listen(game: Game) {
 const governor = {
   i: 3,
   ceiling: phone ? 3 : 5,
-  side: phone ? 1200 : 2560,
+  /** the longer side of the picture, at most; ?side=700 to try another */
+  side: +(new URLSearchParams(location.search).get('side') ?? 0) || (phone ? 1200 : 2560),
   slow: 0,
   slowMs: 0,
   fast: 0,

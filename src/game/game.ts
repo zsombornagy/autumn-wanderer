@@ -154,6 +154,10 @@ export async function createGame(canvas: HTMLCanvasElement, onProgress: (text: s
     env = new Environment(),
     assets = new Assets(gpu, q),
     renderer = new Renderer(gpu, q, assets, env);
+  if (q.oneByOne) {
+    onProgress('Building the houses', 0);
+    await assets.built();
+  }
   const body = buildBodyInBackground();
   await gpu.finish(p => onProgress('Compiling shaders', p * 0.1));
   const world = await assets.generate(sunAt(GOLDEN_HOUR), (text, p) => onProgress(text, 0.1 + p * 0.8)),
@@ -162,6 +166,7 @@ export async function createGame(canvas: HTMLCanvasElement, onProgress: (text: s
   const people = new People(world);
   renderer.init(hero, await body, people);
   onProgress('Lighting the lanterns', 0.99);
+  if (q.oneByOne) await gpu.settled();
   hero.teleport(START.x, START.z, START.heading);
   return new Game(world, env, hero, renderer, people);
 }
