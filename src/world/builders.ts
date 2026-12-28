@@ -24,6 +24,7 @@ export interface Cells {
   low: number;
   shadow: number;
   coarsest: number;
+  coarsestShadow: number;
 }
 
 /** Piece 0 is the pagoda, the others the plans */
@@ -44,8 +45,8 @@ export function withSimpler(m: MeshData, c: Cells): MeshData {
   // not the cloth: its front and back are closer than that, and would come to lie in each other
   if (c.full)
     m = { ...m, ...compact(m.vertices, 10, simplify(m.vertices, 10, m.indices, Math.min(m.radius / 120, c.full), true, MAT.CLOTH)) };
-  const at = (cell: number, strict: boolean) => simplify(m.vertices, 10, m.indices, Math.min(m.radius / cell, c.coarsest), strict);
-  return { ...m, low: c.full ? undefined : at(c.low, true), shadow: at(c.shadow, false) };
+  const at = (cell: number, most: number, strict: boolean) => simplify(m.vertices, 10, m.indices, Math.min(m.radius / cell, most), strict);
+  return { ...m, low: c.full ? undefined : at(c.low, c.coarsest, true), shadow: at(c.shadow, c.coarsestShadow, false) };
 }
 
 /** What goes to a worker and what comes back */

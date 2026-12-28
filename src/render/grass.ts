@@ -73,6 +73,13 @@ const SOLID: Solid[] = [
   { kind: 1, parts: [48, 6, 0, 1], from: 0, to: 10, wide: 1 },
   { kind: 1, parts: [26, 4, 0, 1], from: 10, to: 26, wide: 1.5 },
 ];
+/** Light mode: lilies with fewer triangles and not as far, pampas heads always painted. A phone's graphics chip keeps every triangle of a pass in
+ *  memory, and an iPhone ended the page at 2.4 million in one */
+const SOLID_LIGHT: Solid[] = [
+  { kind: 2, parts: [42, 2, 28, 2], from: 0, to: 6, wide: 1.4 },
+  { kind: 2, parts: [28, 2, 14, 2], from: 6, to: 16, wide: 2 },
+  { kind: 2, parts: [21, 2, 0, 1], from: 16, to: 45, wide: 2.8 },
+];
 /** Triangles along each ribbon, whose vertices lie in pairs. A lily has one ribbon more, its stem */
 function ribbons({ kind, parts: [a, sa, b, sb] }: Solid) {
   const out: number[] = [];
@@ -134,8 +141,7 @@ export class Grass {
     gpu.program('fallen', { vs: 'fallen_vs', fs: 'fallen_fs' });
     gpu.program('grassPlace', { vs: 'grass_place', feedback: ['tfA', 'tfB'] });
     gpu.program('solid', { vs: 'solid_vs', fs: 'solid_fs' });
-    // light mode does without the finest stage: the next one stands in for it
-    this.solids = (q.light ? SOLID.filter(x => x.from).map(x => (x.from < 11 ? { ...x, from: 0 } : x)) : SOLID).map(x => {
+    this.solids = (q.light ? SOLID_LIGHT : SOLID).map(x => {
       const i = ribbons(x);
       return { ...x, index: gpu.buffer('ELEMENT_ARRAY_BUFFER', i), n: i.length };
     });
@@ -298,7 +304,7 @@ export class Grass {
           seg: ['4ui', [r.seg, 0, 0, 0]],
           range: ['4f', [r.r0, r.r1, r.f0, r.f1]],
           thin: ['2f', r.thin],
-          solid: ['1f', r.kind === 1 ? SOLID.at(-1)!.to : 0],
+          solid: ['1f', r.kind === 1 ? this.solids.reduce((far, x) => (x.kind === 1 ? Math.max(far, x.to) : far), 0) : 0],
           wide: ['1f', part < 1 ? 1.3 : 1],
         },
       );

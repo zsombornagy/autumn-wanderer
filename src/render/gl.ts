@@ -106,6 +106,17 @@ export class GPU {
     this.samplers = this.makeSamplers();
     g.pixelStorei(g.UNPACK_ALIGNMENT, 1);
     g.disable(g.DITHER);
+    if (q.has('without')) this.#without(new Set(q.get('without')!.split(',')));
+  }
+  /** ?without=solid,mesh: draws nothing with these programs, to find out which of them a device cannot take */
+  #without(keys: Set<string>) {
+    const g = this.g as unknown as Record<string, (...a: unknown[]) => void>;
+    for (const k of ['drawArrays', 'drawElements', 'drawArraysInstanced', 'drawElementsInstanced']) {
+      const draw = g[k].bind(this.g);
+      g[k] = (...a) => {
+        if (!keys.has(this.cur?.key ?? '')) draw(...a);
+      };
+    }
   }
   private makeSamplers() {
     const g = this.g;

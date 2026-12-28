@@ -607,3 +607,23 @@ export function makeRock(seed: number, subdiv: number, flat: number) {
   m.faces(f);
   return m;
 }
+
+/** Every second leaf card (four vertices each), larger by as much as leaves the shade about as deep. For shadows on phones */
+export function fewerLeaves(m: Mesh, grow = 1.35) {
+  const out = new Mesh();
+  for (let k = 0; k + 4 <= m.count; k += 8) {
+    const at = (j: number, a: number) => m.f[(k + j) * 8 + a],
+      mid = [0, 1, 2].map(a => (at(0, a) + at(1, a) + at(2, a) + at(3, a)) / 4),
+      base = out.count;
+    for (let j = 0; j < 4; j++)
+      out.add(
+        mid.map((c, a) => c + (at(j, a) - c) * grow),
+        [at(j, 3), at(j, 4), at(j, 5)],
+        [at(j, 6), at(j, 7)],
+        m.u[(k + j) * 2],
+        m.u[(k + j) * 2 + 1],
+      );
+    out.quad(base, base + 1, base + 3, base + 2);
+  }
+  return out;
+}

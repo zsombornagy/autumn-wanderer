@@ -9,6 +9,7 @@ import { Path } from '../world/path.js';
 import { chooseSites, type Site } from '../world/village.js';
 import { PAGODA, World, type Placed } from '../world/world.js';
 import type { Kind } from '../world/nature.js';
+import { fewerLeaves } from '../world/nature.js';
 import { buildInBackground, withSimpler, type Buildings, type Cells, type Shape } from '../world/builders.js';
 import type { Quality } from '../quality.js';
 
@@ -30,6 +31,8 @@ export interface Model {
   h: number;
   wood: Mesh[];
   leaf: Mesh[];
+  /** the leaves for shadows, where fewer do (quality.ts) */
+  leafShadow?: Mesh;
   trees: Placed;
 }
 export interface WorldTextures {
@@ -77,7 +80,7 @@ export class Assets {
     readonly gpu: GPU,
     readonly q: Quality,
   ) {
-    this.#cells = { full: q.propCell, low: q.lowCells, shadow: q.shadowCells, coarsest: q.coarsest };
+    this.#cells = { full: q.propCell, low: q.lowCells, shadow: q.shadowCells, coarsest: q.coarsest, coarsestShadow: q.coarsestShadow };
     // the page and the wanderer's body need a processor each too
     this.#buildings = buildInBackground(this.#cells, Math.min(q.hands, Math.max(1, (navigator.hardwareConcurrency || 4) - 2)));
     for (const k of KERNELS) gpu.program(k, { fs: k });
@@ -124,6 +127,7 @@ export class Assets {
         h: m.size[1],
         wood: m.wood.map((x, l) => this.#mesh(`wood${k}.${l}`, x)),
         leaf: m.leaf.map((x, l) => this.#mesh(`leaf${k}.${l}`, x)),
+        leafShadow: this.q.plainShadows ? this.#mesh(`leafShadow${k}`, fewerLeaves(m.leaf[2])) : undefined,
         trees: at,
       });
       await pause();

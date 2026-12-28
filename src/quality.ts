@@ -26,6 +26,8 @@ export interface Quality {
   propNear: number;
   /** shadow cascades below this one draw trees at level of detail 1, the others at 2 */
   treeShadowLod1: number;
+  /** the nearest shadow cascade takes the simpler mesh of a building too, and trees cast the shadow of half their leaves, each larger */
+  plainShadows: boolean;
   /** share of the grass blades that is drawn; the rest get wider */
   grassDensity: number;
   /** cape simulation steps per second */
@@ -35,8 +37,9 @@ export interface Quality {
   /** simplified meshes merge vertices within radius / this: for distance, and for shadows */
   lowCells: number;
   shadowCells: number;
-  /** and the largest such cell, m */
+  /** and the largest such cell, m, for the distance and for shadows */
   coarsest: number;
+  coarsestShadow: number;
   /** how many buildings are made at once: each worker needs up to some hundred MB for a while */
   hands: number;
   /** first the buildings, then everything else: slower, but the two never need their memory at the same time */
@@ -67,12 +70,14 @@ export function quality(gpu: GPU): Quality {
     treeZoom: light ? 1.6 : 1,
     propNear: light ? 6 : 40,
     treeShadowLod1: light ? 1 : 3,
+    plainShadows: light,
     grassDensity: light ? 0.68 : 1,
     capeRate: light ? 90 : 240,
     propCell: light ? 0.03 : 0,
     lowCells: light ? 60 : 90,
     shadowCells: light ? 50 : 100,
     coarsest: light ? 0.05 : 0.03,
+    coarsestShadow: light ? 0.08 : 0.03,
     hands: light ? 1 : 4,
     oneByOne: light,
     leafSize: light ? 512 : 1024,

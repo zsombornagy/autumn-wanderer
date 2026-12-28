@@ -200,7 +200,7 @@ export class Scenery {
         const r = run(a, s, always),
           lod = c < q.treeShadowLod1 ? 1 : 2;
         emit(out.shWood[c], m.wood[lod], r);
-        emit(out.shLeaf[c], m.leaf[lod], r);
+        emit(out.shLeaf[c], m.leafShadow ?? m.leaf[lod], r);
       });
     });
     for (const { hi, lo, at } of assets.rocks) {
@@ -240,7 +240,7 @@ export class Scenery {
       }
       emit(out.mesh, mesh, run(a, see, always));
       emit(out.mesh, low, run(a, far, always));
-      sh.forEach((s, c) => emit(out.shMesh[c], c === 0 ? mesh : (mesh.shadow ?? mesh), run(a, s, always)));
+      sh.forEach((s, c) => emit(out.shMesh[c], c === 0 && !q.plainShadows ? mesh : (mesh.shadow ?? mesh), run(a, s, always)));
     }
     if (this.full) {
       this.#forget();

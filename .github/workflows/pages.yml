@@ -39,7 +39,7 @@ jobs:
           grep -q data-released site/index.html && grep -q "$v/js/main.js" site/index.html && grep -q "$v/style.css" site/index.html && grep -q "$v/js/kit.js" site/bench.html && grep -q "$v/js/kit.js" site/test.html
       # older versions for try.html, to find out which of them a phone can run
       - run: |
-          for c in 9c872e0 383edec c561e94; do
+          for c in 9c872e0; do
             mkdir -p "old/$c" "site/old/$c"
             git archive "$c" | tar -x -C "old/$c"
             ln -s "$PWD/node_modules" "old/$c/node_modules"
