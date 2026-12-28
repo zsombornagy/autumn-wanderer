@@ -484,5 +484,5 @@ export function prop(m: Mesh, name: string, c: Vec3, q: Quat = [...ID], s: numbe
       d.u[k * 2 + 1],
     );
   }
-  for (const i of d.i) m.i.push(base + i);
+  m.faces(d.i, base);
 }

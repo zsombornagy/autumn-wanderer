@@ -49,7 +49,7 @@ export function put(m: Mesh, part: Mesh, c: Vec3, q: Quat = [0, 0, 0, 1], s = 1,
       part.u[k * 2 + 1],
     );
   }
-  for (const i of part.i) m.i.push(base + i);
+  m.faces(part.i, base);
 }
 /** A flat round end, facing n */
 function disc(m: Mesh, c: Vec3, n: Readonly<Vec3>, r: number, sides: number, color: Vec3, mat: number) {

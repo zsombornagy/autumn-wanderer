@@ -58,37 +58,83 @@ export function rgba(c: Nums, a = 1) {
   return (b(c[0]) | (b(c[1]) << 8) | (b(c[2]) << 16) | (b(a) << 24)) >>> 0;
 }
 
+const grown = <T extends Float64Array | Uint32Array>(a: T, need: number): T => {
+  if (need <= a.length) return a;
+  const b = new (a.constructor as new (n: number) => T)(Math.max(need, a.length * 1.6) | 0);
+  b.set(a);
+  return b;
+};
+
+/** Typed arrays with room to grow: as plain lists the pagoda alone took the page some hundred MB for a moment, too much on a phone */
 export class Mesh {
-  /** position, normal, uv per vertex */
-  readonly f: number[] = [];
-  /** colour and material per vertex */
-  readonly u: number[] = [];
-  readonly i: number[] = [];
+  /** position, normal, uv per vertex. Longer than what is in use: see `count` */
+  f = new Float64Array(8 * 64);
+  /** colour and material per vertex, likewise */
+  u = new Uint32Array(2 * 64);
+  #i = new Uint32Array(3 * 64);
+  #count = 0;
+  #indices = 0;
   /** the timbers in it, for grime() */
   readonly timbers: { c: Nums; h: Nums; q: Nums }[] = [];
   get count() {
-    return this.u.length / 2;
+    return this.#count;
+  }
+  /** three per triangle */
+  get i() {
+    return this.#i.subarray(0, this.#indices);
   }
 
   add(p: Nums, n: Nums, uv: Nums, c: number, m: number) {
-    this.f.push(p[0], p[1], p[2], n[0], n[1], n[2], uv[0], uv[1]);
-    this.u.push(c, m);
-    return this.count - 1;
+    const k = this.#count++,
+      f = (this.f = grown(this.f, k * 8 + 8)),
+      u = (this.u = grown(this.u, k * 2 + 2)),
+      o = k * 8;
+    f[o] = p[0];
+    f[o + 1] = p[1];
+    f[o + 2] = p[2];
+    f[o + 3] = n[0];
+    f[o + 4] = n[1];
+    f[o + 5] = n[2];
+    f[o + 6] = uv[0];
+    f[o + 7] = uv[1];
+    u[k * 2] = c;
+    u[k * 2 + 1] = m;
+    return k;
   }
   tri(a: number, b: number, c: number) {
-    this.i.push(a, b, c);
+    const n = this.#indices,
+      i = (this.#i = grown(this.#i, n + 3));
+    i[n] = a;
+    i[n + 1] = b;
+    i[n + 2] = c;
+    this.#indices = n + 3;
   }
   quad(a: number, b: number, c: number, d: number) {
-    this.i.push(a, b, c, a, c, d);
+    this.tri(a, b, c);
+    this.tri(a, c, d);
+  }
+  /** Triangles from a list, their vertices counted from `base` */
+  faces(list: ArrayLike<number>, base = 0) {
+    for (let k = 0; k < list.length; k += 3) this.tri(base + list[k], base + list[k + 1], base + list[k + 2]);
   }
   /** Appends another mesh */
   append(m: Mesh) {
     const b = this.count;
-    this.f.push(...m.f);
-    this.u.push(...m.u);
-    for (const x of m.i) this.i.push(x + b);
+    this.f = grown(this.f, (b + m.count) * 8);
+    this.f.set(m.f.subarray(0, m.count * 8), b * 8);
+    this.u = grown(this.u, (b + m.count) * 2);
+    this.u.set(m.u.subarray(0, m.count * 2), b * 2);
+    this.#count += m.count;
+    this.faces(m.i, b);
   }
 
+  /** Lets go of what it was made from, once build() has it */
+  clear() {
+    this.f = new Float64Array(8);
+    this.u = new Uint32Array(2);
+    this.#i = new Uint32Array(3);
+    this.#count = this.#indices = this.timbers.length = 0;
+  }
   build(): MeshData {
     const n = this.count,
       vertices = new Float32Array(n * 10),
@@ -349,7 +395,7 @@ export class Mesh {
         o = around.map(i => end[i]);
       if (s < 0) wall(end, rows[0]);
       else wall(rows[N], end);
-      for (let i = 1; i < 7; i++) this.i.push(o[0], s > 0 ? o[i] : o[i + 1], s > 0 ? o[i + 1] : o[i]);
+      for (let i = 1; i < 7; i++) this.tri(o[0], s > 0 ? o[i] : o[i + 1], s > 0 ? o[i + 1] : o[i]);
     }
   }
   /** A cushion or a folded quilt: round at the edges, full in the middle, lying in soft waves */

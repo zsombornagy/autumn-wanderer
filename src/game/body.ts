@@ -145,7 +145,7 @@ class Skinned {
   /** A mesh that follows one bone, or partly a second one: share(p) of it, 0..1 */
   rigid(m: Mesh, bone: number, second = 0, share: (p: Nums) => number = () => 0) {
     const b = this.count;
-    this.f.push(...m.f);
+    for (const x of m.f.subarray(0, m.count * 8)) this.f.push(x);
     for (let k = 0; k < m.count; k++) {
       const w = Math.round(255 * share(m.f.slice(k * 8, k * 8 + 3)));
       this.u.push(m.u[k * 2], m.u[k * 2 + 1], bone | (second << 8), (255 - w) | (w << 8));
@@ -315,7 +315,7 @@ function carried(m: Skinned) {
     { color: [0.2, 0.15, 0.085], mat: cloth, q: lean, uv: [0.4, 1.6] },
   );
   // gathers: the cloth creased towards the neck, and flatter against the body than it is wide
-  for (let k = 0; k < bag.f.length; k += 8) {
+  for (let k = 0; k < bag.count * 8; k += 8) {
     const x = bag.f[k] - at[0],
       y = bag.f[k + 1] - at[1],
       z = bag.f[k + 2] - at[2],

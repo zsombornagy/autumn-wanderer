@@ -1,8 +1,8 @@
 // The buildings are made away from the main thread, several at once, from the moment the page opens: each is made from its seed alone and does
 // not need to know the land. Without workers (in tests, or if a browser refuses them) they are made here, one after the other
-import type { MeshData } from './mesh.js';
+import { MAT, type MeshData } from './mesh.js';
 import type { Parts } from './parts.js';
-import { simplify } from './simplify.js';
+import { compact, simplify } from './simplify.js';
 import { makePagoda } from './buildings.js';
 import { PLAN_COUNT, plan, type Plan } from './village.js';
 
@@ -19,6 +19,8 @@ export interface Buildings {
 }
 /** How coarse the versions for the distance and for shadows are (quality.ts) */
 export interface Cells {
+  /** of the model itself, m; 0: as made, with a simpler version for the distance */
+  full: number;
   low: number;
   shadow: number;
   coarsest: number;
@@ -38,8 +40,12 @@ export const buildHere = () => together(Array.from({ length: PIECES }, (_, k) =>
 /** With its simpler versions. A house brings its whole yard, so its radius is large: cells any coarser than `coarsest` would swallow poles and
  *  tools, shadows and all */
 export function withSimpler(m: MeshData, c: Cells): MeshData {
+  if (m.shadow) return m; // a worker has done it
+  // not the cloth: its front and back are closer than that, and would come to lie in each other
+  if (c.full)
+    m = { ...m, ...compact(m.vertices, 10, simplify(m.vertices, 10, m.indices, Math.min(m.radius / 120, c.full), true, MAT.CLOTH)) };
   const at = (cell: number, strict: boolean) => simplify(m.vertices, 10, m.indices, Math.min(m.radius / cell, c.coarsest), strict);
-  return { ...m, low: m.low ?? at(c.low, true), shadow: m.shadow ?? at(c.shadow, false) };
+  return { ...m, low: c.full ? undefined : at(c.low, true), shadow: at(c.shadow, false) };
 }
 
 /** What goes to a worker and what comes back */
@@ -55,8 +61,10 @@ interface Delivery {
 /** The worker's side (builders-worker.ts) */
 export function deliver({ k, cells }: Order): [Delivery, ArrayBufferLike[]] {
   const { mesh, ...rest } = piece(k),
-    data = withSimpler(mesh.build(), cells);
-  return [{ k, rest, data }, [data.vertices.buffer, data.indices.buffer, data.low!.buffer, data.shadow!.buffer]];
+    made = mesh.build();
+  mesh.clear(); // twice as large as what it became
+  const data = withSimpler(made, cells);
+  return [{ k, rest, data }, [data.vertices, data.indices, data.low, data.shadow].flatMap(a => (a ? [a.buffer] : []))];
 }
 /** hands: how many workers at most */
 export function buildInBackground(cells: Cells, hands: number): Promise<Buildings> {

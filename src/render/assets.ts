@@ -71,14 +71,15 @@ export class Assets {
   rocks: { hi: Mesh; lo: Mesh; at: Placed }[] = [];
   props: { mesh: Mesh; at: Placed }[] = [];
   readonly #cells: Cells;
-  readonly #buildings: Promise<Buildings>;
+  /** let go once they are in the world */
+  #buildings: Promise<Buildings> | undefined;
   constructor(
     readonly gpu: GPU,
     readonly q: Quality,
   ) {
-    this.#cells = { low: q.lowCells, shadow: q.shadowCells, coarsest: q.coarsest };
+    this.#cells = { full: q.propCell, low: q.lowCells, shadow: q.shadowCells, coarsest: q.coarsest };
     // the page and the wanderer's body need a processor each too
-    this.#buildings = buildInBackground(this.#cells, Math.min(4, Math.max(1, (navigator.hardwareConcurrency || 4) - 2)));
+    this.#buildings = buildInBackground(this.#cells, Math.min(q.hands, Math.max(1, (navigator.hardwareConcurrency || 4) - 2)));
     for (const k of KERNELS) gpu.program(k, { fs: k });
   }
 
@@ -106,6 +107,7 @@ export class Assets {
       (text, p) => tick(text, 0.1 + p * 0.1),
       this.#buildings,
     ));
+    this.#buildings = undefined;
     this.models = world.species.map(({ model: m, at }, k) => ({
       kind: m.kind,
       w: m.size[0],
@@ -116,6 +118,7 @@ export class Assets {
     }));
     this.rocks = world.rocks.map(({ hi, lo, at }, k) => ({ hi: this.#mesh(`rockHi${k}`, hi), lo: this.#mesh(`rockLo${k}`, lo), at }));
     this.props = world.props.map(({ shape, at }, k) => ({ mesh: this.#mesh(`prop${k}`, shape, true), at }));
+    world.forget();
     G.upload((t.treeMap = G.tex('RGBA8', 1024, 1024)), 'RGBA', 'UNSIGNED_BYTE', world.treeMap);
     await tick('Painting stone, bark and leaves', 0.25);
 
@@ -228,8 +231,9 @@ export class Assets {
       out: Mesh = { name, vao, vb, ib, count: m.indices.length, radius: m.radius };
     if (low)
       for (const k of ['low', 'shadow'] as const) {
-        const ix = m[k]!,
-          vao = g.createVertexArray();
+        const ix = m[k];
+        if (!ix) continue;
+        const vao = g.createVertexArray();
         g.bindVertexArray(vao);
         this.gpu.attributes(vb, 40, MESH);
         out[k] = { name: `${name}.${k}`, vao, vb, ib: this.gpu.buffer('ELEMENT_ARRAY_BUFFER', ix), count: ix.length, radius: m.radius };

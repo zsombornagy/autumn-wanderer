@@ -604,6 +604,6 @@ export function makeRock(seed: number, subdiv: number, flat: number) {
   pts.forEach((q, k) =>
     m.add(q, norm(n[k]), [0, 0], rgba([1, 1, 1], lerp(0.45, 1, sstep(-0.6, 0.15, q[1] / flat))), MAT.ROCK | TRIPLANAR | MOSSY),
   );
-  m.i.push(...f);
+  m.faces(f);
   return m;
 }

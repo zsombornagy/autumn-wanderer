@@ -167,7 +167,9 @@ python3 tools/serve.py      # then open http://localhost:8765
 
 ## Phones and tablets
 
-Touch devices (all the settings are in `src/quality.ts`) get fewer and wider grass blades, smaller textures and shadow maps, a coarser fog volume and terrain grid, distant shadows updated in turns, fog, sky and clouds renewed every fourth frame, simpler trees, a lower output resolution and a steady 30 fps. After some seconds of drawing, iOS slows the whole chip to about half speed (a processor-only load does not set this off, and resting does not reliably undo it), so when that happens the page settles at a steady 20 fps with the resolution one step lower, instead of stuttering. The line at the top left also shows the JavaScript time per frame.
+Touch devices (all the settings are in `src/quality.ts`) get fewer and wider grass blades, buildings with vertices closer than 3 cm merged, smaller textures and shadow maps, a coarser fog volume and terrain grid, distant shadows updated in turns, fog, sky and clouds renewed every fourth frame, simpler trees, a lower output resolution and a steady 30 fps. After some seconds of drawing, iOS slows the whole chip to about half speed (a processor-only load does not set this off, and resting does not reliably undo it), so when that happens the page settles at a steady 20 fps with the resolution one step lower, instead of stuttering. The line at the top left also shows the JavaScript time per frame.
+
+A phone ends a page that takes too much memory, without an error: it loads it again, and the second time says "A problem repeatedly occurred". `node tools/phone.ts <url>` opens a page the way a phone does and prints what it takes, in all and texture by texture. While the page runs it notes what it is doing (`src/trace.ts`), and after such an end the start page says how far it got.
 
 `bench.html` measures what each part of the picture costs on the device that opens it.
 
@@ -229,6 +231,7 @@ src/pace.ts           when a frame is drawn: evenly, at a pace the graphics card
 src/places.ts         the landmarks to go straight to (1 to 7, G)
 src/touch.ts          thumb stick, look and pinch
 src/quality.ts        everything that differs on phones
+src/trace.ts          notes on how far the page got, for the next one to read after a crash
 src/kit.ts            what the test pages use
 src/math.ts           vectors, matrices, quaternions, noise, random numbers
 src/breathe.ts        pauses long work so the page can draw its progress

@@ -13,7 +13,7 @@ test('every plan is complete: a mesh, lamps in sevens, walls within its footprin
     assert.ok(p.mesh.count > 0, p.kind);
     assert.equal(p.lights.length % 7, 0, p.kind);
     assert.ok(p.rooms.length <= 8, p.kind);
-    for (let k = 0; k < p.mesh.f.length; k += 8) {
+    for (let k = 0; k < p.mesh.count * 8; k += 8) {
       const l = Math.hypot(p.mesh.f[k + 3], p.mesh.f[k + 4], p.mesh.f[k + 5]);
       assert.ok(l > 0.5 && l < 2, `${p.kind}: a normal of length ${l} at ${p.mesh.f.slice(k, k + 3)}, which would flicker white`);
     }

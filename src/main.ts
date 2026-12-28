@@ -9,6 +9,7 @@ import { Frames, Pace } from './pace.js';
 import { PacePanel } from './pace-panel.js';
 import { SoundPanel } from './audio/panel.js';
 import { landmarks } from './game/landmarks.js';
+import { Trace } from './trace.js';
 import { Places } from './places.js';
 import { VIEWS, VIEW_NOTES } from './render/renderer.js';
 
@@ -55,7 +56,8 @@ const KEYS: Record<string, Action | 'fullscreen' | 'hideText' | 'sound' | 'sound
 };
 // the published site keeps the code in v/<commit>/, so a page never mixes old and new files
 const VERSION = import.meta.url.match(/\/v\/(\w+)\//)?.[1] ?? 'dev';
-const sound = new Soundscape(),
+const trace = new Trace(VERSION),
+  sound = new Soundscape(),
   panel = new SoundPanel($('parts'), sound),
   tune = new TunePanel($('look')),
   pace = new Pace(),
@@ -70,6 +72,7 @@ let game: Game | null = null,
   toastTimer = 0;
 
 function progress(text: string, p: number) {
+  trace.at(text);
   $('step').textContent = text;
   ($('bar').firstElementChild as HTMLElement).style.width = `${Math.round(p * 100)}%`;
 }
@@ -107,6 +110,7 @@ function passPanel(v: number) {
 
 function setMenu(on: boolean) {
   menu = on;
+  trace.at(on ? 'in the menu' : game?.touring ? 'on the tour' : 'walking');
   if (game) game.paused = on;
   sound.setDucked(on);
   $('intro').classList.toggle('off', !on);
@@ -452,6 +456,7 @@ function run(game: Game) {
     if (!phone) r.mark(() => (kept.card = performance.now() - t0));
     cpu += (js - cpu) * 0.05;
     rate.update(now);
+    trace.running(now, () => `${r.rw}×${r.rh} → ${w}×${h}, ${Math.round(frames.sum.fps)} fps, ${game.env.now.name}`);
     document.body.classList.toggle('touring', game.touring);
     passPanel(r.debugView);
     if (now - shown > 300 && showText && !menu) {
@@ -464,6 +469,10 @@ function run(game: Game) {
   requestAnimationFrame(frame);
 }
 
+if (trace.found) {
+  $('ended').textContent = `The browser ended the page last time, most likely for want of memory. It was: ${trace.found}`;
+  $('ended').hidden = false;
+}
 try {
   if (!('DecompressionStream' in window))
     throw new Error('This browser is too old for the demo. A current Chrome, Edge, Firefox or Safari will work.');
@@ -472,6 +481,7 @@ try {
   g.onNotice = toast;
   listen(g);
   g.tour(true);
+  trace.at('in the menu');
   run(g); // the tour plays behind the menu
   canvas.classList.add('on');
   $('loading').hidden = true;
@@ -483,6 +493,7 @@ try {
   document.body.classList.add('ready');
 } catch (e) {
   console.error(e);
+  trace.at(`stopped by an error: ${e instanceof Error ? e.message.slice(0, 300) : e}`);
   fail(`The demo could not start. ${e instanceof Error ? e.message : e}`);
 }
 // for the browser console

@@ -56,7 +56,7 @@ export class World {
   readonly path: Path;
   readonly sites: Site[];
   /** the buildings' plans (village.ts), indexed by Site.plan */
-  plans: MadePlan[] = [];
+  plans: Omit<MadePlan, 'mesh'>[] = [];
   /** where the pier starts; lamps: position, radius, colour (7 floats each); rooms: centre xyz, yaw, half size xyz, 1 or 2 with paper windows (8 floats each) */
   pier: Vec3 = [0, 0, 0];
   lights = new Float32Array(0);
@@ -86,7 +86,7 @@ export class World {
     const { pagoda, plans: village } = buildings ? await buildings : buildHere(),
       pier = makePier(),
       court = new Mesh();
-    w.plans = village;
+    w.plans = village.map(({ mesh: _, ...p }) => p);
     {
       // the ground before it, in its frame
       const at = { x: PAGODA[0], y: PAGODA[1], z: PAGODA[2], yaw: PAGODA_YAW },
@@ -141,6 +141,12 @@ export class World {
     w.props = props.map((shape, k) => ({ shape, at: placed(at.props[k], 11) }));
     w.props.push({ shape: court, at: w.props[0].at });
     return w;
+  }
+  /** Lets the models go once they are on the graphics card: together some hundred MB, more than a phone allows a page */
+  forget() {
+    this.species = [];
+    this.rocks = [];
+    this.props = [];
   }
   /** A building into the world: its walls and floors into collision, its rooms and lamps onto the lists */
   #build(at: Placement, p: Omit<Parts, 'mesh'>, lights: number[], rooms: number[]) {

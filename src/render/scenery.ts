@@ -296,17 +296,19 @@ export class Scenery {
     this.#draw(D.shLeaf[c]);
   }
 
-  /** Every species from eight sides, 256 x 256 pixels each: colour and normals, one row per species */
+  /** Every species from eight sides, q.impostor pixels square each: colour and normals, one row per species */
   #bakeImpostors() {
     const G = this.gpu,
       g = G.g,
       T = this.assets.tex,
       M = this.assets.models,
-      w = 2048,
-      h = 256 * M.length,
+      px = this.q.impostor,
+      mips = Math.log2(px) - 2,
+      w = 8 * px,
+      h = px * M.length,
       depth = G.tex('DEPTH_COMPONENT32F', w, h);
-    this.impA = G.tex('RGBA8', w, h, { mips: 6 });
-    this.impB = G.tex('RGBA8', w, h, { mips: 6 });
+    this.impA = G.tex('RGBA8', w, h, { mips });
+    this.impB = G.tex('RGBA8', w, h, { mips });
     G.target([this.impA, this.impB], depth);
     G.depth(true, g.GEQUAL);
     g.clearColor(0, 0, 0, 0);
@@ -318,7 +320,7 @@ export class Scenery {
       for (let k = 0; k < 8; k++) {
         const a = (k / 8) * 2 * Math.PI,
           dir: Vec3 = [Math.cos(a), 0, Math.sin(a)];
-        g.viewport(k * 256, row * 256, 256, 256);
+        g.viewport(k * px, row * px, px, px);
         G.uniforms({ vp: ['m4', matMul(ortho(s / 2, s / 2, 0.1, 200), viewMatrix([dir[0] * 100, s / 2, dir[2] * 100], mul(dir, -1)))] });
         for (const x of [m.wood[0], m.leaf[0]]) {
           g.bindVertexArray(x.vao);

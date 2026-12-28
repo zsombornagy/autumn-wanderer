@@ -30,11 +30,17 @@ export interface Quality {
   grassDensity: number;
   /** cape simulation steps per second */
   capeRate: number;
+  /** buildings are kept at this detail, vertices merged within so many m (0: as made). The simpler version for the distance is then left out */
+  propCell: number;
   /** simplified meshes merge vertices within radius / this: for distance, and for shadows */
   lowCells: number;
   shadowCells: number;
   /** and the largest such cell, m */
   coarsest: number;
+  /** how many buildings are made at once: each worker needs up to some hundred MB for a while */
+  hands: number;
+  /** pixels across a tree's picture for the distance */
+  impostor: number;
   /** the character's body is simplified to cells of this many metres (0: full mesh), its shadow to these */
   heroCell: number;
   heroShadowCell: number;
@@ -58,9 +64,12 @@ export function quality(gpu: GPU): Quality {
     treeShadowLod1: light ? 1 : 3,
     grassDensity: light ? 0.68 : 1,
     capeRate: light ? 90 : 240,
+    propCell: light ? 0.03 : 0,
     lowCells: light ? 60 : 90,
     shadowCells: light ? 50 : 100,
     coarsest: light ? 0.05 : 0.03,
+    hands: light ? 1 : 4,
+    impostor: light ? 128 : 256,
     heroCell: light ? 0.013 : 0,
     heroShadowCell: light ? 0.02 : 0.01,
   };
