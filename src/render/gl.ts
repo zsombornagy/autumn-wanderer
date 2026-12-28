@@ -105,7 +105,7 @@ export class GPU {
     this.clip = q.has('noclip') ? null : (g.getExtension('EXT_clip_control') as EXT_clip_control | null); // ?noclip tests the fallback
     if (this.clip) this.clip.clipControlEXT(this.clip.LOWER_LEFT_EXT, this.clip.ZERO_TO_ONE_EXT);
     // `flat` values of a triangle from its first corner, as Metal and Direct3D have it. From the last, WebGL's own rule, Safari writes the whole
-    // index list anew for every draw: some MB a frame for the buildings. All corners have the same value here, so nothing else changes
+    // index list anew for every draw: some MB a frame for the buildings. The corners agree but for the shade of some leaves and embers
     if (!q.has('lastvertex')) {
       const pv = g.getExtension('WEBGL_provoking_vertex') as {
         provokingVertexWEBGL(mode: number): void;
