@@ -67,9 +67,6 @@ void char_(inout Surf s, inout vec3 N, vec3 wp, vec2 q, float burnt) {
 vec3 bump(vec3 N, vec3 wp, float h) { vec3 dx = dFdx(wp), dy = dFdy(wp), r1 = cross(dy, N), r2 = cross(N, dx); float det = dot(dx, r1); vec3 g = sign(det) * (dFdx(h) * r1 + dFdy(h) * r2); return normalize(abs(det) * N - g + 1e-12); }
 GBuf shadeMesh(MeshOut in_, sampler2DArray C, sampler2DArray Nn, sampler2D noise) {
     uint l = in_.mat & 0xffu; vec3 N = normalize(in_.n); Surf s; float metal = 0.0, transl = 0.0;
-#ifdef PLAIN
-    GBuf p; p.albedo = vec4(sqrt(saturate(in_.col.rgb * .6)), in_.col.a); p.normal = octEnc(N); p.mat = vec4(.8, 0, 0, .5); p.motion = motionVec(in_.cur, in_.prev); return p;
-#endif
     if ((in_.mat & MATF_TRIPLANAR) != 0u) {
         vec3 on = normalize(in_.on); vec3 w = pow(abs(on), vec3(6)); w /= w.x + w.y + w.z; float sc = l == MAT_ROCK ? 1.0 / 3.2 : (l == MAT_CLOTH ? 4.0 : 1.0 / 2.0); vec3 rn = vec3(0); s.alb = vec3(0); s.h = 0.0; s.ao = 0.0; s.rough = 0.0;
         for (int k = 0; k < 3; k++) { if (w[k] < 0.02) continue; vec2 q = k == 0 ? in_.op.zy : k == 1 ? in_.op.xz : in_.op.xy; Surf t = sampleMat(C, Nn, l, q * sc);

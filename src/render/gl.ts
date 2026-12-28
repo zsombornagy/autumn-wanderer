@@ -65,8 +65,6 @@ export class GPU {
   readonly g: WebGL2RenderingContext;
   /** phone mode: fewer blades, smaller textures, less work per frame */
   readonly light: boolean;
-  /** ?plain: buildings in a simple shader, to find out what a device cannot take */
-  readonly plain: boolean;
   /** 32-bit float textures can be filtered */
   readonly linear: boolean;
   /** render targets a pass can write at once */
@@ -86,7 +84,6 @@ export class GPU {
   constructor(canvas: HTMLCanvasElement, { light = false } = {}) {
     const q = new URLSearchParams(location.search);
     this.light = light || q.has('light');
-    this.plain = q.has('plain');
     const g = canvas.getContext('webgl2', {
       antialias: false,
       alpha: false,
@@ -164,7 +161,7 @@ export class GPU {
   program(key: string, { vs, fs, feedback, defines = {} }: ProgramSpec) {
     const g = this.g,
       p = g.createProgram(),
-      all = { NO_CLIP_CONTROL: !this.clip, NO_FLOAT_FILTER: !this.linear, PLAIN: this.plain, ...defines };
+      all = { NO_CLIP_CONTROL: !this.clip, NO_FLOAT_FILTER: !this.linear, ...defines };
     const V = vs ? shader(vs, all) : undefined,
       F = fs ? shader(fs, all) : undefined;
     const parts = (
